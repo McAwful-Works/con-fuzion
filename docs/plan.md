@@ -33,7 +33,7 @@ Starting point (Nov 2026): Spring Boot 3.3 / Java 21 scaffold, being upgraded to
 | Notifications | In-app inbox + Web Push (MVP); Discord DMs via bot (post-MVP) |
 | Hosting | AWS, autoscaling: CloudFront (+ WAF) → ALB → ECS Fargate (min 2 tasks, 2 AZs) → Aurora PostgreSQL Serverless v2 + ElastiCache Serverless (Valkey) |
 | Data/infra | Postgres = system of record (data, jobs, notification queue). Valkey = **sessions + distributed rate limits only**. No message queues, no SSE |
-| Art | No AI-generated art. A hired artist makes original graphics; licensed icons and fonts are fine |
+| Art | No generative-AI images (D-019). Code-built graphics are fine; a hired artist makes the brand art; licensed icons and fonts are fine |
 | Donations | Passive, config-driven external links. No nagging, no perks |
 | Security | Deny-by-default authz, strict CSP, private-by-default social data, generic error bodies, managed secrets, CI security scanning (B11) |
 | Admin | Roles USER/MODERATOR/ADMIN. The first admin is bootstrapped from config; later roles are granted in-app, MFA is required, and every action is audit-logged. MVP admin features: moderation + user management + a report queue (B12) |

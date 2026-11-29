@@ -48,9 +48,11 @@ The `Dockerfile` at the root builds the one deployable image.
 3. **No new dependency or infrastructure without asking.** Dependency file edits prompt the user. A new service
    (queue, search, SSE, replica, and so on) needs an entry in `docs/decisions.md` that names a measured trigger.
 4. **PR budget**: about 400 changed lines or fewer, excluding tests and generated files. Split anything larger.
-5. **No AI-generated art.** Never create images, logos, icons, illustrations, or decorative SVGs. Use the `lucide-react`
-   icons, `@fontsource` OFL fonts, the official Discord logo per Discord's brand guidelines, Discord CDN avatars, and
-   `placeholder-*` boxes. Every non-code asset is listed in `frontend/ASSETS.md`. Original art comes from the hired artist.
+5. **No generative-AI images** (D-019). Never use an image model to make art (prompt in, image out), not even as a
+   placeholder. Code-built graphics are fine: SVG, canvas or CSS with the source committed, and raster files rendered by a
+   committed, deterministic script. Also fine: `lucide-react` icons, `@fontsource` OFL fonts, the official Discord logo
+   per Discord's brand guidelines, Discord CDN avatars, and licensed photos. Every non-code asset is listed in
+   `frontend/ASSETS.md` with its source. The brand identity (logo, real icons, illustrations) comes from the hired artist.
 6. **Security is part of done.** Deny-by-default authorization, return 404 rather than 403 for things the viewer can't
    see, never send exception text to clients, and never log tokens, cookies, or request/response bodies. Read
    `docs/security.md` before touching auth, sessions, visibility, admin, reports, secrets, or headers, and label

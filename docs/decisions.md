@@ -850,3 +850,30 @@ Context · Decision · Consequences · Trigger to revisit
   - **A subscribable calendar feed** (`webcal://`) of My plans would need a secret per-user URL, stored and
     revocable. Add it only if people ask, with its own decision.
   - **A calendar in Discover** would need a date-range query on the feed.
+
+## D-019 What "no AI-generated art" means (2026-11-28) — Accepted
+- **Context:** D-006 and golden rule 5 said Claude never creates images, logos, icons, illustrations or decorative SVG.
+  The owner clarified the intent: the rule is against images made by **generative-AI image models**, where a prompt
+  goes in and finished art comes out with no steps in between. It isn't against graphics built step by step in code
+  that anyone can read and re-run. The trigger was the PWA's missing install icons (#168). This amends D-006.
+- **Decision** *(owner, 2026-11-28)*:
+  - **Not allowed:** any image from a generative-AI image model (prompt to image): logos, illustrations, icons, photos,
+    textures. Not as a final asset, a placeholder or a "starting point".
+  - **Allowed:**
+    - **Code-built graphics:** SVG, canvas or CSS whose source is committed. Shapes and text drawn by code, not traced
+      from a generated image.
+    - **Raster assets rendered by a committed, deterministic script.** The same inputs give the same bytes, and the
+      script is in the repo next to its output.
+    - As before: `lucide-react` icons, `@fontsource` OFL fonts, the official Discord logo per Discord's brand
+      guidelines, Discord CDN avatars and server icons, and photos the owner licenses.
+  - **Every non-code file** under `frontend/public` or `frontend/src/assets` keeps a row in `frontend/ASSETS.md`. A
+    code-built one names its source file or generating script and is MIT, plus any font's own license.
+  - **The hired artist** still makes the brand identity: the logo, the real icon set and illustrations. Code-built
+    graphics are placeholders or simple UI pieces, and the artist's work replaces them, with only file names changing.
+  - **The `guard-writes` hook** lets `.svg` files (code) into the asset folders and still refuses direct writes of
+    raster images there. Raster files come from a committed script run in the shell, so a pasted-in generated image
+    can't slip in through a file write.
+- **Consequences:** #168 can render the app's install icons in code. Reviewers check that a new graphic's source is in
+  the repo and that `ASSETS.md` names it.
+- **Revisit:** if a contributor other than Claude wants to add hand-drawn art, that is the artist's or the owner's call
+  as before; this decision only defines what Claude and scripts may produce.
