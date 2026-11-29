@@ -2,3 +2,5 @@
 *.bat text eol=crlf
 *.jar binary
 /docs/api/openapi.json text eol=lf
+# Rendered by `npm run icons`: the same bytes in every checkout.
+/frontend/public/favicon.svg text eol=lf

@@ -7,10 +7,19 @@ here and are MIT. Brand art comes from the hired artist or the owner, with its o
 
 Put the file's path relative to `frontend/` in backticks in the first column.
 
-| File                   | Source          | Author                  | License | Notes                                                                                             |
-| ---------------------- | --------------- | ----------------------- | ------- | ------------------------------------------------------------------------------------------------- |
-| `public/push-sw.js`    | This repository | Con-Fuzion contributors | MIT     | Code, not art: the service worker's push handlers. Listed because `check-assets` walks `public/`. |
-| `public/appearance.js` | This repository | Con-Fuzion contributors | MIT     | Code, not art: applies light or dark before the first paint.                                      |
+| File                           | Source                                      | Author                  | License | Notes                                                                                             |
+| ------------------------------ | ------------------------------------------- | ----------------------- | ------- | ------------------------------------------------------------------------------------------------- |
+| `public/push-sw.js`            | This repository                             | Con-Fuzion contributors | MIT     | Code, not art: the service worker's push handlers. Listed because `check-assets` walks `public/`. |
+| `public/appearance.js`         | This repository                             | Con-Fuzion contributors | MIT     | Code, not art: applies light or dark before the first paint.                                      |
+| `public/favicon.svg`           | `scripts/make-icons.mjs` in this repository | Con-Fuzion contributors | MIT     | Placeholder until the artist's icons. Font: Bricolage Grotesque (OFL).                            |
+| `public/favicon-32.png`        | `scripts/make-icons.mjs` in this repository | Con-Fuzion contributors | MIT     | Placeholder until the artist's icons. Font: Bricolage Grotesque (OFL).                            |
+| `public/apple-touch-icon.png`  | `scripts/make-icons.mjs` in this repository | Con-Fuzion contributors | MIT     | Placeholder until the artist's icons. Font: Bricolage Grotesque (OFL).                            |
+| `public/icon-192.png`          | `scripts/make-icons.mjs` in this repository | Con-Fuzion contributors | MIT     | Placeholder until the artist's icons. Font: Bricolage Grotesque (OFL).                            |
+| `public/icon-512.png`          | `scripts/make-icons.mjs` in this repository | Con-Fuzion contributors | MIT     | Placeholder until the artist's icons. Font: Bricolage Grotesque (OFL).                            |
+| `public/icon-maskable-512.png` | `scripts/make-icons.mjs` in this repository | Con-Fuzion contributors | MIT     | Placeholder until the artist's icons. Font: Bricolage Grotesque (OFL).                            |
+
+The icons are "CF" in the heading font, in the theme's colors from `src/index.css`. After changing either, run
+`npm run icons` (it needs `npm ci` and `npx playwright install chromium` in `e2e/`) and commit the files.
 
 ## Cover photos (to come)
 
@@ -39,4 +48,3 @@ Small screens download that one instead. Without it, every screen downloads the 
 - Inter (variable): the `@fontsource-variable/inter` npm package. SIL OFL 1.1.
 - Icons: the `lucide-react` npm package. ISC.
 - The text wordmark "Con-Fuzion" is plain text styled with the theme tokens in `src/index.css`.
-- The PWA manifest has no icons until the artist delivers them.

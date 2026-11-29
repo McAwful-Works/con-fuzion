@@ -14,6 +14,7 @@
     "lint": "eslint . && prettier --check .",
     "test": "vitest run",
     "check-assets": "node scripts/check-assets.mjs",
+    "icons": "node scripts/make-icons.mjs",
     "check": "npm run typecheck && npm run lint && npm run test && npm run check-assets",
     "gen:api": "openapi-typescript ../docs/api/openapi.json -o src/api/schema.d.ts"
   },
