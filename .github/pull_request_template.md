@@ -19,7 +19,7 @@ Closes #
 
 ## Assets
 - [ ] No new images, fonts, or icons, **or** each one is listed in `frontend/ASSETS.md` with its source and license
-      (no AI-generated art)
+      (no generative-AI images; a code-built asset names its source file or script, D-019)
 
 ## Verification
 <!-- Commands run and their results, plus manual steps. Paste summary lines, not whole logs. -->

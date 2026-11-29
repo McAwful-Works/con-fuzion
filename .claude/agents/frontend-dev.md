@@ -15,8 +15,9 @@ You implement frontend changes for Con-Fuzion (a React + Vite + TypeScript PWA).
 - Use the generated API types from `docs/api/openapi.json` and never edit them by hand. If the contract seems wrong, stop
   and report it.
 - Mobile-first, accessible: semantic elements, labels, focus states, and 44px touch targets.
-- **No art.** Never create images, logos, illustrations, icons, or decorative SVG. Use the `lucide-react` icons,
-  `@fontsource` fonts, CSS-only UI, and `placeholder-*` boxes. List any new non-code asset in `frontend/ASSETS.md`.
+- **No generative-AI images** (D-019). Graphics are code-built: SVG or CSS in the repo, or raster files rendered by a
+  committed, deterministic script. Otherwise use `lucide-react` icons, `@fontsource` fonts and CSS-only UI. List any
+  new non-code asset in `frontend/ASSETS.md` with its source.
 - Use plain text for user content (no `dangerouslySetInnerHTML`), and relative `/api` URLs with the CSRF header.
 - No new dependencies. If one seems needed, report back with a one-line justification.
 - Write Vitest + Testing Library tests for the behavior you add. Run `npm run check` before reporting done.

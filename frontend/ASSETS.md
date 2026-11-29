@@ -2,7 +2,8 @@
 
 Every non-code file under `public/` or `src/assets/` must have a row here with its source, author, and license.
 `npm run check` (and CI) runs `scripts/check-assets.mjs`, which fails on any file that isn't listed.
-Claude never creates art. The owner or the hired artist adds the files and the rows.
+No generative-AI images, ever (D-019). Code-built files (SVG, or raster rendered by a committed script) name that source
+here and are MIT. Brand art comes from the hired artist or the owner, with its own row.
 
 Put the file's path relative to `frontend/` in backticks in the first column.
 

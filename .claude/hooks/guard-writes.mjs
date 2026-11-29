@@ -24,13 +24,14 @@ if (
 	decide('deny', `guard-writes: "${rel}" is a secret/local-only file. Claude must not write it; ask the user to manage it.`);
 }
 
-// Art: no AI-generated art (CLAUDE.md rule 5). Assets are added by the owner or the hired artist.
+// Art (CLAUDE.md rule 5, D-019): no generative-AI images. SVG is code, so it may be written; raster images in the asset
+// folders come only from a committed, deterministic script run in the shell, never from a direct file write.
 const IMAGE_EXT = ['.png', '.jpg', '.jpeg', '.webp', '.gif', '.ico', '.avif', '.bmp', '.tif', '.tiff'];
 const inAssetDir = /(^|\/)frontend\/(public|src\/assets)\//.test(rel);
-if (inAssetDir && (IMAGE_EXT.includes(ext) || (ext === '.svg' && !base.startsWith('placeholder-')))) {
+if (inAssetDir && IMAGE_EXT.includes(ext)) {
 	decide(
 		'deny',
-		`guard-writes: "${rel}" is an art asset. Claude never creates art. Use lucide-react icons, CSS, or a placeholder-* box, and ask the owner to add real assets (listed in frontend/ASSETS.md).`,
+		`guard-writes: "${rel}" is a raster image. Never write one directly, and never use a generative-AI image model (D-019). Render it with a committed, deterministic script under frontend/scripts/ (run in the shell), or use SVG/CSS, and list it in frontend/ASSETS.md.`,
 	);
 }
 
