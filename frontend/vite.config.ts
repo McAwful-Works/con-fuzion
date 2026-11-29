@@ -1,7 +1,27 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
-import { VitePWA } from 'vite-plugin-pwa';
+import { VitePWA, type ManifestOptions } from 'vite-plugin-pwa';
 import { defineConfig } from 'vitest/config';
+
+/** The web app manifest. Exported for src/icons.test.ts. */
+export const manifest: Partial<ManifestOptions> = {
+  name: 'Con-Fuzion',
+  short_name: 'Con-Fuzion',
+  description: 'Host and join convention meetups.',
+  start_url: '/',
+  scope: '/',
+  display: 'standalone',
+  // Keep in sync with --color-surface in src/index.css.
+  theme_color: '#fff6ea',
+  background_color: '#fff6ea',
+  // Placeholders rendered by `npm run icons` (frontend/ASSETS.md). The artist's icons keep these names.
+  icons: [
+    { src: '/icon-192.png', sizes: '192x192', type: 'image/png' },
+    { src: '/icon-512.png', sizes: '512x512', type: 'image/png' },
+    { src: '/icon-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+    { src: '/apple-touch-icon.png', sizes: '180x180', type: 'image/png' },
+  ],
+};
 
 export default defineConfig({
   plugins: [
@@ -10,20 +30,7 @@ export default defineConfig({
     VitePWA({
       // The user decides when to reload onto a new version; the prompt UI comes with M4.
       registerType: 'prompt',
-      manifest: {
-        name: 'Con-Fuzion',
-        short_name: 'Con-Fuzion',
-        description: 'Host and join convention meetups.',
-        start_url: '/',
-        scope: '/',
-        display: 'standalone',
-        // Keep in sync with --color-surface in src/index.css.
-        theme_color: '#fff6ea',
-        background_color: '#fff6ea',
-        // No icons until the artist delivers them (frontend/ASSETS.md); installability is
-        // incomplete without 192px and 512px icons.
-        icons: [],
-      },
+      manifest,
       workbox: {
         // The push and notificationclick handlers (public/push-sw.js). Keeping `generateSW` and importing
         // the handlers means the precache and the runtime rule below stay exactly as they were, and no
