@@ -80,10 +80,7 @@ test.describe('roles', () => {
     await expect(user.page).toHaveURL(/\/welcome$/);
     await signInAgain(user, { mfaEnabled: true });
 
-    expect(await myRoles(user)).toEqual({
-      roles: ['MODERATOR', 'USER'],
-      mfaRequired: false,
-    });
+    expect(await myRoles(user)).toEqual({ roles: ['MODERATOR', 'USER'], mfaRequired: false });
     await expect(moderationLink(user)).toBeVisible();
     await expect(user.page.getByRole('note')).toHaveCount(0);
     expect(await adminStatus(user, '/reports')).toBe(200);
@@ -94,10 +91,7 @@ test.describe('roles', () => {
   }) => {
     const admin = await joinAdmin(join);
     const user = await join('promoted', [], { mfaEnabled: true });
-    expect(await myRoles(user)).toEqual({
-      roles: ['USER'],
-      mfaRequired: false,
-    });
+    expect(await myRoles(user)).toEqual({ roles: ['USER'], mfaRequired: false });
     expect(await adminStatus(user, '/reports')).toBe(403);
 
     const card = await findUser(admin, user);
@@ -110,17 +104,12 @@ test.describe('roles', () => {
     await expectSignedOut(user);
     await signInAgain(user);
 
-    expect(await myRoles(user)).toEqual({
-      roles: ['MODERATOR', 'USER'],
-      mfaRequired: false,
-    });
+    expect(await myRoles(user)).toEqual({ roles: ['MODERATOR', 'USER'], mfaRequired: false });
     expect(await adminStatus(user, '/reports')).toBe(200);
     // A moderator, not an admin.
     expect(await adminStatus(user, '/audit')).toBe(403);
     await moderationLink(user).click();
-    const sections = user.page.getByRole('navigation', {
-      name: 'Moderation sections',
-    });
+    const sections = user.page.getByRole('navigation', { name: 'Moderation sections' });
     await expect(sections.getByRole('link')).toHaveText(['Reports', 'Users']);
   });
 });
@@ -136,10 +125,7 @@ test.describe('reports and hidden events', () => {
     const title = `Reported meetup ${host.user.id}`;
     const note = 'This looks like an advert.';
     const reason = 'Advertising is not a meetup.';
-    const id = await createEvent(host, {
-      title,
-      audience: { guilds: [con.name] },
-    });
+    const id = await createEvent(host, { title, audience: { guilds: [con.name] } });
     await joinEvent(reporter, id, 'Joined');
     await joinEvent(attendee, id, 'Joined');
 
@@ -152,9 +138,7 @@ test.describe('reports and hidden events', () => {
 
     await openEvent(reporter, id);
     await reporter.page.getByRole('button', { name: 'Report event' }).click();
-    const sheet = reporter.page.getByRole('form', {
-      name: `Report “${title}”`,
-    });
+    const sheet = reporter.page.getByRole('form', { name: `Report “${title}”` });
     await sheet.getByRole('radio', { name: 'Spam or a scam' }).check();
     await sheet.getByLabel('Anything else we should know? (optional)').fill(note);
     await sheet.getByRole('button', { name: 'Send report' }).click();
@@ -426,11 +410,7 @@ test.describe('suspensions and bans', () => {
     const [going, waiting] = guests;
     const title = `Banned host ${host.user.id}`;
     const reason = 'Repeated harassment.';
-    const id = await createEvent(host, {
-      title,
-      capacity: 2,
-      audience: { guilds: [con.name] },
-    });
+    const id = await createEvent(host, { title, capacity: 2, audience: { guilds: [con.name] } });
     await joinEvent(going, id, 'Joined');
     await joinEvent(waiting, id, 'Waitlisted #1');
     await expectFeed(going, { sees: [title] });
