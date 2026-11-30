@@ -108,10 +108,15 @@ test('55. changing a page’s query leaves it where it is: filters, search, segm
   await scrollDown(page, 60);
   const spots = page.getByRole('button', { name: 'Has spots' });
   await stays(page, spots, ['aria-pressed', 'true'], /\?hasSpots=true$/);
-  await page.getByRole('searchbox', { name: 'Search meetups' }).fill('Stay');
+  // Focus can move the page a little by itself, to show the field clear of the top: measure from there.
+  const search = page.getByRole('searchbox', { name: 'Search meetups' });
+  await search.focus();
+  const focused = await scrollY(page);
+  expect(focused).toBeGreaterThan(0);
+  await search.fill('Stay');
   await expect(page).toHaveURL(/q=Stay/);
   await drawn(page);
-  expect(await scrollY(page)).toBe(60);
+  expect(await scrollY(page)).toBe(focused);
 
   await open(page, 'My plans', 'My plans');
   const waiting = page.getByRole('button', { name: /^Waiting/ });
@@ -151,8 +156,8 @@ test('55. changing a page’s query leaves it where it is: filters, search, segm
   await expect.poll(() => scrollY(admin.page)).toBe(0);
   await scrollDown(admin.page, 60);
   await field.fill(host.user.id);
-  const search = admin.page.getByRole('button', { name: 'Search', exact: true });
-  await stays(admin.page, search, undefined, new RegExp(`q=${host.user.id}$`));
+  const submit = admin.page.getByRole('button', { name: 'Search', exact: true });
+  await stays(admin.page, submit, undefined, new RegExp(`q=${host.user.id}$`));
 });
 
 test('56. the audience link opens Edit at “Who can see this”, on desktop and on a phone', async ({
