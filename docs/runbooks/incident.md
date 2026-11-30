@@ -51,8 +51,26 @@ Finished in M5 and M6, once maintenance mode and the infrastructure exist.
      again.
   - **To turn push off** in an emergency, unset both values and redeploy: `/api/push/key` becomes a 404 and nothing is
     sent. Pending notifications wait in the queue.
-- **AWS:** deploys use GitHub OIDC (no static keys). If a human's credentials leaked, deactivate them in IAM and
-  review CloudTrail.
+- **AWS:** deploys use GitHub OIDC (no static keys). If a human's credentials leaked, sign in to the console as
+  **root**, because these steps shut out the only admin login ([aws-setup.md](aws-setup.md), section 2). They come
+  from AWS's documentation and haven't been rehearsed. In **IAM Identity Center**, in this order:
+  1. **End their sessions:** **Users →** the user **→ Active sessions**, select them all, **End sessions**. Do this
+     before step 2, because the console can't end a disabled user's sessions.
+  2. **Disable the user's access:** **Users →** the user **→ Disable user access**. Nobody can sign in as them now.
+  3. **Revoke the role's active sessions.** Steps 1 and 2 don't touch role credentials already issued, which work
+     until the permission set's session duration is up (12 hours at most). IAM's own **Revoke sessions** doesn't work
+     on a role Identity Center made (`AWSReservedSSO_…`), and an SCP doesn't apply to the management account, which
+     this is. So add this as the inline policy of **Permission sets → AdministratorAccess**, and if the console then
+     offers **Update** for the account, choose it:
+     ```json
+     { "Version": "2012-10-17", "Statement": [{ "Effect": "Deny", "Action": "*", "Resource": "*" }] }
+     ```
+     Within a few minutes it applies to credentials already issued too. In **IAM → Roles**, check that the
+     `AWSReservedSSO_AdministratorAccess_…` role shows it. Keep it for at least 12 hours.
+  4. **Review CloudTrail** for what was done with them, above all new users, access keys, roles and trust policies:
+     those outlive steps 1 to 3.
+  5. Before enabling the user again, reset their password and MFA devices. Then remove the deny.
+  - *An IAM user instead:* deactivate their credentials in IAM and review CloudTrail.
 
 ## 3. Recover
 - **Data corruption:** Aurora point-in-time restore (14-day window) into a new cluster, verify, then repoint

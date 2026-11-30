@@ -241,6 +241,12 @@ resource "aws_budgets_budget" "monthly" {
   limit_unit   = "USD"
   time_unit    = "MONTHLY"
 
+  # Gross cost: with credits counted, spend would read as zero until they ran out, and neither alert could fire.
+  cost_types {
+    include_credit = false
+    include_refund = false
+  }
+
   notification {
     comparison_operator       = "GREATER_THAN"
     threshold                 = 80
