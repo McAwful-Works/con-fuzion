@@ -73,6 +73,7 @@ export function People() {
               key={id}
               to={to}
               replace
+              preventScrollReset
               aria-current={tab === id ? 'page' : undefined}
               className="seg-item"
             >

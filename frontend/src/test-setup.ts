@@ -1,5 +1,10 @@
 import '@testing-library/jest-dom/vitest';
 
+// jsdom can't scroll, and says so on every navigation (the shell's `ScrollRestoration`). Scrolling
+// is covered end to end (e2e/tests/scroll.spec.mjs).
+// A few test files run without a window.
+if (typeof window !== 'undefined') window.scrollTo = () => {};
+
 // jsdom has no modal dialogs. In a browser they also keep the focus and make the page behind inert.
 // A test file in the Node environment has no DOM at all.
 if (typeof HTMLDialogElement !== 'undefined') {

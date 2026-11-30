@@ -12,6 +12,7 @@ import {
 } from '../../api/admin';
 import { ErrorState } from '../../components/ErrorState';
 import { Skeleton } from '../../components/Skeleton';
+import { useDesktop } from '../../components/shell/useDesktop';
 import { Fact, When } from './Fact';
 import { STATUS_LABELS, targetName } from './labels';
 import { ModAction } from './ModAction';
@@ -157,6 +158,7 @@ function Resolve({ report }: { report: Report }) {
 function ReportView({ reportId }: { reportId: string }) {
   const query = useReport(reportId);
   const location = useLocation();
+  const desktop = useDesktop();
   const headingRef = useRef<HTMLHeadingElement>(null);
   // Chosen from the queue: move to the report, which on desktop is further on than the next row.
   const chosen = (location.state as { select?: boolean } | null)?.select === true;
@@ -179,7 +181,12 @@ function ReportView({ reportId }: { reportId: string }) {
 
   return (
     <article className="card space-y-4 p-4 sm:p-5">
-      <Link to={{ pathname: '/admin', search: location.search }} className={`${link} text-sm`}>
+      <Link
+        to={{ pathname: '/admin', search: location.search }}
+        // On desktop it only closes the report beside the queue. Phones go to another page.
+        preventScrollReset={desktop}
+        className={`${link} text-sm`}
+      >
         Back to reports
       </Link>
       <h2 ref={headingRef} tabIndex={-1} className="text-xl font-extrabold">

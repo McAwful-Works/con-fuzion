@@ -78,7 +78,7 @@ export function Plans() {
   const show = (tab: Segment, calendar: boolean) =>
     setParams(
       { ...(tab !== ALL && { tab: tab.id }), ...(calendar && { view: 'calendar' }) },
-      { replace: true },
+      { replace: true, preventScrollReset: true },
     );
   const plans = usePlans();
   const events = plans.data;

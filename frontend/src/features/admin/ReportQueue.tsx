@@ -67,6 +67,8 @@ function ReportTable({ label, reports, selected, to, waited, heading }: ListProp
                   <Link
                     to={to(report)}
                     state={SELECT}
+                    // The report opens beside the queue (this table is desktop's), so the queue stays put.
+                    preventScrollReset
                     aria-current={current ? 'true' : undefined}
                     className="rounded-control block min-h-11 px-2 py-1.5"
                   >
@@ -134,6 +136,7 @@ export function ReportQueue({ selected }: { selected?: string }) {
           <Link
             key={s}
             to={`/admin?status=${s}`}
+            preventScrollReset
             aria-current={s === status ? 'page' : undefined}
             className="chip"
           >
