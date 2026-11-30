@@ -91,7 +91,7 @@ test('54. a phone is taken to the field to fix, and leaving a changed form asks 
   await next.click();
   await expect(question).toHaveText('When is it?');
   await next.click();
-  const message = page.getByText('Choose when it starts.');
+  const message = page.getByText('Choose when it starts.', { exact: true });
   const chip = page.getByRole('button', { name: '10:00 AM' });
   await expect(chip).toBeFocused();
   /** Below the top bar and above the bottom one. */
