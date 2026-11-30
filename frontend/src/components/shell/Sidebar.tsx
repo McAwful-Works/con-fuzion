@@ -16,7 +16,7 @@ import {
 const ITEM =
   'group rounded-control text-side-muted aria-[current]:bg-accent aria-[current]:text-accent-ink flex min-h-11 shrink-0 items-center gap-3 px-3 font-semibold';
 
-const YOU: Place = { to: '/you', label: 'Settings', icon: Settings };
+const YOU: Place = { to: '/you', label: 'You', icon: Settings };
 const MODERATION: Place = { to: '/admin', label: 'Moderation', icon: Shield };
 
 function Item({ place, unread = 0 }: { place: Place; unread?: number }) {

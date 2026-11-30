@@ -86,7 +86,7 @@ function Setup() {
             <div className="card p-4">
               <PushSetting />
             </div>
-            <p className="hint">You can change this any time in Settings.</p>
+            <p className="hint">You can change this any time on the You page.</p>
           </>
         )}
         {step === 'install' && <InstallHint />}
@@ -164,8 +164,8 @@ function Servers() {
       </p>
       <ServerList />
       <p className="hint">
-        You can change this any time in Settings → Servers. Discord never shows us your messages or
-        a server’s member list.
+        You can change this any time on the You page, under Servers. Discord never shows us your
+        messages or a server’s member list.
       </p>
     </>
   );

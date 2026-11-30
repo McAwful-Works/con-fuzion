@@ -183,7 +183,7 @@ describe('the current place', () => {
   });
 
   it.each([
-    ['/you', 'Settings', 'page'],
+    ['/you', 'You', 'page'],
     ['/events/new', 'Host a meetup', 'page'],
     [`/circles/${ID}`, 'People', 'true'],
   ])('marks %s in the sidebar', async (path, label, value) => {
