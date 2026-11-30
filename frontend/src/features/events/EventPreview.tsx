@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { EVENT_CAPACITY_MAX, EVENT_CAPACITY_MIN, type Event } from '../../api/events';
 import { useMe, type Me } from '../../api/me';
+import { dayParts } from './cardTime';
 import { EventCard } from './EventCard';
 import { dayKey, isValidTimeZone, zonedToUtcIso } from './time';
 import type { EventFormValues } from './validation';
@@ -62,9 +63,11 @@ export function EventPreview({ values, original }: { values: EventFormValues; or
   if (!user) return null;
   const zone = isValidTimeZone(values.timeZone) ? values.timeZone : 'UTC';
   const chosen = zonedToUtcIso(values.startsAt, zone);
-  // A card needs a time, so until there is one it shows noon tomorrow and says that it's made up.
+  const day = chosen ? dayKey(chosen, zone) : values.startPicked.day;
+  const parts = day ? dayParts(day) : null;
+  // A card needs a time, so until there is one it shows noon and says that it's made up.
   const tomorrow = dayKey(new Date(now + DAY).toISOString(), zone);
-  const startsAt = chosen ?? zonedToUtcIso(`${tomorrow}T12:00`, zone)!;
+  const startsAt = chosen ?? zonedToUtcIso(`${day ?? tomorrow}T12:00`, zone)!;
 
   return (
     <section aria-labelledby="preview-heading" className="space-y-2.5">
@@ -74,6 +77,12 @@ export function EventPreview({ values, original }: { values: EventFormValues; or
       >
         Preview in Discover
       </h2>
+      {/* Like Discover's heading over a day's cards. Not inert: on Review nothing else says the day. */}
+      {parts && (
+        <p className="text-[1.0625rem] font-extrabold">
+          {parts.weekday}, {parts.date}
+        </p>
+      )}
       <div inert>
         <ul>
           <EventCard event={previewEvent(values, user, startsAt, zone, original)} />

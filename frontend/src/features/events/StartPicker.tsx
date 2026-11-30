@@ -8,7 +8,7 @@ import { dayParts } from './cardTime';
 import { Field, FieldError } from './formFields';
 import { dayHeading, dayKey, isValidTimeZone } from './time';
 import { useViewerZone } from './useViewerZone';
-import type { SectionProps } from './validation';
+import type { EventFormValues, SectionProps } from './validation';
 
 /** The quick times: 10 AM to 8 PM, every 2 hours. */
 const QUICK = ['10:00', '12:00', '14:00', '16:00', '18:00', '20:00'];
@@ -16,10 +16,7 @@ const QUICK = ['10:00', '12:00', '14:00', '16:00', '18:00', '20:00'];
 const CHIP =
   'rounded-control border-control-outline bg-surface-raised inline-flex min-h-11 items-center gap-1.5 border-2 px-3 text-sm font-bold aria-pressed:border-transparent aria-pressed:bg-surface-inverse aria-pressed:text-ink-inverse';
 
-interface Picked {
-  day: string | null;
-  time: string | null;
-}
+type Picked = EventFormValues['startPicked'];
 
 /** The day and time in a `datetime-local` value. Years the grid can't draw count as neither. */
 function split(local: string): Picked {
@@ -74,20 +71,19 @@ export function StartPicker({
   // An edit may keep a start that has passed, so its day can always be picked again.
   const original = event && dayKey(event.startsAt, event.timeZone);
 
-  // A day or a time picked alone, which the form can't hold yet.
-  const [draft, setDraft] = useState<Picked>({ day: null, time: null });
-  const { day, time } = values.startsAt ? split(values.startsAt) : draft;
+  const { day, time } = values.startsAt ? split(values.startsAt) : values.startPicked;
   const [month, setMonth] = useState(() => monthOf(day ?? today));
   const [other, setOther] = useState(() => time !== null && !QUICK.includes(time));
 
   function pick(next: Picked) {
-    setDraft(next);
-    set('startsAt', next.day && next.time ? `${next.day}T${next.time}` : '');
+    const whole = next.day && next.time;
+    set('startPicked', whole ? { day: null, time: null } : next);
+    set('startsAt', whole ? `${next.day}T${next.time}` : '');
   }
 
   function type(value: string) {
     const typed = split(value);
-    setDraft(typed);
+    set('startPicked', { day: null, time: null });
     if (typed.day) setMonth(monthOf(typed.day));
     set('startsAt', value);
   }

@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { components } from './api/schema';
 import { utcToZonedLocal } from './features/events/time';
@@ -198,6 +198,7 @@ describe('the phone’s steps', () => {
     onStep('Look good?');
     const preview = within(screen.getByRole('region', { name: 'Preview in Discover' }));
     expect(preview.getByText('Panel')).toBeInTheDocument();
+    expect(preview.getByText(/^\w+day, \w{3} \d+$/)).toBeInTheDocument();
     expect(screen.getByRole('region', { name: 'Visible to' })).toHaveTextContent('your friends');
     expect(saved(calls)).toEqual([]);
 
@@ -232,6 +233,66 @@ describe('the phone’s steps', () => {
     expect(saved(calls)).toEqual([]);
   });
 
+  it('takes the focus to the first field to fix, in the order they’re shown', async () => {
+    signedIn();
+    await newMeetup();
+
+    click('Next: When');
+    expect(field('Title')).toHaveFocus();
+    expect(screen.getByText('There are 2 things to fix.')).toBeInTheDocument();
+    fill('Title', 'Panel');
+    click('Next: When');
+    expect(field('Location')).toHaveFocus();
+    // Again, with the same error already showing.
+    field('Title').focus();
+    click('Next: When');
+    expect(field('Location')).toHaveFocus();
+    fill('Location', 'Room 4');
+    click('Next: When');
+    expect(heading()).toHaveFocus();
+
+    // No start: the quick times, whose group is described by the message. Then its field.
+    click('Next: Spots');
+    expect(screen.getByRole('button', { name: '10:00 AM' })).toHaveFocus();
+    expect(screen.getByRole('group', { name: 'Start time' })).toHaveAccessibleDescription(
+      'Choose when it starts.',
+    );
+    typeStart(inDays(-2));
+    click('Next: Spots');
+    expect(field('Starts')).toHaveFocus();
+    typeStart(inDays(10));
+    fill('Ends (optional)', inDays(9));
+    click('Next: Spots');
+    expect(field('Ends (optional)')).toHaveFocus();
+    fill('Ends (optional)', '');
+    click('Next: Spots');
+
+    fireEvent.click(field('Limit the spots'));
+    fill('Capacity', '1');
+    click('Next: Who can see this');
+    expect(field('Capacity')).toHaveFocus();
+    fill('Capacity', '8');
+    click('Next: Who can see this');
+
+    click('Next: Review');
+    expect(screen.getByRole('checkbox', { name: 'All my friends' })).toHaveFocus();
+    expect(screen.getByRole('group', { name: 'Who can see this' })).toHaveAccessibleDescription(
+      'Choose at least one audience.',
+    );
+  });
+
+  it('asks nothing when moving between the steps', async () => {
+    signedIn();
+    const router = await newMeetup();
+    await reach('Review');
+
+    click('Back to Who can see this');
+
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    await act(() => router.navigate('/people'));
+    expect(screen.getByRole('alertdialog')).toBeInTheDocument();
+  });
+
   it('keeps what was entered when going back', async () => {
     signedIn();
     await newMeetup();
@@ -264,6 +325,7 @@ describe('the phone’s steps', () => {
 
     onStep('When is it?');
     expect(screen.getByText('The start can’t be in the past.')).toBeInTheDocument();
+    expect(field('Starts')).toHaveFocus();
     expect(saved(calls)).toEqual([]);
   });
 

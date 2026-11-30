@@ -22,10 +22,13 @@ export function EventNew() {
       submitLabel="Create meetup"
       pending={create.isPending}
       error={create.error}
-      onSubmit={(request) =>
+      onSubmit={(request, onSaved) =>
         create.mutate(request, {
           // Replaced, so Back from the new event doesn't return to the empty form.
-          onSuccess: (event) => void navigate(`/events/${event.id}`, { replace: true }),
+          onSuccess: (event) => {
+            onSaved();
+            void navigate(`/events/${event.id}`, { replace: true });
+          },
         })
       }
     />

@@ -1,10 +1,12 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { components } from './api/schema';
 import { utcToZonedLocal } from './features/events/time';
 import {
   envelope,
+  errorEnvelope,
   guilds,
+  jsonResponse,
   me,
   mockApi,
   onDesktop,
@@ -83,6 +85,7 @@ async function sent(calls: RecordedCall[], method = 'POST') {
 beforeEach(onDesktop);
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
   localStorage.clear();
@@ -217,10 +220,27 @@ describe('the spots', () => {
     expect((await sent(calls, 'PATCH')).confirmWindowMinutes).toBe(45);
   });
 
+  it('has an offer window only while the spots are limited, and keeps it meanwhile', async () => {
+    const calls = signedIn();
+    renderApp(`/events/${mine.id}/edit`);
+    await screen.findByLabelText('Title');
+    fill('Time to accept an offer', '120');
+
+    fireEvent.click(field('Limit the spots'));
+    expect(screen.queryByLabelText('Time to accept an offer')).toBeNull();
+    fireEvent.click(field('Limit the spots'));
+    expect(field('Time to accept an offer')).toHaveValue('120');
+    fireEvent.click(field('Limit the spots'));
+    click('Save changes');
+
+    expect(await sent(calls, 'PATCH')).toMatchObject({ capacity: null, confirmWindowMinutes: 120 });
+  });
+
   it('offers only windows from 10 minutes to 24 hours', async () => {
     signedIn();
     renderApp('/events/new');
-    const select = await screen.findByLabelText('Time to accept an offer');
+    fireEvent.click(await screen.findByLabelText('Limit the spots'));
+    const select = field('Time to accept an offer');
 
     const options = within(select).getAllByRole<HTMLOptionElement>('option');
     expect(options.map((o) => o.value)).toEqual([
@@ -261,6 +281,39 @@ describe('the preview', () => {
     expect(preview().getByText('Location shared with confirmed attendees')).toBeInTheDocument();
   });
 
+  it('names the chosen day, in the event’s zone, once there is one', async () => {
+    // Saturday in Chicago, and already Sunday in UTC.
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2030-06-01T17:00:00Z') });
+    signedIn();
+    renderApp('/events/new');
+    await screen.findByLabelText('Title');
+    const day = () => preview().queryByText(/day, \w{3} \d+$/);
+    expect(day()).toBeNull();
+
+    // A time alone isn't a day, and a day alone is.
+    click('8:00 PM');
+    expect(day()).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /June 8, 2030,/ }));
+    expect(day()).toHaveTextContent(/^Saturday, Jun 8$/);
+    expect(day()!.closest('[inert]')).toBeNull();
+    typeStart('2030-06-09T23:30');
+    expect(day()).toHaveTextContent(/^Sunday, Jun 9$/);
+    fill('Starts', '');
+    expect(day()).toBeNull();
+  });
+
+  it('names a day picked before its time, over a card that says its time is an example', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2030-06-01T17:00:00Z') });
+    signedIn();
+    renderApp('/events/new');
+    await screen.findByLabelText('Title');
+
+    fireEvent.click(screen.getByRole('button', { name: /June 8, 2030,/ }));
+
+    expect(preview().getByText('Saturday, Jun 8')).toBeInTheDocument();
+    expect(preview().getByText(/The time is an example/)).toBeInTheDocument();
+  });
+
   it('counts the host’s own spot, and on an edit the spots already taken', async () => {
     signedIn();
     const router = renderApp('/events/new');
@@ -269,7 +322,8 @@ describe('the preview', () => {
     fireEvent.click(field('Limit the spots'));
     expect(preview().getByText('7 of 8 left')).toBeInTheDocument();
 
-    // 6 of 20 are taken, so a limit of 10 leaves 4.
+    // Back to how it opened, so leaving doesn't ask. 6 of 20 are taken, so a limit of 10 leaves 4.
+    fireEvent.click(field('Limit the spots'));
     await router.navigate(`/events/${mine.id}/edit`);
     await waitFor(() => expect(preview().getByText('14 of 20 left')).toBeInTheDocument());
     fill('Capacity', '10');
@@ -348,4 +402,144 @@ describe('opening the editor at who can see it', () => {
 
     expect(document.body).toHaveFocus();
   });
+});
+
+describe('leaving the form', () => {
+  const asks = () => screen.queryByRole('alertdialog', { name: 'Leave without saving?' });
+  /** What a reload or a closed tab would do: true when the browser asks first. */
+  const reloadAsks = () => !fireEvent(window, new Event('beforeunload', { cancelable: true }));
+
+  /** The form, reached from Discover. */
+  async function open(path: string) {
+    signedIn(({ path: api }) =>
+      api.startsWith('/api/plans') || api.startsWith('/api/events?')
+        ? envelope('EVENT_LIST', { events: [], nextCursor: null })
+        : undefined,
+    );
+    const router = renderApp('/people');
+    await screen.findByRole('main');
+    await act(() => router.navigate(path));
+    await screen.findByLabelText('Title');
+    return router;
+  }
+  const back = (router: ReturnType<typeof renderApp>) => act(() => router.navigate(-1));
+
+  it.each(['/events/new', `/events/${mine.id}/edit`])(
+    'asks nothing on %s until something has changed, or once it has changed back',
+    async (path) => {
+      const router = await open(path);
+      const title = (field('Title') as HTMLInputElement).value;
+      expect(reloadAsks()).toBe(false);
+
+      fill('Title', 'Changed');
+      expect(reloadAsks()).toBe(true);
+      fill('Title', title);
+      fireEvent.click(field('All my friends'));
+      fireEvent.click(field('All my friends'));
+
+      expect(reloadAsks()).toBe(false);
+      await back(router);
+      expect(asks()).toBeNull();
+      expect(router.state.location.pathname).toBe('/people');
+    },
+  );
+
+  it('asks on Back, and Stay keeps what was entered', async () => {
+    const router = await open('/events/new');
+    fill('Title', 'Panel');
+
+    await back(router);
+    expect(asks()).toBeInTheDocument();
+    click('Stay');
+
+    expect(asks()).toBeNull();
+    expect(router.state.location.pathname).toBe('/events/new');
+    expect(field('Title')).toHaveValue('Panel');
+    // And asks again the next time.
+    await back(router);
+    expect(asks()).toBeInTheDocument();
+  });
+
+  it('stays when the dialog is closed with Escape', async () => {
+    const router = await open('/events/new');
+    fill('Title', 'Panel');
+    await back(router);
+
+    // What the browser does on Escape.
+    act(() => (asks() as HTMLDialogElement).close());
+
+    expect(asks()).toBeNull();
+    await back(router);
+    expect(asks()).toBeInTheDocument();
+  });
+
+  it('asks on a link, and Leave follows it', async () => {
+    const router = await open('/events/new');
+    fill('Title', 'Panel');
+
+    fireEvent.click(screen.getAllByRole('link', { name: 'My plans' })[0]!);
+    expect(asks()).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe('/events/new');
+    click('Leave');
+
+    await waitFor(() => expect(router.state.location.pathname).toBe('/plans'));
+    expect(reloadAsks()).toBe(false);
+  });
+
+  it('counts a day picked without a time as a change', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2030-06-01T17:00:00Z') });
+    const router = await open('/events/new');
+    fireEvent.click(screen.getByRole('button', { name: /June 8, 2030,/ }));
+
+    await back(router);
+
+    expect(asks()).toBeInTheDocument();
+  });
+
+  it('doesn’t ask on a link to the page itself, which keeps the form', async () => {
+    const router = await open('/events/new');
+    fill('Title', 'Panel');
+
+    await act(() => router.navigate('/events/new'));
+
+    expect(asks()).toBeNull();
+    expect(field('Title')).toHaveValue('Panel');
+  });
+
+  it.each([
+    ['/events/new', 'Create meetup'],
+    [`/events/${mine.id}/edit`, 'Save changes'],
+  ])('doesn’t ask after a save on %s', async (path, save) => {
+    const router = await open(path);
+    fill('Title', 'Panel');
+    fill('Location', 'Room 4');
+    if (path === '/events/new') {
+      const soon = new Date(Date.now() + 10 * 86_400_000).toISOString();
+      typeStart(utcToZonedLocal(soon, 'America/Chicago'));
+      fireEvent.click(field('All my friends'));
+    }
+
+    click(save);
+
+    await waitFor(() => expect(router.state.location.pathname).toBe(`/events/${mine.id}`));
+    expect(asks()).toBeNull();
+    expect(reloadAsks()).toBe(false);
+  });
+
+  it('asks after a save that failed', async () => {
+    const router = renderAppWithFailingSave();
+    await screen.findByLabelText('Title');
+    fill('Title', 'Panel');
+    click('Save changes');
+    await screen.findByText('Something went wrong. Try again.');
+
+    await act(() => router.navigate('/people'));
+
+    expect(asks()).toBeInTheDocument();
+  });
+
+  function renderAppWithFailingSave() {
+    signedIn(({ method }) => (method === 'PATCH' ? jsonResponse(errorEnvelope, 500) : undefined));
+    return renderApp(`/events/${mine.id}/edit`);
+  }
 });
