@@ -563,3 +563,136 @@ describe('leaving the form', () => {
     return renderApp(`/events/${mine.id}/edit`);
   }
 });
+
+describe('a refetch behind the form', () => {
+  /** The Edit form, with every later read of the event answered by `status`. */
+  async function openThenFail(status: number) {
+    let failing = false;
+    const calls = signedIn(({ method, path }) =>
+      failing && method === 'GET' && path === `/api/events/${mine.id}`
+        ? jsonResponse(errorEnvelope, status)
+        : undefined,
+    );
+    renderApp(`/events/${mine.id}/edit`);
+    await screen.findByLabelText('Title');
+    failing = true;
+    return calls;
+  }
+
+  /** Coming back to the tab, which refetches what the page shows. */
+  async function comeBack(calls: RecordedCall[]) {
+    const reads = () =>
+      calls.filter((c) => c.method === 'GET' && c.path === `/api/events/${mine.id}`).length;
+    const before = reads();
+    fireEvent(window, new Event('visibilitychange'));
+    await waitFor(() => expect(reads()).toBe(before + 1));
+    // Lets the answer reach the page.
+    await act(() => new Promise((done) => setTimeout(done, 20)));
+  }
+
+  it('keeps the form and what was typed when it fails, and still saves', async () => {
+    const calls = await openThenFail(500);
+    fill('Title', 'Renamed');
+
+    await comeBack(calls);
+
+    expect(field('Title')).toHaveValue('Renamed');
+    expect(screen.queryByRole('alert')).toBeNull();
+    click('Save changes');
+    expect((await sent(calls, 'PATCH')).title).toBe('Renamed');
+  });
+
+  it.each([400, 404])('says the event isn’t there when it gets a %d', async (status) => {
+    const calls = await openThenFail(status);
+    fill('Title', 'Renamed');
+
+    await comeBack(calls);
+
+    expect(await screen.findByRole('heading', { name: 'Event not found' })).toBeInTheDocument();
+    expect(screen.queryByLabelText('Title')).toBeNull();
+  });
+
+  it.each([400, 404])('says the same when the first read gets a %d', async (status) => {
+    signedIn(({ path }) =>
+      path === `/api/events/${mine.id}` ? jsonResponse(errorEnvelope, status) : undefined,
+    );
+    renderApp(`/events/${mine.id}/edit`);
+
+    expect(await screen.findByRole('heading', { name: 'Event not found' })).toBeInTheDocument();
+  });
+
+  it('shows the error when the event never loaded', async () => {
+    let failing = true;
+    signedIn(({ path }) =>
+      failing && path === `/api/events/${mine.id}` ? jsonResponse(errorEnvelope, 500) : undefined,
+    );
+    renderApp(`/events/${mine.id}/edit`);
+    await screen.findByText('Something went wrong. Try again.');
+
+    failing = false;
+    click('Try again');
+
+    expect(await screen.findByLabelText('Title')).toHaveValue(mine.title);
+  });
+});
+
+describe('going from one event’s form to another’s', () => {
+  const other = { ...mine, id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', title: 'My other panel' };
+
+  /** My event's form, with the other one cached: no loading state between the two. */
+  async function open(save?: () => Response) {
+    const calls = signedIn((call) => {
+      if (call.method === 'PATCH' && save) return save();
+      return call.path === `/api/events/${other.id}` ? envelope('EVENT', other) : undefined;
+    });
+    const router = renderApp(`/events/${other.id}/edit`);
+    expect(await screen.findByLabelText('Title')).toHaveValue(other.title);
+    await act(() => router.navigate(`/events/${mine.id}/edit`));
+    await waitFor(() => expect(field('Title')).toHaveValue(mine.title));
+    return { calls, router };
+  }
+
+  it('shows and saves the second one’s values', async () => {
+    const { calls, router } = await open();
+
+    await act(() => router.navigate(`/events/${other.id}/edit`));
+
+    expect(field('Title')).toHaveValue(other.title);
+    click('Save changes');
+    expect((await sent(calls, 'PATCH')).title).toBe(other.title);
+    expect(calls.find((c) => c.method === 'PATCH')!.path).toBe(`/api/events/${other.id}`);
+  });
+
+  it('leaves a failed save’s error behind', async () => {
+    const { router } = await open(() => jsonResponse(errorEnvelope, 500));
+    click('Save changes');
+    await screen.findByText('Something went wrong. Try again.');
+
+    await act(() => router.navigate(`/events/${other.id}/edit`));
+
+    expect(field('Title')).toHaveValue(other.title);
+    expect(screen.queryByText('Something went wrong. Try again.')).toBeNull();
+  });
+
+  it('isn’t touched by the first one’s save when that answers later', async () => {
+    const { calls, router } = await open();
+    const answer = globalThis.fetch;
+    let release = () => {};
+    const held = new Promise<void>((done) => (release = done));
+    vi.stubGlobal('fetch', async (url: RequestInfo, init?: RequestInit) => {
+      const response = await answer(url, init);
+      if (init?.method === 'PATCH') await held;
+      return response;
+    });
+    click('Save changes');
+    await sent(calls, 'PATCH');
+    await act(() => router.navigate(`/events/${other.id}/edit`));
+
+    release();
+    // Lets the answer reach the page.
+    await act(() => new Promise((done) => setTimeout(done, 20)));
+
+    expect(router.state.location.pathname).toBe(`/events/${other.id}/edit`);
+    expect(field('Title')).toHaveValue(other.title);
+  });
+});

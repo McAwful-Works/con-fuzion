@@ -9,6 +9,11 @@ import { EventNotFound } from './EventDetail';
 
 export function EventEdit() {
   const { eventId = '' } = useParams();
+  // Keyed by event, so one’s values, save or error never carry over to another.
+  return <EditPage key={eventId} eventId={eventId} />;
+}
+
+function EditPage({ eventId }: { eventId: string }) {
   // After a save: back to the event, so Back from there doesn't return to this form.
   const leave = useGoBack(`/events/${eventId}`);
   const event = useEvent(eventId);
@@ -18,7 +23,8 @@ export function EventEdit() {
   if (event.error instanceof ApiError && [400, 404].includes(event.error.status)) {
     return <EventNotFound />;
   }
-  if (event.isError) return <ErrorState error={event.error} onRetry={() => void event.refetch()} />;
+  // A refetch that fails keeps the data, and the form with what was typed in it.
+  if (!event.data) return <ErrorState error={event.error} onRetry={() => void event.refetch()} />;
 
   const data = event.data;
   const back = `/events/${data.id}`;
