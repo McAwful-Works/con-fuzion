@@ -1,2 +1,6 @@
 # A test fixture flagged before it was replaced with an obviously fake value (PR #71). Not a secret.
 734df6e4ce40d8ab811ace901bc6219f0c97a246:backend/src/test/java/app/confuzion/backend/controller/PushControllerTest.java:generic-api-key:64
+# Test reports committed by mistake in 2024 and since removed. They hold the random development password that Spring
+# Boot generated for that one test run. Not a secret. The scan of `main` covers the whole history, so it finds them.
+88043b89d5fbaa7140d20e7b053c637c1e16dfc0:backend/build/reports/tests/test/classes/app.confuzion.backend.ApplicationContextTests.html:generic-api-key:121
+88043b89d5fbaa7140d20e7b053c637c1e16dfc0:backend/build/test-results/test/TEST-app.confuzion.backend.ApplicationContextTests.xml:generic-api-key:33
