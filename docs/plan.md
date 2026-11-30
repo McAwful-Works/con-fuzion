@@ -212,7 +212,7 @@ New backend dependencies, kept to the minimum:
   - Friends: my QR code, scan, list.
   - Circles.
   - Notifications.
-  - Settings: servers, push, time zone, blocks, delete account, About/Support.
+  - You: servers, push, time zone, blocks, delete account, About/Support.
   - Report sheet, reachable from any event or profile.
   - **`/admin`**: a lazy-loaded chunk, shown only to MODERATOR and ADMIN, with the server enforcing access. Includes the reports queue, report detail with actions, user search with suspend/ban, and (ADMIN only) roles and the audit log.
 
@@ -229,7 +229,7 @@ Each change inserts a `notification` row in the same transaction. A `@Scheduled`
 
 ## B9. Donations
 - External links only, from config: `con-fuzion.support.links[n].label/url`. An empty list hides all support UI.
-- They appear only in Settings → About → "Support Con-Fuzion" (a short note about hosting costs plus the links) and as a muted footer link.
+- They appear only in You → About → "Support Con-Fuzion" (a short note about hosting costs plus the links) and as a muted footer link.
 - No pop-ups, banners, notifications, goal bars, perks, badges, or donation tracking.
 
 ## B10. Milestones
