@@ -43,7 +43,7 @@ async function hosting(join, title) {
   return { con, host, id, title: full };
 }
 
-test('54. a new page starts at its top, and Back returns to where you were', async ({ join }) => {
+test('55. a new page starts at its top, and Back returns to where you were', async ({ join }) => {
   const { con, host, id, title } = await hosting(join, 'Top of the page');
   const { page } = host;
   await createEvent(host, { title: `${title} again`, days: 3, audience: { guilds: [con.name] } });
@@ -74,7 +74,7 @@ test('54. a new page starts at its top, and Back returns to where you were', asy
   await expect.poll(() => scrollY(page)).toBe(150);
 });
 
-test('55. changing a page’s query leaves it where it is: filters, search, segments and the calendar', async ({
+test('56. changing a page’s query leaves it where it is: filters, search, segments and the calendar', async ({
   join,
 }) => {
   const { con, host, id } = await hosting(join, 'Stay put');
@@ -160,7 +160,7 @@ test('55. changing a page’s query leaves it where it is: filters, search, segm
   await stays(admin.page, submit, undefined, new RegExp(`q=${host.user.id}$`));
 });
 
-test('56. the audience link opens Edit at “Who can see this”, on desktop and on a phone', async ({
+test('57. the audience link opens Edit at “Who can see this”, on desktop and on a phone', async ({
   join,
 }) => {
   const { host, id, title } = await hosting(join, 'Straight to the audience');
@@ -206,7 +206,7 @@ test('56. the audience link opens Edit at “Who can see this”, on desktop and
   expect((await question.boundingBox()).y).toBeGreaterThanOrEqual(bar.y + bar.height);
 });
 
-test('57. from 1024px up the column is centred beside the sidebar, and the 2FA note lines up with it', async ({
+test('58. from 1024px up the column is centred beside the sidebar, and the 2FA note lines up with it', async ({
   join,
 }) => {
   // A moderator without Discord 2FA is who gets the note.
