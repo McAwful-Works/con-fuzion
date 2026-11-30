@@ -63,8 +63,8 @@ this file is a one-glance summary. Issues for M2–M7 are written as each milest
 | | Inbox and offline wording: answered offers, friend names, counts, a meetup opened offline | done | #174 → #187, #189 → #190 |
 | | Moderation: why an event is hidden, then Unsuspend, Hide or Unhide by state and one scrollbar (both `security`) | done | #185 → #186, #176 → #188 |
 | | The Security check on `main`: two old test-report findings ignored (`security`) | done | #183 |
-| | Inbox start times in the event's time zone, and no "Accept before…" on an answered offer | in progress | #175 |
-| | End-to-end test 43, which fails at random | in progress | #191 |
+| | Inbox start times in the event's time zone, and no "Accept before…" on an answered offer | done | #175 → #194 |
+| | The event page keeps still when the spot counts arrive (why end-to-end test 43 failed at random), then warns that an event is full before they do | done | #191, #193 → #195; #196 → #197 |
 | | Owner decisions: removed guests, audit log names, card times, "You" or "Settings"; a failed refetch of `/me` | todo | #177, #182 |
 | **M6** AWS deploy | Container image: multi-stage `Dockerfile`, non-root, image build and Trivy scan in CI | done | #102 → #108 |
 | | Terraform bootstrap (state, GitHub OIDC roles), then the account baseline (CloudTrail, GuardDuty, alarms, budget) (split in two) | done | #103 → #109, #110 |
