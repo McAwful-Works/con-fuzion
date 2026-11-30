@@ -16,8 +16,11 @@ type Event = Schemas['EventResponse'];
 function renderInbox() {
   const client = createQueryClient();
   const router = renderApp('/inbox', client);
-  const answered = (key: string[], status: 'success' | 'error') =>
-    waitFor(() => expect(client.getQueryState(key)?.status).toBe(status));
+  const answered = async (key: string[], status: 'success' | 'error') => {
+    await waitFor(() => expect(client.getQueryState(key)?.status).toBe(status));
+    // React Query tells the components on the next tick.
+    await act(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
+  };
   return { router, answered };
 }
 const PLANS = ['events', 'list', 'plans'];
