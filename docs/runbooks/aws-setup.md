@@ -100,7 +100,8 @@ Remove-Item Env:AWS_PROFILE
 as that user can use it, Claude sessions included**. So "Claude never has AWS credentials" holds only while you're
 signed out or no session is running: stop your sessions before you sign in, if you can. Signing out deletes the
 cached sign-in and the credentials made from it. A copy of those credentials taken earlier still works until it
-expires, within the permission set's session duration (step 2.4).
+expires, within the permission set's session duration (step 2.4). Sign out of the AWS console and the access portal
+in your browser too, because a program that can drive the browser could use them.
 
 *IAM user instead:* `aws configure --profile confuzion-admin`, then paste the access key when asked. `aws sso logout`
 doesn't sign this out: the key stays in `~/.aws/credentials`, where every program you run can use it. End each time
@@ -127,13 +128,14 @@ half of what keeps prod deploys yours.
 
 List both environments and their rules, to check them before you apply:
 ```powershell
-gh api repos/McAwful-Works/con-fuzion/environments --jq '.environments[] | {name, deployment_branch_policy, rules: [.protection_rules[] | {type, reviewers: [.reviewers[]?.reviewer.login]}]}'
-gh api repos/McAwful-Works/con-fuzion/environments/staging/deployment-branch-policies --jq '.branch_policies[] | {type, name}'
-gh api repos/McAwful-Works/con-fuzion/environments/production/deployment-branch-policies --jq '.branch_policies[] | {type, name}'
+gh api repos/McAwful-Works/con-fuzion/environments --jq '.environments[] | {name, deployment_branch_policy, rules: [.protection_rules[] | {type, reviewers: [.reviewers[]?.reviewer.login]}]} | tojson'
+gh api repos/McAwful-Works/con-fuzion/environments/staging/deployment-branch-policies --jq '.branch_policies[] | {type, name} | tojson'
+gh api repos/McAwful-Works/con-fuzion/environments/production/deployment-branch-policies --jq '.branch_policies[] | {type, name} | tojson'
 ```
 - The first prints one line for `staging` and one for `production`. Both have `"custom_branch_policies":true`, and
   `production` also has a `required_reviewers` rule with your GitHub login.
-- The second prints only `main`, with type `branch`. The third prints only `v*`, with type `tag`.
+- The second prints only `main`, with type `branch`. The third prints only `v*`, with type `tag`. A `404` from either
+  means that environment doesn't exist, or allows any branch and tag.
 
 Then, from the root of the repository:
 
@@ -176,9 +178,9 @@ Then, from the root of the repository:
      `data.aws_iam_policy_document.github_trust[…] will be read during apply` blocks near the top instead (`"plan"`,
      `"staging"` and `"prod"`). Each has one `statement` with exactly two `condition`s, both with
      `test = "StringEquals"`: `token.actions.githubusercontent.com:aud` = `sts.amazonaws.com`, and
-     `token.actions.githubusercontent.com:sub` = that role's subject in section 7. (If you imported the provider,
-     those blocks aren't there, and each `assume_role_policy` shows the same conditions.) Section 8 checks the real
-     ones;
+     `token.actions.githubusercontent.com:sub` = that role's subject in section 7. (If the provider
+     already exists, because you imported it or an earlier apply stopped partway, those blocks aren't there, and each
+     `assume_role_policy` still to be created shows the same conditions.) Section 8 checks the real ones;
    - the plan role's inline policy (`aws_iam_role_policy.plan`) says `(known after apply)` too, because it names the
      new state bucket. Read `data.aws_iam_policy_document.plan` instead: it allows only `s3:ListBucket` and
      `s3:GetObject`, and has two `Deny` statements, `DenyObjectReadsOutsideState` and `DenyDataReads`. A statement
@@ -195,7 +197,8 @@ Then, from the root of the repository:
    ```
    Keep the outputs. You need them in steps 5.4, 6 and 10. If the apply stops partway with an error, fix the cause,
    then run `terraform plan -out bootstrap.tfplan` again and apply that new plan: a saved plan is stale once
-   anything changed.
+   anything changed. Its count is lower by what was already created, and the policies of a bucket, topic or provider
+   that exists now are shown in the resource itself instead of a `data` block.
 4. **Move the state into the bucket:**
    ```powershell
    mv backend.tf.off backend.tf
@@ -342,8 +345,8 @@ first time the workflows in #107 run: a job with the wrong subject fails at *Con
 The baseline (CloudTrail, GuardDuty, the alarm topic and the budget) came after the first part of the bootstrap.
 - **Not applied yet?** Do step 9.1 before step 5. Step 5.1 covers 9.2's checks, and step 5 then applies
   everything at once, so skip 9.2 to 9.4.
-- **Applied step 5 before the baseline existed** (14 resources)? Check both environments first (the commands at the
-  start of section 5), because the roles already trust them. Then do all of 9.1 to 9.4.
+- **Applied step 5 before the baseline existed** (14 resources)? Check both environments first (the start of section 5),
+  because the roles already trust them, and create or fix them now if you need to. Then do all of 9.1 to 9.4.
 
 1. **Choose the budget.** Create `infra/bootstrap/terraform.tfvars` (git ignores `*.tfvars`) with your monthly limit
    in US dollars:

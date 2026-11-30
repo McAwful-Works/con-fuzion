@@ -54,22 +54,28 @@ Finished in M5 and M6, once maintenance mode and the infrastructure exist.
 - **AWS:** deploys use GitHub OIDC (no static keys). If a human's credentials leaked, sign in to the console as
   **root**, because these steps shut out the only admin login ([aws-setup.md](aws-setup.md), section 2). They come
   from AWS's documentation and haven't been rehearsed. In **IAM Identity Center**, in this order:
-  1. **End their sessions:** **Users →** the user **→ Active sessions**, select them all, **End sessions**. Do this
-     before step 2, because the console can't end a disabled user's sessions.
-  2. **Disable the user's access:** **Users →** the user **→ Disable user access**. Nobody can sign in as them now.
-  3. **Revoke the role's active sessions.** Steps 1 and 2 don't touch role credentials already issued, which work
-     until the permission set's session duration is up (12 hours at most). IAM's own **Revoke sessions** doesn't work
-     on a role Identity Center made (`AWSReservedSSO_…`), and an SCP doesn't apply to the management account, which
-     this is. So add this as the inline policy of **Permission sets → AdministratorAccess**, and if the console then
-     offers **Update** for the account, choose it:
+  1. **Revoke the role's active sessions** first: steps 2 and 3 don't touch role credentials already issued, which
+     otherwise work until the permission set's session duration is up (12 hours at most). IAM's own **Revoke
+     sessions** doesn't work on a role Identity Center made (`AWSReservedSSO_…`), and an SCP doesn't apply to the
+     management account, which this is. So add this as the inline policy of **Permission sets → AdministratorAccess**,
+     and if the console then offers **Update** for the account, choose it:
      ```json
      { "Version": "2012-10-17", "Statement": [{ "Effect": "Deny", "Action": "*", "Resource": "*" }] }
      ```
      Within a few minutes it applies to credentials already issued too. In **IAM → Roles**, check that the
-     `AWSReservedSSO_AdministratorAccess_…` role shows it. Keep it for at least 12 hours.
-  4. **Review CloudTrail** for what was done with them, above all new users, access keys, roles and trust policies:
-     those outlive steps 1 to 3.
-  5. Before enabling the user again, reset their password and MFA devices. Then remove the deny.
+     `AWSReservedSSO_AdministratorAccess_…` role shows it, and check again after step 3 that it's still there.
+  2. **End their sessions:** **Users →** the user **→ Active sessions**, select them all, **End sessions**. Do this
+     before step 3, because the console can't end a disabled user's sessions.
+  3. **Disable the user's access:** **Users →** the user **→ Disable user access**. Nobody can sign in as them now.
+  4. **Review CloudTrail** for what was done with them, and remove what you don't recognize. Steps 1 to 3 don't stop
+     anything the attacker added:
+     - in IAM: users, access keys, roles, trust policies and identity providers;
+     - in Identity Center: users, groups, permission sets, account assignments, the identity source, the MFA settings
+       and the user's own email address. As set up, there's one user, one permission set and one assignment;
+     - the trail is still logging, its bucket policy is unchanged, GuardDuty is on and the alarm subscription is there.
+  5. **Let the user back in** only when step 4 is clean and the deny has been there for at least 12 hours. Leave it in
+     place while you enable the user, reset their password and remove their MFA devices at once, end their sessions
+     again, sign in as them and register a new device. Remove the deny last (and **Update** if offered).
   - *An IAM user instead:* deactivate their credentials in IAM and review CloudTrail.
 
 ## 3. Recover
