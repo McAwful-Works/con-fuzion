@@ -55,10 +55,21 @@ this file is a one-glance summary. Issues for M2–M7 are written as each milest
 | | A month calendar in My plans (split in two: the shared month grid, then the view) | done | #158 → #162, #163 |
 | | Pick the start date on a calendar when hosting (plans grouped by the meetup's time zone) | done | #159 → #165 |
 | | Add to calendar: .ics and a Google Calendar link (`security`) | done | #160 → #164 |
+| **Before M6** Manual test and fixes | D-019: the art rule means no generative-AI images; code-built graphics are allowed | done | #167 → #169 |
+| | App icons rendered by a committed script, so the app can be installed | done | #168 → #170 |
+| | A session whose user no longer exists ends and answers 401 (`security`) | done | #171 → #178 |
+| | Pages centred on wide screens, each new page opened at its top (`security`) | done | #172 → #180 |
+| | Host form: the date on Review, the leave prompt, errors, calendar days; then the Edit form after a failed refetch | done | #173 → #179, #181 → #184 |
+| | Inbox and offline wording: answered offers, friend names, counts, a meetup opened offline | done | #174 → #187, #189 → #190 |
+| | Moderation: why an event is hidden, then Unsuspend, Hide or Unhide by state and one scrollbar (both `security`) | done | #185 → #186, #176 → #188 |
+| | The Security check on `main`: two old test-report findings ignored (`security`) | done | #183 |
+| | Inbox start times in the event's time zone, and no "Accept before…" on an answered offer | in progress | #175 |
+| | End-to-end test 43, which fails at random | in progress | #191 |
+| | Owner decisions: removed guests, audit log names, card times, "You" or "Settings"; a failed refetch of `/me` | todo | #177, #182 |
 | **M6** AWS deploy | Container image: multi-stage `Dockerfile`, non-root, image build and Trivy scan in CI | done | #102 → #108 |
 | | Terraform bootstrap (state, GitHub OIDC roles), then the account baseline (CloudTrail, GuardDuty, alarms, budget) (split in two) | done | #103 → #109, #110 |
 | | Network, Aurora, Valkey and the secret containers (waits on the owner applying `infra/bootstrap`) | todo | #104 |
 | | ECS, the ALB, CloudFront, WAF, certificates and alarms | todo | #105 |
 | | Client IP behind CloudFront, Valkey TLS and logging for AWS | todo | #106 |
 | | Build, push and deploy to staging and prod, and the first-deploy runbook | todo | #107 |
-| **M7** Polish + launch gates | accessibility, account deletion, donation links, artist assets (including the 192px and 512px manifest icons, without which browsers never offer #78's Install button), legal pages, load test, security pass, a manual push check on staging (a real iPhone from the Home Screen, plus Chrome and Firefox, with the production VAPID keys) | todo | — |
+| **M7** Polish + launch gates | accessibility, account deletion, donation links, artist assets (including icons to replace #170's), legal pages, load test, security pass, a manual push check on staging (a real iPhone from the Home Screen, plus Chrome and Firefox, with the production VAPID keys) | todo | — |
