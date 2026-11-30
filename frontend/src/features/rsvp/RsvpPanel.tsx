@@ -198,7 +198,7 @@ export function RsvpPanel({ event }: { event: Event }) {
   const cancelled = event.status === 'CANCELLED';
   const spotsQuery = useSpots(event);
   const spots = spotsQuery.data;
-  // `/spots` is the fresher of the two (it is polled); the event's own status covers the first moments.
+  // `/spots` is the fresher of the two (it is polled); the event's own answers cover until it's in.
   const status = spots?.myStatus ?? event.myStatus;
   const full = (spots ?? event).spotsLeft === 0;
   // Promoted or removed since the event was loaded: its location and attendee list changed with it.
