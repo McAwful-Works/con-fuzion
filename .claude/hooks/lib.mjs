@@ -14,8 +14,12 @@ export function readInput() {
 /** Returns the project root (worktree root when running in a worktree). */
 export function projectRoot(input) {
 	const dir = process.env.CLAUDE_PROJECT_DIR || input.cwd || process.cwd();
-	// Git Bash on Windows may hand us /c/Users/... paths; convert them to C:/Users/...
-	return process.platform === 'win32' ? dir.replace(/^\/([a-zA-Z])\//, '$1:/') : dir;
+	return toNativePath(dir);
+}
+
+/** Git Bash on Windows may hand us /c/Users/... paths; converts them to C:/Users/... */
+export function toNativePath(p, platform = process.platform) {
+	return platform === 'win32' ? p.replace(/^\/([a-zA-Z])(\/|$)/, '$1:/') : p;
 }
 
 /** Returns `file` relative to `root`, with forward slashes. */
@@ -38,4 +42,241 @@ export function isSecretEnvFile(base) {
 	const b = base.toLowerCase();
 	const isEnv = /^\.env($|\.)/.test(b) || b.endsWith('.env');
 	return isEnv && !/\.(example|sample|template)$/.test(b);
+}
+
+/** Stands for a `$` that the shell doesn't expand (single-quoted or escaped). */
+export const LITERAL_DOLLAR = '\uE000';
+
+/**
+ * Parses a Bash (or PowerShell, `ps`) command line into the simple commands it runs, in order, including those inside
+ * `$(…)`, backticks and process substitutions. Text that isn't run (quoted words, comments, heredoc bodies) is no command.
+ * Each command has `words`, `quoted` (per word), `reads` (`<` targets), `input` (heredoc or here-string text), `from` (the
+ * command piped into it) and `call` (PowerShell's `&`). `{ mark }` entries are the edges of a Bash subshell.
+ */
+export function parseCommands(source, ps = false) {
+	let text = source.replace(/\r\n?/g, '\n');
+	let i = 0;
+	let arith = 0;
+	const esc = ps ? '`' : '\\';
+	const out = [];
+	const docs = []; // heredocs whose body starts on the next line
+	const literal = (s) => s.replaceAll('$', LITERAL_DOLLAR);
+
+	/** Runs `fn` over other text, then comes back. */
+	const within = (inner, fn) => {
+		const saved = [text, i];
+		[text, i] = [inner, 0];
+		fn();
+		[text, i] = saved;
+	};
+	const sub = (fn) => {
+		if (!ps) out.push({ mark: '(' });
+		fn();
+		if (!ps) out.push({ mark: ')' });
+	};
+
+	function dollar() {
+		if (text[i + 1] === '(') {
+			const math = !ps && text[i + 2] === '(' ? 1 : 0;
+			i += 2;
+			arith += math;
+			sub(() => list(')'));
+			arith -= math;
+			return '$()';
+		}
+		if (text[i + 1] === '{') {
+			i += 2;
+			return `\${${expand('}')}}`;
+		}
+		i++;
+		return '$';
+	}
+
+	function backtick() {
+		let inner = '';
+		for (i++; i < text.length && text[i] !== '`'; i++) inner += text[i] === '\\' && text[i + 1] === '`' ? text[++i] : text[i];
+		i++;
+		sub(() => within(inner, () => list()));
+		return '$()';
+	}
+
+	/** Double-quoted text up to `stop`, with the substitutions in it parsed. */
+	function expand(stop) {
+		let s = '';
+		while (i < text.length) {
+			const c = text[i];
+			if (ps && c === '"' && c === stop && text[i + 1] === '"') {
+				s += '"';
+				i += 2;
+			} else if (c === stop) {
+				break;
+			} else if (c === esc) {
+				const next = text[i + 1] ?? '';
+				if (next === '$') s += LITERAL_DOLLAR;
+				else if (next !== '\n') s += ps || '"\\`'.includes(next) ? next : c + next;
+				i += 2;
+			} else if (c === '$') {
+				s += dollar();
+			} else if (c === '`') {
+				s += backtick();
+			} else {
+				s += c;
+				i++;
+			}
+		}
+		i++;
+		return s;
+	}
+
+	function readDocs(nested) {
+		for (const d of docs.splice(0)) {
+			let body = '';
+			while (i < text.length) {
+				const nl = text.indexOf('\n', i);
+				const raw = text.slice(i, nl < 0 ? text.length : nl);
+				const line = d.tabs ? raw.replace(/^\t+/, '') : raw;
+				if (nested && line.startsWith(`${d.end})`)) {
+					i += raw.length - line.length + d.end.length;
+					break;
+				}
+				i += raw.length + 1;
+				if (line === d.end) break;
+				body += `${line}\n`;
+			}
+			d.cmd.input += body;
+			if (!d.quoted) within(body, () => expand());
+		}
+	}
+
+	function hereDoc(cmd) {
+		const m = /^<<(-?)[ \t]*((?:'[^'\n]*'|"[^"\n]*"|\\.|[^\s;&|<>()'"\\])+)/.exec(text.slice(i, i + 300));
+		if (!m) return false;
+		i += m[0].length;
+		docs.push({ cmd, tabs: m[1] === '-', quoted: /['"\\]/.test(m[2]), end: m[2].replace(/['"\\]/g, '') });
+		return true;
+	}
+
+	function list(close) {
+		const fresh = (from = null, call = false) => ({ words: [], quoted: [], reads: [], input: '', from, call });
+		let cmd = fresh();
+		let word = null;
+		let wasQuoted = false;
+		let redirect = '';
+		const add = (s) => {
+			word = (word ?? '') + s;
+		};
+		const endWord = () => {
+			if (word !== null) {
+				if (redirect === '<') cmd.reads.push(word);
+				else if (redirect === '<<<') cmd.input += `${word}\n`;
+				else if (!redirect) {
+					cmd.words.push(word);
+					cmd.quoted.push(wasQuoted);
+				}
+				redirect = '';
+			}
+			word = null;
+			wasQuoted = false;
+		};
+		const end = (sep) => {
+			endWord();
+			redirect = '';
+			const empty = !cmd.words.length && !cmd.reads.length && !cmd.input && !docs.some((d) => d.cmd === cmd);
+			if (!empty) out.push(cmd);
+			const last = empty ? out.findLast((c) => !c.mark) : cmd;
+			cmd = fresh(sep === '|' ? last : empty && sep === '\n' ? cmd.from : null, ps && sep === '&');
+		};
+		while (i < text.length) {
+			const c = text[i];
+			const two = text.slice(i, i + 2);
+			if (c === '\n') {
+				i++;
+				end('\n');
+				readDocs(close === ')');
+			} else if (c === ' ' || c === '\t') {
+				i++;
+				endWord();
+			} else if (c === '#' && word === null) {
+				while (i < text.length && text[i] !== '\n') i++;
+			} else if (ps && two === '<#') {
+				const stop = text.indexOf('#>', i);
+				i = stop < 0 ? text.length : stop + 2;
+			} else if (c === esc) {
+				if (text[i + 1] !== '\n') add(text[i + 1] === '$' ? LITERAL_DOLLAR : (text[i + 1] ?? ''));
+				i += 2;
+			} else if (ps && word === null && /^@['"]\s*\n/.test(text.slice(i, i + 40))) {
+				// A here-string, up to the line that starts with its closing quote and @.
+				const stop = text.indexOf(`\n${text[i + 1]}@`, i);
+				const body = text.slice(text.indexOf('\n', i) + 1, stop < 0 ? text.length : Math.max(stop, i + 3));
+				if (text[i + 1] === '"') within(body, () => expand());
+				add(literal(body));
+				wasQuoted = true;
+				i = stop < 0 ? text.length : stop + 3;
+			} else if (c === "'" || (!ps && two === "$'")) {
+				const ansi = c === '$';
+				i += ansi ? 2 : 1;
+				wasQuoted ||= word === null;
+				add('');
+				for (; i < text.length; i++) {
+					if (text[i] === "'" && !(ps && text[i + 1] === "'")) break;
+					if ((ansi && text[i] === '\\') || text[i] === "'") i++;
+					add(literal(text[i] ?? ''));
+				}
+				i++;
+			} else if (c === '"') {
+				i++;
+				wasQuoted ||= word === null;
+				add(expand('"'));
+			} else if (c === '$') {
+				add(dollar());
+			} else if (c === '`') {
+				add(backtick());
+			} else if (!ps && two === '&>') {
+				endWord();
+				redirect = '>';
+				i += text[i + 2] === '>' ? 3 : 2;
+			} else if (c === ';' || c === '&' || c === '|') {
+				const double = text[i + 1] === c;
+				i += double || two === '|&' ? 2 : 1;
+				end(double ? '' : c);
+			} else if (c === '(') {
+				const math = !ps && two === '((' && word === null && !cmd.words.length ? 1 : 0;
+				end();
+				i++;
+				arith += math;
+				sub(() => list(')'));
+				arith -= math;
+			} else if (c === ')') {
+				i++;
+				end();
+				if (close === ')') return;
+			} else if (ps && (c === '{' || c === '}') && !word?.includes('/')) {
+				i++;
+				end();
+			} else if (c === '<' || c === '>') {
+				if (/^(\d+|\*)$/.test(word ?? '') && !wasQuoted) word = null;
+				endWord();
+				if (!ps && text[i + 1] === '(') {
+					i += 2;
+					sub(() => list(')'));
+					add(`${c}()`);
+				} else if (!ps && text.startsWith('<<<', i)) {
+					redirect = '<<<';
+					i += 3;
+				} else if (!ps && two === '<<' && !arith && hereDoc(cmd)) {
+					continue;
+				} else {
+					redirect = c;
+					i += 1 + /^[<>|&]*/.exec(text.slice(i + 1, i + 3))[0].length;
+				}
+			} else {
+				add(c);
+				i++;
+			}
+		}
+		end();
+	}
+
+	list();
+	return out;
 }

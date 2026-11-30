@@ -51,5 +51,8 @@ deleted after merge.
 
 ## What Claude sessions may do
 - Create branches, push their own branch, and open PRs.
-- **Never** merge, create tags or releases, push to `release/*`, or push tags. A `guard-bash` hook blocks these
-  commands, and the rulesets block them on GitHub.
+- **Never** merge, create tags or releases, push to `release/*`, or push tags. Sessions use the owner's GitHub login,
+  so two different things stop them:
+  - **GitHub** refuses a direct push to `main`, whoever makes it.
+  - **Only the `guard-bash` hook** stops tags, releases and merges, because the owner's login is allowed to make them.
+    Change that hook with care. Its test is `.claude/hooks/guard-bash.test.mjs`, which CI runs.

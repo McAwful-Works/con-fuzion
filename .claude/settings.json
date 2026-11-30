@@ -33,7 +33,11 @@
       "Read(**/.env)",
       "Read(**/.env.*)",
       "Read(**/*.pem)",
-      "Read(**/*.key)"
+      "Read(**/*.key)",
+      "Read(~/.aws/**)",
+      "Read(**/.aws/**)",
+      "Read(**/*.tfstate)",
+      "Read(**/*.tfstate.*)"
     ]
   },
   "hooks": {

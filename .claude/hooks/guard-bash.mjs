@@ -1,13 +1,17 @@
-// PreToolUse (Bash|PowerShell): protects main, blocks force-push / merges / terraform apply / printing secrets;
-// asks before adding packages. Best-effort guard: GitHub branch protection is the real backstop.
+// PreToolUse (Bash|PowerShell): protects main, blocks force-push / merges / releases / AWS / terraform apply / printing
+// secrets; asks before adding packages. Best-effort guard. GitHub refuses pushes to main; for tags, releases and merges
+// there is no other stop, because sessions use the owner's login. The tests are in guard-bash.test.mjs.
 import { execFileSync } from 'node:child_process';
+import { readdirSync } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
-import { readInput, projectRoot, decide, isSecretEnvFile } from './lib.mjs';
+import { readInput, projectRoot, toNativePath, parseCommands, LITERAL_DOLLAR, decide, isSecretEnvFile } from './lib.mjs';
 
 const input = readInput();
 const command = (input.tool_input && input.tool_input.command) || '';
 if (!command.trim()) process.exit(0);
 
+let question = null; // asked only if nothing is denied
 const branchCache = new Map();
 /** Current branch of the repo containing `dir` ('' if unknown). */
 function branchAt(dir) {
@@ -37,7 +41,7 @@ function segments(cmd) {
 }
 
 /** Program name of a token: basename, lower-cased, without .exe/.cmd. */
-const prog = (t) => path.basename(t).toLowerCase().replace(/\.(exe|cmd|bat)$/, '');
+const prog = (t) => path.win32.basename(t).toLowerCase().replace(/\.(exe|cmd|bat)$/, '');
 
 /** Index of the first non-option token at or after `start`, skipping values of options that take one. */
 function firstWord(tokens, start, valueOpts) {
@@ -54,6 +58,75 @@ const READERS = ['cat', 'type', 'less', 'more', 'head', 'tail', 'bat', 'get-cont
 const INSTALL = ['install', 'i', 'add', 'in', 'isntall'];
 const GUARDED = ['git', 'gh', 'terraform', 'tofu', 'npm', 'pnpm', 'yarn', 'cat', 'type', 'get-content', 'grep', 'bash', 'sh', 'pwsh', 'powershell', 'cmd'];
 
+function checkGit(sub, args, branch) {
+	// A fast-forward-only pull, or merge of an origin/ ref, just syncs main with origin, so allow it.
+	const merged = args.filter((a) => !a.startsWith('-'));
+	const fromOrigin = merged.length > 0 && merged.every((r) => /^(refs\/remotes\/)?origin\//.test(r));
+	const ffOnly = args.includes('--ff-only') && (sub === 'pull' || (sub === 'merge' && fromOrigin));
+	if (isMain(branch) && !ffOnly && ['commit', 'merge', 'cherry-pick', 'revert', 'am', 'rebase', 'pull'].includes(sub)) {
+		decide('deny', `guard-bash: you are on "${branch}". Never change main locally; create a branch (feat/…, fix/…, chore/…) first.`);
+	}
+	if (sub === 'branch' && args.some((a) => ['-f', '--force', '-M', '-m', '-D'].includes(a)) && args.some((a) => /^(main|master)$/.test(a))) {
+		decide('deny', 'guard-bash: moving, renaming or deleting main is blocked.');
+	}
+	if (sub === 'update-ref' && args.some((a) => /refs\/heads\/(main|master)$/.test(a))) {
+		decide('deny', 'guard-bash: updating refs/heads/main is blocked.');
+	}
+	// `git tag` lists unless it is given a name to create, or a create/move/delete flag. List-mode flags win.
+	const TAG_LIST = /^(-l|--list|-n\d*|--contains|--no-contains|--merged|--no-merged|--points-at|--sort|--format|--column|--no-column|-v|--verify|-i|--ignore-case)(=|$)/;
+	const TAG_WRITE = /^(-a|--annotate|-s|--sign|-u|--local-user|-d|--delete|-f|--force|-m|--message|-F|--file)(=|$)/;
+	const tagWrites = args.some((a) => TAG_WRITE.test(a)) || (args.some((a) => !a.startsWith('-')) && !args.some((a) => TAG_LIST.test(a)));
+	if (sub === 'tag' && tagWrites && !(args.some((a) => TAG_LIST.test(a)) && !args.some((a) => /^(-d|--delete|-f|--force)$/.test(a)))) {
+		decide('deny', 'guard-bash: creating, moving or deleting tags is the owner\'s job (docs/releasing.md).');
+	}
+	// Tags pushed by short name (`git push origin v1.0.0`) count too: any refspec side that looks like a v-tag.
+	const refs = args.filter((a) => !a.startsWith('-')).slice(1);
+	const tagLike = (r) => r.replace(/^\+/, '').split(':').some((side) => /^v\d/.test(side) || /^refs\/tags\//.test(side));
+	if (sub === 'push' && (args.some((a) => a === '--tags' || a === '--follow-tags') || refs.some(tagLike) || refs.some((r) => /^\+?(release\/|refs\/heads\/release\/)/.test(r.split(':').pop())))) {
+		decide('deny', 'guard-bash: pushing tags or to release/* is blocked. Releases are cut by the owner (docs/releasing.md).');
+	}
+	if (sub === 'push') {
+		const force = args.some((a) => a === '--force' || a === '-f' || /^\+/.test(a) || /^-[a-z]*f[a-z]*$/.test(a));
+		if (force && !args.some((a) => a.startsWith('--force-with-lease'))) {
+			decide('deny', 'guard-bash: plain force-push is blocked. Use --force-with-lease on your own branch, never on main.');
+		}
+		const refspecs = args.filter((a) => !a.startsWith('-')).slice(1); // first non-option is the remote
+		const headIsMain = isMain(branch) && refspecs.some((r) => /^\+?(HEAD|@)(:|$)/.test(r));
+		if (refspecs.some((r) => MAIN_REF.test(r)) || headIsMain || (isMain(branch) && refspecs.length === 0) || args.includes('--all') || args.includes('--mirror')) {
+			decide('deny', 'guard-bash: pushing to main is blocked. Push your branch and open a PR; the owner merges.');
+		}
+	}
+}
+
+function checkTool(tool, tokens, idx) {
+	if (tool === 'gh') {
+		const [sub, ...args] = tokens.slice(firstWord(tokens, idx + 1, ['-R', '--repo']));
+		if (sub === 'pr' && args.includes('merge')) {
+			decide('deny', 'guard-bash: Claude never merges PRs. Tell the user the PR is ready; the owner merges.');
+		}
+		if (sub === 'release' && ['create', 'edit', 'delete', 'upload'].includes(args[0])) {
+			decide('deny', 'guard-bash: releases are cut by the owner (docs/releasing.md).');
+		}
+		if (sub === 'api' && args.some((a) => /\/pulls\/\d+\/merge\b|\/merges\b/.test(a))) {
+			decide('deny', 'guard-bash: merging via the API is blocked. The owner merges.');
+		}
+	}
+	if (tool === 'terraform' || tool === 'tofu') {
+		const sub = tokens[firstWord(tokens, idx + 1, [])];
+		if (['apply', 'destroy', 'import'].includes(sub)) {
+			decide('deny', `guard-bash: "terraform ${sub}" is run by the owner only. Run fmt/validate/plan and share the plan.`);
+		}
+	}
+	if (['npm', 'pnpm', 'yarn'].includes(tool)) {
+		// Find the install verb anywhere (covers --prefix x, -w x, --filter x, `yarn workspace x add`).
+		const v = tokens.findIndex((t, i) => i > idx && INSTALL.includes(t));
+		if (v > 0 && tokens.slice(v + 1).some((a) => !a.startsWith('-'))) {
+			question ??= `Dependency gate: "${tokens.slice(idx).join(' ')}" adds packages. Approve only if needed for the current issue.`;
+		}
+	}
+}
+
+/** Reads the text itself, so it also sees words that aren't run. Kept as it is: the second pass only adds to it. */
 function scan(cmd, startDir, depth = 0) {
 	let dir = startDir;
 	for (const tokens of segments(cmd)) {
@@ -97,69 +170,320 @@ function scan(cmd, startDir, depth = 0) {
 				branchCache.set(gitDir, created);
 				continue;
 			}
-			// A fast-forward-only pull/merge just syncs main with origin and can't create local commits, so allow it.
-			const ffOnly = ['pull', 'merge'].includes(sub) && args.includes('--ff-only');
-			if (isMain(branch) && !ffOnly && ['commit', 'merge', 'cherry-pick', 'revert', 'am', 'rebase', 'pull'].includes(sub)) {
-				decide('deny', `guard-bash: you are on "${branch}". Never change main locally; create a branch (feat/…, fix/…, chore/…) first.`);
-			}
-			if (sub === 'branch' && args.some((a) => ['-f', '--force', '-M', '-m', '-D'].includes(a)) && args.some((a) => /^(main|master)$/.test(a))) {
-				decide('deny', 'guard-bash: moving, renaming or deleting main is blocked.');
-			}
-			if (sub === 'update-ref' && args.some((a) => /refs\/heads\/(main|master)$/.test(a))) {
-				decide('deny', 'guard-bash: updating refs/heads/main is blocked.');
-			}
-			// `git tag` lists unless it is given a name to create, or a create/move/delete flag. List-mode flags win.
-			const TAG_LIST = /^(-l|--list|-n\d*|--contains|--no-contains|--merged|--no-merged|--points-at|--sort|--format|--column|--no-column|-v|--verify|-i|--ignore-case)(=|$)/;
-			const TAG_WRITE = /^(-a|--annotate|-s|--sign|-u|--local-user|-d|--delete|-f|--force|-m|--message|-F|--file)(=|$)/;
-			const tagWrites = args.some((a) => TAG_WRITE.test(a)) || (args.some((a) => !a.startsWith('-')) && !args.some((a) => TAG_LIST.test(a)));
-			if (sub === 'tag' && tagWrites && !(args.some((a) => TAG_LIST.test(a)) && !args.some((a) => /^(-d|--delete|-f|--force)$/.test(a)))) {
-				decide('deny', 'guard-bash: creating, moving or deleting tags is the owner\'s job (docs/releasing.md).');
-			}
-			// Tags pushed by short name (`git push origin v1.0.0`) count too: any refspec side that looks like a v-tag.
-			const refs = args.filter((a) => !a.startsWith('-')).slice(1);
-			const tagLike = (r) => r.replace(/^\+/, '').split(':').some((side) => /^v\d/.test(side) || /^refs\/tags\//.test(side));
-			if (sub === 'push' && (args.some((a) => a === '--tags' || a === '--follow-tags') || refs.some(tagLike) || refs.some((r) => /^\+?(release\/|refs\/heads\/release\/)/.test(r.split(':').pop())))) {
-				decide('deny', 'guard-bash: pushing tags or to release/* is blocked. Releases are cut by the owner (docs/releasing.md).');
-			}
-			if (sub === 'push') {
-				const force = args.some((a) => a === '--force' || a === '-f' || /^\+/.test(a) || /^-[a-z]*f[a-z]*$/.test(a));
-				if (force && !args.some((a) => a.startsWith('--force-with-lease'))) {
-					decide('deny', 'guard-bash: plain force-push is blocked. Use --force-with-lease on your own branch, never on main.');
-				}
-				const refspecs = args.filter((a) => !a.startsWith('-')).slice(1); // first non-option is the remote
-				const headIsMain = isMain(branch) && refspecs.some((r) => /^\+?(HEAD|@)(:|$)/.test(r));
-				if (refspecs.some((r) => MAIN_REF.test(r)) || headIsMain || (isMain(branch) && refspecs.length === 0) || args.includes('--all') || args.includes('--mirror')) {
-					decide('deny', 'guard-bash: pushing to main is blocked. Push your branch and open a PR; the owner merges.');
-				}
-			}
+			checkGit(sub, args, branch);
 		}
-		if (tool === 'gh') {
-			const [sub, ...args] = tokens.slice(firstWord(tokens, idx + 1, ['-R', '--repo']));
-			if (sub === 'pr' && args.includes('merge')) {
-				decide('deny', 'guard-bash: Claude never merges PRs. Tell the user the PR is ready; the owner merges.');
-			}
-			if (sub === 'release' && ['create', 'edit', 'delete', 'upload'].includes(args[0])) {
-				decide('deny', 'guard-bash: releases are cut by the owner (docs/releasing.md).');
-			}
-			if (sub === 'api' && args.some((a) => /\/pulls\/\d+\/merge\b|\/merges\b/.test(a))) {
-				decide('deny', 'guard-bash: merging via the API is blocked. The owner merges.');
-			}
-		}
-		if (tool === 'terraform' || tool === 'tofu') {
-			const sub = tokens[firstWord(tokens, idx + 1, [])];
-			if (['apply', 'destroy', 'import'].includes(sub)) {
-				decide('deny', `guard-bash: "terraform ${sub}" is run by the owner only. Run fmt/validate/plan and share the plan.`);
-			}
-		}
-		if (['npm', 'pnpm', 'yarn'].includes(tool)) {
-			// Find the install verb anywhere (covers --prefix x, -w x, --filter x, `yarn workspace x add`).
-			const v = tokens.findIndex((t, i) => i > idx && INSTALL.includes(t));
-			if (v > 0 && tokens.slice(v + 1).some((a) => !a.startsWith('-'))) {
-				decide('ask', `Dependency gate: "${tokens.slice(idx).join(' ')}" adds packages. Approve only if needed for the current issue.`);
-			}
+		checkTool(tool, tokens, idx);
+	}
+}
+
+// ---- Second pass: the commands the shell would run, as parseCommands reads them ----
+
+const session = toNativePath(input.cwd || projectRoot(input));
+const deny = (reason) => decide('deny', `guard-bash: ${reason}`);
+
+function git(dir, ...args) {
+	try {
+		return execFileSync('git', args, { cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+	} catch {
+		return null;
+	}
+}
+
+function canRead(dir) {
+	try {
+		return Boolean(readdirSync(dir));
+	} catch {
+		return false;
+	}
+}
+
+const gitDirs = new Map();
+const repos = new Map();
+/** The checkout that contains `dir`, or the session's own if `dir` can't be read: { dir, branch, previous }. */
+function repoAt(dir) {
+	if (!gitDirs.has(dir)) gitDirs.set(dir, git(dir, 'rev-parse', '--absolute-git-dir'));
+	const key = gitDirs.get(dir);
+	if (key === null) return dir === session || canRead(dir) ? { dir, branch: '', previous: '' } : repoAt(session);
+	if (!repos.has(key)) repos.set(key, { dir, branch: git(dir, 'branch', '--show-current') ?? '', previous: git(dir, 'rev-parse', '--abbrev-ref', '@{-1}') ?? '' });
+	return repos.get(key);
+}
+
+/** The branch a `switch` or `checkout` moves to: '' for a detached HEAD, null if it moves nowhere we can tell. */
+function switchTarget(repo, sub, args) {
+	const c = args.findIndex((a) => (sub === 'switch' ? /^(-c|-C|--create|--force-create|--orphan)(=|$)/ : /^(-b|-B|--orphan)(=|$)/).test(a));
+	if (c >= 0) return args[c].includes('=') ? args[c].split('=')[1] : (args[c + 1] ?? null);
+	if (args.some((a) => a === '--detach' || a === '-d')) return '';
+	if (args.some((a) => a === '-p' || a === '--patch')) return null;
+	const names = args.filter((a) => a === '-' || !a.startsWith('-'));
+	if (names.length !== 1 || (args.includes('--') && args.indexOf('--') < args.indexOf(names[0]))) return null;
+	if (names[0] === '-' || names[0] === '@{-1}') return repo.previous;
+	const name = names[0].replace(args.some((a) => a === '-t' || a.startsWith('--track')) ? /^origin\// : /^(refs\/)?heads\//, '');
+	const known = ['heads', 'remotes/origin'].some((r) => git(repo.dir, 'rev-parse', '--verify', '--quiet', `refs/${r}/${name}`) !== null);
+	return isMain(name) || known ? name : null;
+}
+
+// Programs that run the command in their arguments, with their options that take a value.
+const WRAPPERS = {
+	sudo: ['-u', '-g', '-h', '-p', '-C', '-D', '-R', '-r', '-t', '-T', '-U', '--user', '--group'], doas: ['-u', '-C'],
+	env: ['-u', '--unset', '-C', '--chdir'], command: [], builtin: [], exec: ['-a'], nohup: [], setsid: [], winpty: [], busybox: [],
+	time: ['-f', '-o'], timeout: ['-s', '--signal', '-k', '--kill-after'], nice: ['-n', '--adjustment'], ionice: ['-c', '-n'], stdbuf: ['-i', '-o', '-e'],
+	xargs: ['-I', '-n', '-P', '-L', '-d', '-a', '-E', '-s', '--max-args', '--max-procs', '--delimiter', '--arg-file'],
+	parallel: ['-j', '--jobs'], watch: ['-n', '--interval'], wsl: ['-d', '-u', '--distribution', '--user'], '.': [],
+	start: [], saps: [], 'start-process': ['-argumentlist', '-args', '-workingdirectory', '-verb', '-windowstyle', '-credential',
+		'-redirectstandardoutput', '-redirectstandarderror', '-redirectstandardinput'],
+};
+WRAPPERS.start = WRAPPERS.saps = WRAPPERS['start-process'];
+const KEYWORDS = ['if', 'then', 'else', 'elif', 'elseif', 'do', 'while', 'until', 'try', 'catch', 'finally', 'return', 'coproc', '!', '{', '}', '%',
+	'foreach-object', 'begin', 'process', 'end'];
+const ASSIGNMENT = /^([A-Za-z_]\w*)\+?=([\s\S]*)$/;
+const SHELLS = ['bash', 'sh', 'zsh', 'dash', 'ksh'];
+
+const vars = new Map();
+const knownVars = (w) => w.replace(/\$(?:env:)?(?:(\w+)|\{(?:env:)?(\w+)\})/gi, (all, a, b) => vars.get(a ?? b) ?? all).replaceAll(LITERAL_DOLLAR, '$');
+
+function walk(cmds, startDir, ps, depth) {
+	const at = { dir: startDir, stack: [], ps, depth };
+	const scopes = [];
+	for (const cmd of cmds) {
+		if (cmd.mark === '(') scopes.push(at.dir);
+		else if (cmd.mark) at.dir = scopes.pop();
+		else {
+			cmd.words = cmd.words.flatMap((w, i) => {
+				const value = knownVars(w);
+				return value !== w && !cmd.quoted[i] && /^\$[\w{:}]+$/.test(w) && !ps ? value.split(/\s+/) : [value];
+			});
+			cmd.reads = cmd.reads.map(knownVars);
+			run(cmd.words, cmd, at);
 		}
 	}
 }
 
+/** Checks one command, then whatever it runs in turn. */
+function run(w, cmd, at) {
+	if (cmd.reads.some(namesEnv)) denyEnv();
+	const opener = prog(w[0] ?? '');
+	if (OPENS_INPUT.includes(opener) || (at.ps && ['cat', 'type'].includes(opener))) {
+		for (let c = cmd.from; c; c = c.from) if (c.words.some(namesEnv)) denyEnv();
+	}
+	const nested = (text, ps) => at.depth < 8 && walk(parseCommands(text, ps), at.dir, ps, at.depth + 1);
+
+	// PowerShell: `$x = …` runs what follows, and a quoted word is a value unless `&` or `.` calls it.
+	if (at.ps && /^\$[\w:]+=?/.test(w[0] ?? '')) {
+		const m = /^\$(?:\w+:)?(\w+)(?:[-+]?=(.*))?$/s.exec(w[0]);
+		const apart = /^[-+]?=$/.test(w[1] ?? '');
+		if (m && (apart || m[2] !== undefined)) {
+			const rest = apart ? w.slice(2) : [m[2], ...w.slice(1)].filter(Boolean);
+			vars.set(m[1], rest.join(' '));
+			if (apart ? !cmd.quoted[2] : rest.length > 1) run(rest, { ...cmd, quoted: [] }, at);
+			return;
+		}
+	}
+	if (at.ps === true && cmd.quoted[0] && !cmd.call) return;
+
+	for (;;) {
+		const m = !at.ps && ASSIGNMENT.exec(w[0] ?? '');
+		if (m) vars.set(m[1], m[2]);
+		else if (!KEYWORDS.includes((w[0] ?? '').toLowerCase())) break;
+		w = w.slice(1);
+	}
+	if (!w.length) return;
+	const first = prog(w[0]);
+	const args = w.slice(1);
+	checkEnvFile(first, args, cmd);
+
+	if (['export', 'declare', 'local', 'readonly', 'typeset'].includes(first)) {
+		for (const m of args.map((a) => ASSIGNMENT.exec(a))) if (m) vars.set(m[1], m[2]);
+	} else if (['cd', 'chdir', 'sl', 'set-location', 'pushd', 'push-location'].includes(first)) {
+		const target = args.find((a) => !/^(-.*|\/d)$/i.test(a)) ?? (args.includes('-') ? '-' : '~');
+		if (first.startsWith('push')) at.stack.push(at.dir);
+		at.dir = path.resolve(at.dir, toNativePath(target.replace(/^(~|\$HOME|\$\{HOME\})(?=$|[\\/])/, () => os.homedir())));
+	} else if (['popd', 'pop-location'].includes(first)) {
+		at.dir = at.stack.pop() ?? at.dir;
+	} else if (SHELLS.includes(first)) {
+		const c = args.findIndex((a) => /^-\w*c\w*$/.test(a));
+		if (c >= 0) nested(args.slice(c + 1).find((a) => !a.startsWith('-')) ?? '', false);
+		else if (!args.some((a) => !a.startsWith('-'))) nested(cmd.input || fed(cmd), false);
+	} else if (['pwsh', 'powershell'].includes(first)) {
+		const enc = args.findIndex((a) => /^[-/]e(c|n\w*)?$/i.test(a));
+		const c = args.findIndex((a) => /^[-/]c(o\w*)?$/i.test(a) || /\s/.test(a));
+		if (enc >= 0) nested(Buffer.from(args[enc + 1] ?? '', 'base64').toString('utf16le'), true);
+		else if (c >= 0 || first === 'powershell') nested(args.slice(/^[-/]/.test(args[c] ?? '') ? c + 1 : Math.max(c, 0)).join(' '), true);
+		nested(cmd.input || fed(cmd), true);
+	} else if (first === 'cmd') {
+		const c = args.findIndex((a) => /^\/{1,2}[ck]$/i.test(a));
+		if (c >= 0) nested(args.slice(c + 1).join(' ').replaceAll('^', ''), 'cmd');
+	} else if (['eval', 'trap', 'iex', 'invoke-expression'].includes(first)) {
+		nested(args.filter((a) => !/^-command$/i.test(a)).join(' ') || fed(cmd), at.ps);
+	} else if (['find', 'fd'].includes(first)) {
+		args.forEach((a, i) => /^-(exec|execdir|ok|okdir|x|X)$/.test(a) && run(args.slice(i + 1), { ...cmd, quoted: [] }, at));
+	} else if (first in WRAPPERS) {
+		if (first === 'command' && /^-[vV]/.test(args[0] ?? '')) return; // only looks it up
+		let n = 0;
+		while (n < args.length && (args[n].startsWith('-') || ASSIGNMENT.test(args[n]) || /^\/\w+$/.test(args[n]) || !args[n])) {
+			if (first === 'env' && /^(-S|--split-string)/.test(args[n])) nested(args.slice(n).join(' ').replace(/^(-S|--split-string)=?/, ''), false);
+			if (args[n++] === '--') break;
+			if (WRAPPERS[first].includes(args[n - 1]) || (WRAPPERS[first] === WRAPPERS.start && WRAPPERS.start.includes(args[n - 1].toLowerCase()))) n++;
+		}
+		if (first === 'timeout') n++; // the duration
+		if (first === 'watch' && /\s/.test(args[n] ?? '')) nested(args[n], false);
+		run(args.slice(n), { ...cmd, quoted: [] }, at);
+	} else {
+		checkProgram(first, w, at);
+	}
+}
+
+/** Text that echo, printf or a heredoc pipes into `cmd`. */
+const fed = ({ from }) => from?.input || (/^(echo|printf|write-output)$/.test(prog(from?.words[0] ?? '')) ? from.words.slice(1).join(' ') : '');
+
+function checkProgram(first, w, at) {
+	const args = w.slice(1);
+	const viaPython = /^(python|py|pipx|uvx)[\d.]*$/.test(first) && args.some((a, i) => a === 'awscli' && (first.startsWith('uvx') || ['-m', 'run'].includes(args[i - 1])));
+	const viaDocker = ['docker', 'podman'].includes(first) && args.some((a) => /^(amazon|public\.ecr\.aws\/aws-cli)\/aws-cli(:|$)/.test(a));
+	if (first === 'aws' || viaPython || viaDocker) deny('AWS commands are run by the owner only. Say what you need and the owner runs it.');
+
+	if (first === 'git') {
+		const s = firstWord(w, 1, ['-C', '-c', '--git-dir', '--work-tree']);
+		let dir = at.dir;
+		w.slice(1, s).forEach((a, i) => {
+			if (a === '-C') dir = path.resolve(dir, toNativePath(w[i + 2] ?? ''));
+		});
+		const [sub, ...rest] = w.slice(s);
+		const repo = repoAt(dir);
+		checkGit(sub, rest, repo.branch);
+		const target = ['switch', 'checkout'].includes(sub) ? switchTarget(repo, sub, rest) : null;
+		if (target !== null) [repo.previous, repo.branch] = [repo.branch, target];
+	}
+	if (['gh', 'terraform', 'tofu', 'npm', 'pnpm', 'yarn'].includes(first)) checkTool(first, w, 0);
+	if (first === 'gh') {
+		const [sub, ...rest] = w.slice(firstWord(w, 1, ['-R', '--repo']));
+		if (sub === 'api') checkGhApi(rest);
+	}
+	if (first === 'terraform' || first === 'tofu') {
+		const [sub, ...rest] = w.slice(firstWord(w, 1, []));
+		const asks = /^--?(h|help|v|version)$/;
+		if (sub && !['fmt', 'validate', 'plan', 'init', 'providers', 'version', 'help'].includes(sub)) {
+			deny(`"terraform ${sub}" is run by the owner only. Sessions run fmt, validate, plan, init, providers and version.`);
+		}
+		if (sub === 'init' && rest.some((a) => /^--?(migrate-state|force-copy)\b/.test(a)) && !rest.some((a) => asks.test(a))) {
+			deny('moving Terraform state is the owner\'s job (infra/CLAUDE.md).');
+		}
+	}
+}
+
+// What `gh api` may not write to: tags and refs, releases, rulesets, environments, deployments, branch protection, merges.
+const OWNED = /^(refs?|tags?|(immutable-)?releases|rulesets|environments|(pending_)?deployments|deployment_protection_rule|protection|merges?|merge-upstream|rename)$/;
+
+function checkGhApi(args) {
+	let method;
+	let endpoint;
+	let input = false;
+	const fields = [];
+	for (let i = 0; i < args.length; i++) {
+		const a = args[i];
+		const m = /^(?:--method=|-i*X=?)(.+)$/s.exec(a);
+		const f = /^(?:--(?:raw-)?field=|-i*[fF]=?)(.+)$/s.exec(a);
+		if (/^(--method|-i*X)$/.test(a)) method = args[++i];
+		else if (m) method = m[1];
+		else if (/^(--field|--raw-field|-i*[fF])$/.test(a)) fields.push(args[++i] ?? '');
+		else if (f) fields.push(f[1]);
+		else if (/^--input(=|$)/.test(a)) {
+			input = true;
+			if (a === '--input') i++;
+		} else if (['-H', '--header', '-q', '--jq', '-t', '--template', '-p', '--preview', '--hostname', '--cache'].includes(a)) i++;
+		else if (!a.startsWith('-')) endpoint ??= a;
+	}
+	const [route] = (endpoint ?? '').replace(/^https?:\/\/[^/]+/i, '').replace(/^\/+/, '').split(/[?#]/);
+	if (/(^|\/)graphql$/i.test(route)) {
+		const queries = fields.filter((f) => f.startsWith('query=')).map((f) => f.slice(6));
+		if (input || queries.some((q) => !isQuery(q))) {
+			deny('GraphQL through gh api is for queries only, written out in the command (query=\'{ … }\') so that they can be read here.');
+		}
+		return;
+	}
+	if (method ? method.toUpperCase() === 'GET' : !fields.length && !input) return;
+	const parts = route.split('/').map((p) => {
+		try {
+			return decodeURIComponent(p).toLowerCase();
+		} catch {
+			return p;
+		}
+	});
+	// A path that is all variable can't be read here, so it counts as one of them.
+	const isVar = (p) => p?.startsWith('$');
+	const [a, b, c, d] = parts;
+	const oneVarRepo = isVar(b) && !isVar(c); // `repos/$R/issues`, where $R is owner/repo
+	const hidden = parts.length === 1 ? isVar(a) : a === 'repos' && (parts.length === 3 ? isVar(b) && isVar(c) : !oneVarRepo && isVar(d));
+	if (hidden || parts.some((p) => OWNED.test(p))) {
+		deny('writing tags, refs, releases, rulesets, environments, deployments, branch protection or merges through gh api is the owner\'s job. Reading is fine.');
+	}
+}
+
+/** True for a GraphQL document with only queries in it. */
+function isQuery(q) {
+	let top = q.replace(/"""[\s\S]*?"""|"(?:\\.|[^"\\])*"|#[^\n]*/g, ' ');
+	for (let last = ''; last !== top; ) {
+		last = top;
+		top = top.replace(/\{[^{}]*\}|\([^()]*\)/g, (t) => (t[0] === '{' ? ' ;' : ' '));
+	}
+	return /^[\s,\uFEFF]*(;|query\b|fragment\b|subscription\b)/.test(top) && !/\bmutation\b|[${}]/.test(top);
+}
+
+// Programs that don't print the files they are given.
+const SILENT = ['ls', 'dir', 'gci', 'get-childitem', 'get-item', 'gi', 'test', '[', '[[', 'test-path', 'stat', 'file', 'du', 'wc', 'touch', 'new-item', 'ni', 'rm', 'del',
+	'ri', 'remove-item', 'chmod', 'mv', 'move-item', 'echo', 'printf', 'write-output', 'write-host', 'case', 'cd', 'mkdir', 'basename', 'dirname',
+	'realpath', 'readlink', 'sha256sum', 'md5sum', 'get-filehash', 'export', 'declare', 'local', 'readonly', 'typeset', 'pwsh', 'powershell', 'cmd',
+	'eval', 'iex', 'invoke-expression', ...Object.keys(WRAPPERS).filter((p) => !['.', 'xargs', 'parallel'].includes(p))];
+const GIT_PRINTS = ['diff', 'show', 'cat-file', 'blame', 'annotate', 'grep', 'difftool', 'archive', 'stash', 'diff-files', 'diff-index', 'diff-tree', 'whatchanged', 'range-diff', 'format-patch'];
+const OPENS_INPUT = ['xargs', 'parallel', 'while', 'foreach-object', 'foreach', '%', 'get-content', 'gc', 'select-string', 'sls', 'import-csv'];
+const denyEnv = () => deny('reading .env files is not allowed. Ask the user for the specific non-secret value you need.');
+
+function envName(b) {
+	if (/\s/.test(b) || /^([$!]|(process|import\.meta|meta)\.env$)/i.test(b)) return false;
+	if (isSecretEnvFile(b)) return true;
+	if (!b.startsWith('.') || !/[*?[{]/.test(b)) return false;
+	const glob = new RegExp(`^${b.replace(/[.+^$()|\\\]}]/g, '\\$&').replace(/\[[^\]]*\\\]|\?/g, '.').replace(/\[/g, '\\[').replace(/\{.*|\*/g, '.*')}$`, 'i');
+	return ['.env', '.env.local', '.env.production'].some((n) => glob.test(n));
+}
+/** True for a word that names a real .env file, such as a/.env, HEAD:.env, if=.env or @.env. */
+function namesEnv(word) {
+	if (/^(--?exclude|:(!|\^|\(exclude\)))/i.test(word)) return false;
+	return word.split(/[:=,@]/).some((part) => envName(path.win32.basename(part)));
+}
+/** True for code that opens a real .env file: a string literal that is an argument or an element. */
+const codeNamesEnv = (code) => [...code.matchAll(/[(,=[]\s*['"`]<?\s*(?:[^'"`\s]*[\\/])?([\w.-]*\.env[\w.-]*)['"`]/gi)].some((m) => envName(m[1]));
+
+function checkEnvFile(first, args, cmd) {
+	let names = args.filter(namesEnv);
+	if (SILENT.includes(first) || first.startsWith('-') || (SHELLS.includes(first) && args.some((a) => /^-\w*c\w*$/.test(a)))) {
+		names = [];
+	} else if (first === 'git') {
+		const s = firstWord(args, 0, ['-C', '-c', '--git-dir', '--work-tree']);
+		const rest = args.slice(s + 1);
+		const prints = GIT_PRINTS.includes(args[s]) || (['log', 'add', 'checkout', 'restore', 'reset'].includes(args[s]) && rest.some((a) => /^(-[a-z]*[pu]|--patch.*|-L.*)$/.test(a)));
+		const pattern = args[s] === 'grep' ? rest.find((a) => !a.startsWith('-')) : undefined;
+		names = prints ? rest.filter((a) => a !== pattern && namesEnv(a)) : [];
+	} else if (first === 'gh') {
+		const FILE = /^(-F|--body-file|--notes-file|--input)/;
+		names = names.filter((a) => FILE.test(args[args.indexOf(a) - 1] ?? '') || FILE.test(a) || /=@/.test(a) || args[0] === 'gist');
+	} else if (['jq', 'yq'].includes(first)) {
+		const filter = args.find((a) => !a.startsWith('-'));
+		names = names.filter((a) => a !== filter);
+	} else if (['find', 'fd'].includes(first)) {
+		if (!args.some((a) => /^-(exec|execdir|ok|okdir|x|X)$/.test(a))) names = [];
+	} else if ((['docker', 'podman'].includes(first) && args[0] === 'compose' && !args.includes('config')) || (first === 'node' && !args.some((a) => /^(-\w*[ep]\w*|--eval.*|--print.*)$/.test(a)))) {
+		names = names.filter((a) => !/^--env-file/.test(a) && args[args.indexOf(a) - 1] !== '--env-file');
+	}
+	if (names.length) denyEnv();
+	if (/^(node|deno|bun|python[\d.]*|py|perl|ruby|php)$/.test(first) && codeNamesEnv([...args, cmd.input, fed(cmd)].map((t) => ` ${t}`).join('\n'))) denyEnv();
+}
+
 scan(command, input.cwd || projectRoot(input));
+try {
+	const ps = input.tool_name === 'PowerShell';
+	if (ps && /::\s*(Read|Open)|StreamReader/i.test(command) && codeNamesEnv(command)) denyEnv();
+	walk(parseCommands(command, ps), session, ps, 0);
+} catch {
+	question ??= 'guard-bash could not read this command. Approve it only if you know what it does.';
+}
+if (question) decide('ask', question);
 process.exit(0);
