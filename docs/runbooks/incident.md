@@ -72,10 +72,13 @@ Finished in M5 and M6, once maintenance mode and the infrastructure exist.
      - in IAM: users, access keys, roles, trust policies and identity providers;
      - in Identity Center: users, groups, permission sets, account assignments, the identity source, the MFA settings
        and the user's own email address. As set up, there's one user, one permission set and one assignment;
-     - the trail is still logging, its bucket policy is unchanged, GuardDuty is on and the alarm subscription is there.
+     - the trail is still logging, both buckets' policies and the topic's are unchanged, GuardDuty is on and the alarm
+       subscription is there.
   5. **Let the user back in** only when step 4 is clean and the deny has been there for at least 12 hours. Leave it in
-     place while you enable the user, reset their password and remove their MFA devices at once, end their sessions
-     again, sign in as them and register a new device. Remove the deny last (and **Update** if offered).
+     place while you enable the user, correct their email address if it was changed, reset their password (with a
+     one-time password, not an email) and remove their MFA devices, all at once. Then end their sessions again, sign
+     in as them and register a new device. Check that it's the only one, then remove the deny last (and **Update** if
+     offered).
   - *An IAM user instead:* deactivate their credentials in IAM and review CloudTrail.
 
 ## 3. Recover
