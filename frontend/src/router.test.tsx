@@ -13,7 +13,11 @@ import {
   type RecordedCall,
 } from './test-utils';
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  // An invite that waits.
+  sessionStorage.clear();
+});
 
 const pause = () => act(() => new Promise((resolve) => setTimeout(resolve, 100)));
 
@@ -138,7 +142,10 @@ describe('a refetch of /api/me behind the page', () => {
   /** Opens `path` signed in as `user`. `refetch` asks again who is signed in: wait for the answer. */
   function open(path: string, user = me) {
     let answer = () => envelope('ME', user);
-    const calls = mockApi((call) => (call.path === '/api/me' ? answer() : serverError()));
+    const calls = mockApi(({ path }) => {
+      if (path === '/api/me') return answer();
+      return path.startsWith('/api/friends/invites/') ? unauthorized() : serverError();
+    });
     const queryClient = createQueryClient();
     const router = renderApp(path, queryClient);
     const refetch = (next: () => Response) => {
@@ -188,6 +195,8 @@ describe('a refetch of /api/me behind the page', () => {
   });
 
   it('takes a role away with the next answer', async () => {
+    // The route's own chunk, ready first so a slow first load can't time the test out.
+    await import('./features/admin/AdminArea');
     const { refetch } = open('/admin', { ...me, mfaEnabled: true, roles: ['USER', 'MODERATOR'] });
     const moderation = () => screen.queryByRole('heading', { name: 'Moderation' });
     await screen.findByRole('heading', { name: 'Moderation' });
@@ -264,6 +273,48 @@ describe('a refetch of /api/me behind the page', () => {
     expect(screen.getByText('Someone Else')).toBeInTheDocument();
     expect(screen.queryByText('Con Goer')).toBeNull();
     expect(screen.getByLabelText('Title')).toHaveValue('');
+  });
+
+  // Not `pause`, which never ends in a redirect loop.
+  const wait = () => new Promise((done) => setTimeout(done, 200));
+
+  it('doesn’t loop when an invite gets a 401 while it fails', async () => {
+    const { calls, router, refetch } = open('/you');
+    await screen.findByRole('button', { name: 'Sign out' });
+    refetch(serverError);
+    await pause();
+
+    void router.navigate('/invite/abc');
+    await wait();
+    const settled = calls.length;
+    await wait();
+
+    expect(calls).toHaveLength(settled);
+    expect(screen.getByText('Something went wrong. Try again.')).toBeInTheDocument();
+  });
+
+  it('doesn’t loop when an open invite gets a 401 while it fails', async () => {
+    let preview = () => envelope('INVITE_PREVIEW', { inviter: { ...me, displayName: 'Friend' } });
+    let answer = () => envelope('ME', me);
+    mockApi(({ path }) => {
+      if (path === '/api/me') return answer();
+      return path.startsWith('/api/friends/invites/') ? preview() : serverError();
+    });
+    const queryClient = createQueryClient();
+    const router = renderApp('/invite/abc', queryClient);
+    await screen.findByRole('button', { name: 'Accept' });
+    let moves = 0;
+    router.subscribe(() => (moves += 1));
+
+    preview = unauthorized;
+    answer = serverError;
+    void queryClient.refetchQueries();
+    await wait();
+    const settled = moves;
+    await wait();
+
+    expect(moves).toBe(settled);
+    expect(screen.getByText('Something went wrong. Try again.')).toBeInTheDocument();
   });
 
   it('shows the error when the first load fails, and the page after Try again', async () => {

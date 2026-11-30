@@ -14,10 +14,9 @@ export function RequireAuth() {
   if (me.error instanceof ApiError && me.error.status === 401) {
     return <Navigate to="/welcome" replace />;
   }
+  const errorState = <ErrorState error={me.error} onRetry={() => void me.refetch()} />;
   // Only with nobody cached: a failed background refetch must not take the page, and what's typed in it, away.
-  if (me.isError && !me.data) {
-    return <ErrorState error={me.error} onRetry={() => void me.refetch()} />;
-  }
+  if (me.isError && !me.data) return errorState;
   if (!me.data) {
     return (
       <div role="status" aria-label="Loading" className="space-y-3">
@@ -29,6 +28,9 @@ export function RequireAuth() {
   // Signed in from an invite link: finish onboarding first, then land on the accept page.
   const waiting = pendingInvite.get();
   if (waiting && pathname !== '/onboarding' && !pathname.startsWith('/invite/')) {
+    // An invite that gets a 401 leads back here, so while this fails too they'd redirect forever. No
+    // page is lost: with an invite waiting, none was open.
+    if (me.isError) return errorState;
     return <Navigate to={invitePath(waiting)} replace />;
   }
   // Someone else signed in from another tab gets their own page, not what the last person typed in this one.

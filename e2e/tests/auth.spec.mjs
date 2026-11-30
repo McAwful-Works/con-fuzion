@@ -122,6 +122,10 @@ test.describe('asking again who is signed in', () => {
     page,
   }) => {
     await signIn(page, newUser('halffilled'));
+    // The first load stores the time zone. Were that to answer later, it would count as a fresh answer.
+    await expect
+      .poll(async () => (await (await page.request.get('/api/me')).json()).body.timeZone)
+      .toBeTruthy();
     await page.setViewportSize({ width: 1280, height: 500 });
     await page.goto('/events/new');
     const title = page.getByLabel('Title');
