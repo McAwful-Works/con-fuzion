@@ -80,6 +80,29 @@ function open(event: Event, spots: Partial<Spots> = {}) {
   return calls;
 }
 
+/** Holds every `/spots` answer back until the returned function is called. */
+function holdSpots() {
+  const answer = fetch;
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (String(input).endsWith('/spots')) await held;
+    return answer(input, init);
+  });
+  return () => release();
+}
+
+/** Answers everything but `/spots`, which `spots` answers. */
+function mockSpots(spots: () => Response, event: Event = walk) {
+  mockApi(({ path }) => {
+    if (path === '/api/me') return envelope('ME', me);
+    if (path.startsWith('/api/notifications'))
+      return envelope('NOTIFICATION_PAGE', { items: [], nextCursor: null, unreadCount: 0 });
+    if (path === `/api/events/${event.id}`) return envelope('EVENT', event);
+    return spots();
+  });
+}
+
 // jsdom applies no CSS, so where the bar sits at a phone width is checked end to end.
 const dock = () => within(document.querySelector<HTMLElement>('[data-actionbar]')!);
 const facts = () => within(screen.getByRole('region', { name: 'Event details' }));
@@ -155,28 +178,6 @@ describe('the facts card', () => {
     // When, where, and (with the counts, or room for them) the spots.
     const rows = () => card().childElementCount;
 
-    /** Holds every `/spots` answer back until the returned function is called. */
-    function holdSpots() {
-      const answer = fetch;
-      let release = () => {};
-      const held = new Promise<void>((resolve) => (release = resolve));
-      vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
-        if (String(input).endsWith('/spots')) await held;
-        return answer(input, init);
-      });
-      return () => release();
-    }
-
-    /** Answers everything but `/spots`, which `spots` answers. */
-    function mockSpots(spots: () => Response) {
-      mockApi(({ path }) => {
-        if (path === '/api/me') return envelope('ME', me);
-        if (path.startsWith('/api/notifications'))
-          return envelope('NOTIFICATION_PAGE', { items: [], nextCursor: null, unreadCount: 0 });
-        if (path === `/api/events/${walk.id}`) return envelope('EVENT', walk);
-        return spots();
-      });
-    }
     const failed = () => jsonResponse(errorEnvelope, 500);
 
     afterEach(() => onlineManager.setOnline(true));
@@ -312,6 +313,90 @@ describe('the action bar', () => {
     if (name === 'not open yet') {
       expect(dock().getByRole('button', { name: 'Join' })).toBeDisabled();
     }
+  });
+});
+
+describe('the warning that the event is full', () => {
+  const warning = () => dock().queryByText(/^This event is full. Joining puts you on the waitlist/);
+  const spots = (spotsLeft: number | null, extra: Partial<Spots> = {}): Spots => ({
+    capacity: spotsLeft === null ? null : 10,
+    confirmed: 10 - (spotsLeft ?? 0),
+    waitlisted: 0,
+    spotsLeft,
+    myStatus: 'NONE',
+    myPosition: null,
+    offerExpiresAt: null,
+    ...extra,
+  });
+
+  /** Opens the page on an event as given, holding `counts` back until the returned function is called. */
+  async function openHeld(event: Partial<Event>, counts: Spots) {
+    mockSpots(() => envelope('SPOTS', counts), { ...walk, ...event });
+    const release = holdSpots();
+    renderApp(`/events/${walk.id}`);
+    await findTitle();
+    return async () => {
+      release();
+      await facts().findByText(/^(Spots left: .*|Full|Unlimited spots)$/);
+    };
+  }
+
+  it.each([
+    ['stays when the counts agree', 0, 0],
+    ['goes when they show a spot again', 0, 1],
+    ['comes when they show it has filled up', 1, 0],
+    ['stays away when there are spots', 1, 1],
+    ['goes when they show that the limit was removed', 0, null],
+  ])('%s', async (_, own, counted) => {
+    const arrive = await openHeld({ spotsLeft: own }, spots(counted));
+    expect(warning() !== null).toBe(own === 0);
+    expect(dock().getByRole('button', { name: 'Join' })).toBeEnabled();
+    await arrive();
+    expect(warning() !== null).toBe(counted === 0);
+    expect(dock().getByRole('button', { name: 'Join' })).toBeEnabled();
+  });
+
+  it('stays when the counts can’t be loaded', async () => {
+    mockSpots(() => jsonResponse(errorEnvelope, 500), { ...walk, spotsLeft: 0 });
+    const queryClient = createQueryClient();
+    renderApp(`/events/${walk.id}`, queryClient);
+    await findTitle();
+    const key = ['events', 'spots', walk.id];
+    await waitFor(() => expect(queryClient.getQueryState(key)?.status).toBe('error'));
+    expect(warning()).toBeInTheDocument();
+  });
+
+  it('is never shown for an event with no limit', async () => {
+    const arrive = await openHeld({ capacity: null, spotsLeft: null }, spots(null));
+    expect(warning()).toBeNull();
+    await arrive();
+    expect(warning()).toBeNull();
+  });
+
+  it('is hidden while signup hasn’t opened', async () => {
+    const signupOpensAt = new Date(Date.now() + 2 * HOUR).toISOString();
+    const arrive = await openHeld({ spotsLeft: 0, signupOpensAt }, spots(0));
+    expect(dock().getByRole('button', { name: 'Join' })).toBeDisabled();
+    expect(warning()).toBeNull();
+    await arrive();
+    expect(warning()).toBeNull();
+  });
+
+  // Only the counts say when an offer ends, so they are always in by the time it has.
+  it.each([
+    [0, 1],
+    [1, 0],
+  ])('follows the counts once an offer ran out (%i, then %i counted)', async (own, counted) => {
+    const offerExpiresAt = new Date(Date.now() - 1000).toISOString();
+    const arrive = await openHeld(
+      { myStatus: 'OFFERED', spotsLeft: own },
+      spots(counted, { myStatus: 'OFFERED', offerExpiresAt }),
+    );
+    expect(dock().getByText('A spot is held for you.')).toBeInTheDocument();
+    expect(warning()).toBeNull();
+    await arrive();
+    expect(await dock().findByRole('button', { name: 'Join' })).toBeEnabled();
+    expect(warning() !== null).toBe(counted === 0);
   });
 });
 
