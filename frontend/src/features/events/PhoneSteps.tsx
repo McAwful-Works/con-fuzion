@@ -36,7 +36,10 @@ export function firstStepWithErrors(errors: FieldErrors): number {
   );
 }
 
-/** Which step a phone shows. A move takes focus, and the view, to the new step's question. */
+/**
+ * Which step a phone shows. A move takes focus, and the view, to the new step's question, and
+ * `focusError` takes them to its first field with an error instead.
+ */
 export function useSteps(desktop: boolean, atAudience: boolean) {
   const [step, setStep] = useState(atAudience ? AUDIENCE_STEP : 0);
   const heading = useRef<HTMLHeadingElement>(null);
@@ -51,11 +54,28 @@ export function useSteps(desktop: boolean, atAudience: boolean) {
     // Optional call: jsdom has no scrollIntoView.
     heading.current?.closest('form')?.scrollIntoView?.();
   }, [desktop, step]);
+  const failed = useRef(false);
+  // Once the errors are drawn. Below the effect above, so that it wins when the step changes too.
+  useEffect(() => {
+    if (!failed.current) return;
+    failed.current = false;
+    const error = heading.current?.closest('form')?.querySelector('[role="alert"][id]');
+    const field = document.querySelector<HTMLElement>(`[aria-describedby~="${error?.id}"]`);
+    const control = field?.matches('input, textarea, select')
+      ? field
+      : field?.querySelector<HTMLElement>('button, input');
+    // The message, then the focus, which scrolls further only if the field isn't in view with it.
+    error?.scrollIntoView?.({ block: 'center' });
+    control?.focus();
+  });
   const go = (next: number) => {
     moved.current = true;
     setStep(next);
   };
-  return { step, go, heading };
+  const focusError = () => {
+    failed.current = true;
+  };
+  return { step, go, focusError, heading };
 }
 
 export function StepHeader({ step, ref }: { step: number; ref: Ref<HTMLHeadingElement> }) {

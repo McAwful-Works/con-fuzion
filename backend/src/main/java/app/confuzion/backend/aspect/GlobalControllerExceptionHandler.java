@@ -45,6 +45,7 @@ import app.confuzion.backend.exception.EventNotEditableException;
 import app.confuzion.backend.exception.InvalidInputException;
 import app.confuzion.backend.exception.LimitExceededException;
 import app.confuzion.backend.exception.RateLimitException;
+import app.confuzion.backend.exception.UserGoneException;
 import app.confuzion.backend.model.record.ErrorResponseBodyRecord;
 import app.confuzion.backend.model.record.ResponseRecord;
 import jakarta.servlet.http.HttpServletResponse;
@@ -132,6 +133,22 @@ public class GlobalControllerExceptionHandler {
 	public ResponseEntity<ResponseRecord<ErrorResponseBodyRecord>> handleDomainConflict(ConflictException e,
 			HttpServletResponse response) {
 		return respond(HttpStatus.CONFLICT, e, e.getConflict().name(), response);
+	}
+
+	/**
+	 * Handles a session whose user no longer exists: a 401 {@code (UNAUTHORIZED)},
+	 * the same answer as no session at all. The controller has already ended the
+	 * session.
+	 *
+	 * @param e        the {@link UserGoneException}
+	 * @param response the {@link HttpServletResponse}
+	 * @return a {@link ResponseEntity} with an {@link HttpStatus} of
+	 *         {@code UNAUTHORIZED}
+	 */
+	@ExceptionHandler(UserGoneException.class)
+	public ResponseEntity<ResponseRecord<ErrorResponseBodyRecord>> handleUserGone(UserGoneException e,
+			HttpServletResponse response) {
+		return respond(HttpStatus.UNAUTHORIZED, e, response);
 	}
 
 	/**

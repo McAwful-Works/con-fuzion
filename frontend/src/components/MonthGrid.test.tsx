@@ -78,6 +78,29 @@ describe('days that can’t be picked', () => {
     expect(day('November 26')).toHaveAttribute('aria-disabled', 'true');
     expect(day('November 27')).not.toHaveAttribute('aria-disabled');
   });
+
+  it('look different from a day in another month, which looks like any other that can be', () => {
+    render(
+      <MonthGrid
+        month="2026-11"
+        onMonthChange={() => {}}
+        selected={null}
+        onSelect={() => {}}
+        today={TODAY}
+        isDisabled={(key) => key < TODAY}
+        renderDay={() => null}
+        dayLabel={() => 'no plans'}
+      />,
+    );
+    const number = (date: string) => day(date).querySelector('span');
+
+    expect(day('November 25')).toHaveClass('font-normal');
+    expect(number('November 25')).toHaveClass('line-through');
+    expect(day('December 2')).toHaveClass('font-bold', 'text-ink-muted');
+    expect(number('December 2')).not.toHaveClass('line-through');
+    expect(day('November 27')).toHaveClass('font-bold');
+    expect(day('November 27')).not.toHaveClass('text-ink-muted');
+  });
 });
 
 describe('month days', () => {

@@ -34,6 +34,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import app.confuzion.backend.exception.InvalidInputException;
+import app.confuzion.backend.exception.UserGoneException;
 import app.confuzion.backend.model.entity.AppUser;
 import app.confuzion.backend.model.entity.UserGuild;
 import app.confuzion.backend.model.record.AuditDetails;
@@ -189,11 +190,11 @@ public class UserService {
 	 * @param userId      the signed-in user's ID
 	 * @param authorities the session's authorities, which decide the roles
 	 * @return the {@link MeResponse}
-	 * @throws NoSuchElementException when the user no longer exists
+	 * @throws UserGoneException when the user no longer exists
 	 */
 	@Transactional(readOnly = true)
 	public MeResponse getMe(UUID userId, Collection<? extends GrantedAuthority> authorities) {
-		return toMeResponse(appUserRepository.findById(userId).orElseThrow(), authorities);
+		return toMeResponse(appUserRepository.findById(userId).orElseThrow(UserGoneException::new), authorities);
 	}
 
 	/**
@@ -203,12 +204,12 @@ public class UserService {
 	 * @param authorities the session's authorities
 	 * @param request     the validated {@link UpdateMeRequest}
 	 * @return the updated {@link MeResponse}
-	 * @throws NoSuchElementException when the user no longer exists
+	 * @throws UserGoneException when the user no longer exists
 	 */
 	@Transactional
 	public MeResponse updateMe(UUID userId, Collection<? extends GrantedAuthority> authorities,
 			UpdateMeRequest request) {
-		var user = appUserRepository.findById(userId).orElseThrow();
+		var user = appUserRepository.findById(userId).orElseThrow(UserGoneException::new);
 		if (request.timeZone() != null)
 			user.setTimeZone(request.timeZone());
 		if (request.pushEnabled() != null)

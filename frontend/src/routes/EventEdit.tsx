@@ -44,7 +44,14 @@ export function EventEdit() {
       submitLabel="Save changes"
       pending={update.isPending}
       error={update.error}
-      onSubmit={(request) => update.mutate(request, { onSuccess: leave })}
+      onSubmit={(request, onSaved) =>
+        update.mutate(request, {
+          onSuccess: () => {
+            onSaved();
+            leave();
+          },
+        })
+      }
     />
   );
 }

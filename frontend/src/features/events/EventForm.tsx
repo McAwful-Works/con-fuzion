@@ -1,5 +1,5 @@
 import { ChevronLeft, PartyPopper, Save } from 'lucide-react';
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { Link, useLocation } from 'react-router';
 import { ApiError } from '../../api/client';
 import { AUDIENCE_MAX, type Event, type EventRequest } from '../../api/events';
@@ -10,6 +10,7 @@ import { AudiencePicker } from './AudiencePicker';
 import { DetailsFields } from './DetailsFields';
 import { EventPreview } from './EventPreview';
 import { FieldError, SectionCard } from './formFields';
+import { LeaveGuard } from './LeaveGuard';
 import {
   firstStepWithErrors,
   REVIEW_STEP,
@@ -22,6 +23,7 @@ import { SpotsFields } from './SpotsFields';
 import { lastUsedTimeZone, rememberTimeZone } from './time';
 import {
   emptyValues,
+  sameValues,
   validateEvent,
   valuesFromEvent,
   type EventFormValues,
@@ -105,7 +107,8 @@ interface Props {
   submitLabel: string;
   pending: boolean;
   error: unknown;
-  onSubmit: (request: EventRequest) => void;
+  /** Call `onSaved` before the navigation that follows a save, which mustn't ask about leaving. */
+  onSubmit: (request: EventRequest, onSaved: () => void) => void;
 }
 
 /**
@@ -123,10 +126,13 @@ export function EventForm({
   onSubmit,
 }: Props) {
   // A new event starts in the zone the last one used, else the default the page worked out.
-  const [values, setValues] = useState<EventFormValues>(() =>
+  const [initial] = useState<EventFormValues>(() =>
     event ? valuesFromEvent(event) : emptyValues(lastUsedTimeZone() ?? defaultTimeZone),
   );
+  const [values, setValues] = useState(initial);
+  const saved = useRef(false);
   const [errors, setErrors] = useState<FieldErrors>({});
+  const audienceErrorId = useId();
   const set: SectionProps['set'] = (key, value) => {
     setValues((v) => ({ ...v, [key]: value }));
     // Stop shouting about a field as soon as it's being fixed.
@@ -135,7 +141,7 @@ export function EventForm({
   const section = { values, errors, set };
   const desktop = useDesktop();
   const atAudience = useLocation().hash === '#audience';
-  const { step, go, heading } = useSteps(desktop, atAudience);
+  const { step, go, focusError, heading } = useSteps(desktop, atAudience);
   useOpenAtHash(desktop, atAudience);
   const review = step === REVIEW_STEP;
   /** What a section is on this screen: a card among the others, or the one step shown. */
@@ -149,16 +155,22 @@ export function EventForm({
       const here = stepErrors(result.errors, step);
       setErrors(here);
       if (Object.keys(here).length === 0) go(step + 1);
+      else focusError();
       return;
     }
     setErrors(result.errors);
     if (!result.request) {
       // Something that passed earlier can fail by now, such as a start that has since gone by.
-      if (!desktop) go(firstStepWithErrors(result.errors));
+      if (!desktop) {
+        go(firstStepWithErrors(result.errors));
+        focusError();
+      }
       return;
     }
     if (!event) rememberTimeZone(result.request.timeZone);
-    onSubmit(result.request);
+    onSubmit(result.request, () => {
+      saved.current = true;
+    });
   };
 
   const visibleErrors = desktop || review ? errors : stepErrors(errors, step);
@@ -215,8 +227,15 @@ export function EventForm({
           sub="Only the people you pick can find it. Pick at least one."
           {...shown(3)}
         >
-          <AudiencePicker value={values.audience} onChange={(a) => set('audience', a)} />
-          <FieldError>{errors.audience}</FieldError>
+          {/* Above the list, which is longer than a phone's screen. */}
+          <FieldError id={audienceErrorId}>{errors.audience}</FieldError>
+          <div
+            role="group"
+            aria-labelledby="audience-heading"
+            aria-describedby={errors.audience ? audienceErrorId : undefined}
+          >
+            <AudiencePicker value={values.audience} onChange={(a) => set('audience', a)} />
+          </div>
         </SectionCard>
       </div>
 
@@ -260,6 +279,8 @@ export function EventForm({
           {messages}
         </StepBar>
       )}
+
+      <LeaveGuard changed={!sameValues(values, initial)} saved={saved} />
     </form>
   );
 }

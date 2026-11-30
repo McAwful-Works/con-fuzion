@@ -67,3 +67,76 @@ test('51. on a phone a meetup is hosted in five steps, with Next in a bar at the
   await expect(question).toBeFocused();
   await expect(page.getByRole('checkbox', { name: con.name })).toBeChecked();
 });
+
+// jsdom has no history to go back through, no scrolling and no modal dialogs.
+test('54. a phone is taken to the field to fix, and leaving a changed form asks first', async ({
+  join,
+}) => {
+  const { page } = await join('leaver', []);
+  await page.setViewportSize({ width: 375, height: 640 });
+  await page.goto('/people');
+  await page.getByRole('link', { name: 'Host', exact: true }).click();
+  const question = page.getByRole('heading', { level: 1 });
+  await expect(question).toHaveText('What’s the plan?');
+
+  // Nothing entered, nothing asked: the top bar's arrow just leaves.
+  const arrow = page.getByRole('button', { name: 'Back', exact: true });
+  await arrow.click();
+  await expect(page).toHaveURL(/\/people$/);
+  await page.getByRole('link', { name: 'Host', exact: true }).click();
+
+  await page.getByLabel('Title').fill('Unsaved');
+  await page.getByLabel('Location', { exact: true }).fill('Hall B');
+  const next = page.getByRole('button', { name: /^Next: / });
+  await next.click();
+  await expect(question).toHaveText('When is it?');
+  await next.click();
+  const message = page.getByText('Choose when it starts.', { exact: true });
+  const chip = page.getByRole('button', { name: '10:00 AM' });
+  await expect(chip).toBeFocused();
+  /** Below the top bar and above the bottom one. */
+  const clear = async (locator) => {
+    const box = await locator.boundingBox();
+    const top = await page.locator('[data-topbar]').boundingBox();
+    const bottom = await page.locator('[data-actionbar]').boundingBox();
+    expect(box.y).toBeGreaterThanOrEqual(top.y + top.height);
+    expect(box.y + box.height).toBeLessThanOrEqual(bottom.y);
+  };
+  await clear(chip);
+  await clear(message);
+
+  const dialog = page.getByRole('alertdialog', { name: 'Leave without saving?' });
+  const stay = dialog.getByRole('button', { name: 'Stay' });
+  const leave = dialog.getByRole('button', { name: 'Leave' });
+  const stayed = async () => {
+    await expect(dialog).toBeHidden();
+    await expect(page).toHaveURL(/\/events\/new$/);
+    await expect(question).toHaveText('When is it?');
+  };
+
+  // The arrow, then the browser's Back, then both again after staying.
+  for (const back of [() => arrow.click(), () => page.evaluate(() => history.back())]) {
+    await back();
+    await expect(stay).toBeFocused();
+    await stay.click();
+    await stayed();
+    await back();
+    await expect(dialog).toBeVisible();
+    await page.keyboard.press('Escape');
+    await stayed();
+  }
+
+  // A reload asks in the browser's own words.
+  const prompt = page.waitForEvent('dialog');
+  const reload = page.evaluate(() => location.reload());
+  const asked = await prompt;
+  expect(asked.type()).toBe('beforeunload');
+  await asked.dismiss();
+  await reload;
+  await stayed();
+
+  await page.evaluate(() => history.back());
+  await leave.click();
+  await expect(page).toHaveURL(/\/people$/);
+  await expect(page.getByRole('heading', { level: 1, name: 'People' })).toBeVisible();
+});

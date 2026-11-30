@@ -133,25 +133,28 @@ export function SpotsFields({
             />
           )}
         </Field>
-        <Field
-          label="Time to accept an offer"
-          hint="How long the next person in line has to say yes to a freed spot. If the event starts sooner than that, they’re confirmed straight away."
-          error={errors.confirmWindowMinutes}
-        >
-          {(p) => (
-            <select
-              {...p}
-              value={values.confirmWindowMinutes}
-              onChange={(e) => set('confirmWindowMinutes', e.target.value)}
-            >
-              {windows.map((minutes) => (
-                <option key={minutes} value={minutes}>
-                  {duration(minutes)}
-                </option>
-              ))}
-            </select>
-          )}
-        </Field>
+        {/* Without a limit there's no waitlist, and so no offers. */}
+        {values.capacity !== null && (
+          <Field
+            label="Time to accept an offer"
+            hint="How long the next person in line has to say yes to a freed spot. If the event starts sooner than that, they’re confirmed straight away."
+            error={errors.confirmWindowMinutes}
+          >
+            {(p) => (
+              <select
+                {...p}
+                value={values.confirmWindowMinutes}
+                onChange={(e) => set('confirmWindowMinutes', e.target.value)}
+              >
+                {windows.map((minutes) => (
+                  <option key={minutes} value={minutes}>
+                    {duration(minutes)}
+                  </option>
+                ))}
+              </select>
+            )}
+          </Field>
+        )}
       </div>
     </>
   );

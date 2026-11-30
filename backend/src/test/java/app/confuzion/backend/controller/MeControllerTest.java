@@ -34,6 +34,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.util.List;
+import java.util.NoSuchElementException;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
@@ -54,11 +55,13 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 import app.confuzion.backend.aspect.GlobalControllerExceptionHandler;
+import app.confuzion.backend.exception.UserGoneException;
 import app.confuzion.backend.model.record.GuildListResponse;
 import app.confuzion.backend.model.record.GuildResponse;
 import app.confuzion.backend.model.record.MeResponse;
 import app.confuzion.backend.model.record.UpdateGuildsRequest;
 import app.confuzion.backend.model.record.UpdateMeRequest;
+import app.confuzion.backend.service.SessionService;
 import app.confuzion.backend.service.UserService;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
@@ -111,9 +114,14 @@ class MeControllerTest {
 	private final UserService userService = mock(UserService.class);
 
 	/**
+	 * The mocked {@link SessionService}.
+	 */
+	private final SessionService sessionService = mock(SessionService.class);
+
+	/**
 	 * The {@link MockMvc}, with the real exception handler and Bean Validation.
 	 */
-	private final MockMvc mockMvc = MockMvcBuilders.standaloneSetup(new MeController(userService))
+	private final MockMvc mockMvc = MockMvcBuilders.standaloneSetup(new MeController(userService, sessionService))
 			.setControllerAdvice(new GlobalControllerExceptionHandler()).build();
 
 	/**
@@ -140,6 +148,29 @@ class MeControllerTest {
 				.principal(AUTHENTICATION)).andExpect(status().isOk())
 				.andExpect(jsonPath("$.responseType").value("ME"));
 		verify(userService).updateMe(eq(USER_ID), any(), eq(request));
+	}
+
+	/**
+	 * Tests that both operations end the sessions of a user who no longer exists
+	 * and answer a 401, and that any other missing thing is still a 404 that ends
+	 * nothing.
+	 */
+	@Test
+	void testMissingUserEndsSession() throws Exception {
+		when(userService.getMe(eq(USER_ID), any())).thenThrow(new UserGoneException());
+		when(userService.updateMe(eq(USER_ID), any(), any())).thenThrow(new UserGoneException());
+		when(userService.updateGuild(USER_ID, GUILD_ID, true)).thenThrow(new NoSuchElementException());
+
+		mockMvc.perform(json(put("/api/me/guilds/" + GUILD_ID), "{\"discoverable\":true}").principal(AUTHENTICATION))
+				.andExpect(status().isNotFound());
+		verifyNoInteractions(sessionService);
+
+		mockMvc.perform(get("/api/me").principal(AUTHENTICATION)).andExpect(status().isUnauthorized())
+				.andExpect(jsonPath("$.body.errorType").value("UNAUTHORIZED"));
+		verify(sessionService).logoutEverywhere(any(), any(), eq(AUTHENTICATION));
+		mockMvc.perform(json(patch("/api/me"), "{\"pushEnabled\":true}").principal(AUTHENTICATION))
+				.andExpect(status().isUnauthorized()).andExpect(jsonPath("$.body.errorType").value("UNAUTHORIZED"));
+		verify(sessionService, times(2)).logoutEverywhere(any(), any(), eq(AUTHENTICATION));
 	}
 
 	/**
