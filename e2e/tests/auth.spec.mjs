@@ -113,3 +113,51 @@ test('10. sign out everywhere ends the same user’s other session', async ({ br
     await contextB.close();
   }
 });
+
+test.describe('asking again who is signed in', () => {
+  // The service worker's saved copy would answer for a call that fails, and `page.route` doesn't see its calls.
+  test.use({ serviceWorkers: 'block' });
+
+  test('69. a failed check behind the Host form leaves it as it was, and the next one is used', async ({
+    page,
+  }) => {
+    await signIn(page, newUser('halffilled'));
+    await page.setViewportSize({ width: 1280, height: 500 });
+    await page.goto('/events/new');
+    const title = page.getByLabel('Title');
+    await title.fill('Half-filled');
+    await page.evaluate(() => window.scrollTo(0, 200));
+
+    let failed = 0;
+    let failing = true;
+    await page.route('**/api/me', async (route) => {
+      if (failing) {
+        failed += 1;
+        await route.abort();
+        return;
+      }
+      const response = await route.fetch();
+      const json = await response.json();
+      json.body.globalName = 'Renamed Meanwhile';
+      await route.fulfill({ response, json });
+    });
+    // Coming back to the tab asks again, once the last answer is a minute old.
+    await page.clock.setFixedTime(Date.now() + 61_000);
+    const comeBack = () => page.evaluate(() => window.dispatchEvent(new Event('visibilitychange')));
+    await comeBack();
+    // The call and its two retries.
+    await expect.poll(() => failed, { timeout: 15_000 }).toBe(3);
+
+    failing = false;
+    const name = page.getByText('Renamed Meanwhile');
+    await expect(async () => {
+      await comeBack();
+      await expect(name).toBeVisible({ timeout: 1_000 });
+    }).toPass({ timeout: 10_000 });
+
+    await expect(page).toHaveURL(/\/events\/new$/);
+    await expect(title).toHaveValue('Half-filled');
+    await expect(title).toBeFocused();
+    expect(await page.evaluate(() => Math.round(window.scrollY))).toBe(200);
+  });
+});
