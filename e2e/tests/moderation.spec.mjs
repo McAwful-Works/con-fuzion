@@ -458,6 +458,7 @@ test.describe('reports and hidden events', () => {
     await page.goBack();
     await expect(heading(900_039)).toBeVisible();
     await page.waitForTimeout(300);
+    await expect(heading(900_039)).toBeInViewport({ ratio: 1 });
     expect(await scrollY()).toBe(at);
 
     // Closed, then back at the top with a short list: no room is left over under it.
