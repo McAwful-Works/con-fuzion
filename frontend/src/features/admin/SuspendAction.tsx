@@ -90,7 +90,7 @@ export function SuspendAction({ userId, name, suspended = false }: Props) {
           mutation={unsuspend}
           offered={suspended}
           onGone={() => {
-            setDone(`The suspension of ${name} is no longer in force.`);
+            setDone((now) => now || `The suspension of ${name} is no longer in force.`);
             doneRef.current?.focus();
           }}
           onOpen={() => setDone('')}

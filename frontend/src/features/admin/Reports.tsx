@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef } from 'react';
+import { useLayoutEffect, useRef } from 'react';
 import { Outlet, useParams } from 'react-router';
 import { NotFound } from '../../components/NotFound';
 import { useDesktop } from '../../components/shell/useDesktop';
@@ -13,44 +13,60 @@ const GAP = 24;
 
 /**
  * Keeps the panel in view while the queue scrolls, without a scrollbar of its own. One taller than the
- * window moves with the page until its top or bottom is in view, and stays there, with room kept under
- * the queue so that it can do so at the queue's end too. `reportId` starts it again from the top.
+ * window moves with the page until its top or bottom is in view, and stays there. `reportId` starts it
+ * again from the top, where the page is. Returns the ref of the grid, whose last child is the panel.
  */
 function usePanelInView(desktop: boolean, reportId: string | undefined) {
   const ref = useRef<HTMLDivElement>(null);
-  const last = useRef(0);
   // Before the report's heading takes focus, so it's in view by then.
   useLayoutEffect(() => {
-    const panel = ref.current;
-    if (!desktop || !panel) return;
-    const queue = panel.previousElementSibling as HTMLElement;
-    let top = GAP;
+    const grid = ref.current;
+    if (!grid) return;
+    if (!desktop) {
+      grid.style.minHeight = '';
+      return;
+    }
+    const panel = grid.lastElementChild as HTMLElement;
+    let top: number, start: number, last: number;
+    // False until `ScrollRestoration` has put the page where it was, which isn't the moderator scrolling.
+    let settled = false;
     const place = () => {
-      const lowest = window.innerHeight - GAP - panel.offsetHeight;
-      top = Math.min(GAP, Math.max(top, lowest));
+      const height = panel.offsetHeight;
+      top = Math.min(GAP, Math.max(top, window.innerHeight - GAP - height));
       panel.style.top = `${top}px`;
-      queue.style.paddingBottom = `${Math.max(0, GAP - lowest)}px`;
+      // Room for all of the panel, and none taken away that's in view: either would move the page.
+      const below = document.documentElement.scrollHeight - window.innerHeight - window.scrollY;
+      const inView = grid.offsetHeight - Math.max(0, below);
+      grid.style.minHeight = `${Math.max(start + height, inView)}px`;
     };
-    const onScroll = () => {
-      top -= window.scrollY - last.current;
-      last.current = window.scrollY;
+    const begin = () => {
+      top = GAP;
+      start = Math.max(0, GAP - grid.getBoundingClientRect().top);
+      last = window.scrollY;
       place();
     };
-    place();
+    const onScroll = () => {
+      if (!settled) return begin();
+      top -= window.scrollY - last;
+      last = window.scrollY;
+      place();
+    };
+    begin();
+    // A frame's callbacks come after its scroll events, so the restoration's has been seen by then.
+    const frame = requestAnimationFrame(() => {
+      settled = true;
+      begin();
+    });
     const resized = new ResizeObserver(place);
     resized.observe(panel);
     window.addEventListener('scroll', onScroll, { passive: true });
     window.addEventListener('resize', place);
     return () => {
+      cancelAnimationFrame(frame);
       resized.disconnect();
       window.removeEventListener('scroll', onScroll);
       window.removeEventListener('resize', place);
-      queue.style.paddingBottom = '';
     };
-  }, [desktop, reportId]);
-  // Once `ScrollRestoration` has put the page where it was, which isn't the moderator scrolling.
-  useEffect(() => {
-    last.current = window.scrollY;
   }, [desktop, reportId]);
   return ref;
 }
@@ -62,20 +78,19 @@ function usePanelInView(desktop: boolean, reportId: string | undefined) {
 export function Reports() {
   const desktop = useDesktop();
   const { reportId } = useParams();
-  const panelRef = usePanelInView(desktop, reportId);
+  const gridRef = usePanelInView(desktop, reportId);
   // Report IDs are positive whole numbers. Anything else isn't worth asking the server about.
   if (reportId !== undefined && !/^[1-9]\d{0,17}$/.test(reportId)) return <NotFound />;
   const selected = reportId !== undefined;
 
   return (
-    <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_18rem] lg:items-start lg:gap-4 xl:grid-cols-[minmax(0,1fr)_23.75rem] xl:gap-6">
-      {(desktop || !selected) && (
-        <div className="min-w-0">
-          <ReportQueue selected={reportId} />
-        </div>
-      )}
+    <div
+      ref={gridRef}
+      className="lg:grid lg:grid-cols-[minmax(0,1fr)_18rem] lg:items-start lg:gap-4 xl:grid-cols-[minmax(0,1fr)_23.75rem] xl:gap-6"
+    >
+      {(desktop || !selected) && <ReportQueue selected={reportId} />}
       {(desktop || selected) && (
-        <div ref={panelRef} className="min-w-0 lg:sticky">
+        <div className="min-w-0 lg:sticky">
           <Outlet />
         </div>
       )}

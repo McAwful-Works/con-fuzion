@@ -1,5 +1,5 @@
 import '@testing-library/jest-dom/vitest';
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act as reactAct, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AdminUser } from './api/admin';
 import type { components } from './api/schema';
@@ -1368,6 +1368,30 @@ describe('the queue and the selected report on desktop', () => {
     expect(screen.queryByRole('list', { name: 'Open reports' })).toBeNull();
     expect(screen.getByText('Choose a report to see it here.')).toBeInTheDocument();
     expect(adminCalls(calls).map((c) => c.path)).toEqual([OPEN_QUEUE]);
+  });
+
+  it('leaves the focus where it is when the window crosses the desktop width', async () => {
+    let wide = true;
+    const listeners = new Set<() => void>();
+    desktopQueue();
+    vi.stubGlobal('matchMedia', () => ({
+      get matches() {
+        return wide;
+      },
+      addEventListener: (_: string, listener: () => void) => listeners.add(listener),
+      removeEventListener: (_: string, listener: () => void) => listeners.delete(listener),
+    }));
+    await openAdmin('/admin');
+    fireEvent.click(await screen.findByRole('link', { name: /Cosplay photo walk/ }));
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Report 12' })).toHaveFocus());
+    fireEvent.click(screen.getByRole('button', { name: 'Hide event' }));
+    const reason = screen.getByLabelText(/Reason/);
+    reason.focus();
+    wide = false;
+    reactAct(() => listeners.forEach((listener) => listener()));
+
+    expect(screen.queryByRole('table', { name: 'Open reports' })).toBeNull();
+    expect(reason).toHaveFocus();
   });
 
   it('opens a report beside the queue, and moves to it', async () => {

@@ -287,7 +287,7 @@ test.describe('reports and hidden events', () => {
       await expect(page.getByRole('heading', { level: 2, name: /^Report \d+$/ })).toBeFocused();
       // A queue longer than the panel, scrolled part of the way down: the hard case for a tall panel.
       await page.getByRole('region', { name: 'Reports' }).evaluate((queue) => {
-        queue.style.height = '4000px';
+        queue.style.height = '8000px';
       });
       await page.evaluate(() => window.scrollTo(0, 1500));
       await detail.getByRole('button', { name: 'Cancel event' }).click();
@@ -340,7 +340,7 @@ test.describe('reports and hidden events', () => {
     }
   });
 
-  test('67. a tall report opens at its top, with the queue where it was: at its end, and after Back', async ({
+  test('67. a tall report opens at its top, with the queue where it was: at its end, from another, and after Back', async ({
     join,
   }) => {
     const admin = await joinAdmin(join);
@@ -358,48 +358,89 @@ test.describe('reports and hidden events', () => {
     await page.setViewportSize({ width: 1024, height: 768 });
     await page.goto('/admin');
     await openReport(admin, `Event: ${title}`);
-    const report = Number(new URL(page.url()).pathname.split('/').pop());
+    const first = Number(new URL(page.url()).pathname.split('/').pop());
+    const { body: real } = await (await page.request.get(`/api/admin/reports/${first}`)).json();
 
-    // A long queue that ends with this report: the first page, stretched with copies of its own rows.
-    await page.route('**/api/admin/reports?status=OPEN&limit=20', async (route) => {
-      const response = await route.fetch();
-      const body = await response.json();
-      const real = (await (await page.request.get(`/api/admin/reports/${report}`)).json()).body;
-      body.body.items = [
-        ...Array.from({ length: 40 }, (_, i) => ({ ...real, id: 900_000 + i })),
-        real,
-      ];
-      body.body.nextCursor = null;
-      await route.fulfill({ response, json: body });
-    });
+    // A queue of as many rows as wanted: copies of this report under other IDs, then the report itself.
+    let copies = 40;
+    const longer = { ...real, note: 'A much longer note. '.repeat(45) };
+    const ids = () => [...Array.from({ length: copies }, (_, i) => 900_000 + i), first];
+    await page.route('**/api/admin/reports?status=OPEN&limit=20', (route) =>
+      route.fulfill({
+        json: {
+          responseType: 'REPORT_PAGE',
+          body: { items: ids().map((n) => ({ ...real, id: n })), nextCursor: null },
+        },
+      }),
+    );
+    await page.route(/\/api\/admin\/reports\/9\d{5}$/, (route) =>
+      route.fulfill({
+        json: {
+          responseType: 'REPORT',
+          body: { ...longer, id: Number(route.request().url().split('/').pop()) },
+        },
+      }),
+    );
+    const scrollY = () => page.evaluate(() => Math.round(window.scrollY));
+    const entry = (n) =>
+      page.getByRole('table', { name: 'Open reports' }).locator(`a[href="/admin/reports/${n}"]`);
+    const heading = (n) => page.getByRole('heading', { level: 2, name: `Report ${n}` });
+    /** Without Playwright first scrolling the row into view, which would move what's being measured. */
+    const choose = (n) => entry(n).evaluate((link) => link.click());
+    const toEnd = async () => {
+      await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+      await page.waitForTimeout(300);
+      return scrollY();
+    };
+    /** Report `n` has its heading focused and in view, with the page where it was, once its size has settled. */
+    const opens = async (n, at) => {
+      await expect(heading(n)).toBeFocused();
+      await page.waitForTimeout(300);
+      await expect(heading(n)).toBeInViewport({ ratio: 1 });
+      expect(await scrollY()).toBe(at);
+    };
+
+    // The last report, with the page at its end.
     await page.goto('/admin');
-    const entry = page
-      .getByRole('table', { name: 'Open reports' })
-      .locator(`a[href="/admin/reports/${report}"]`);
-    await expect(entry).toBeVisible();
-    const end = await page.evaluate(() => {
-      window.scrollTo(0, document.documentElement.scrollHeight);
-      return Math.round(window.scrollY);
-    });
-    expect(end).toBeGreaterThan(1000);
-    await entry.evaluate((link) => link.click());
-    const heading = page.getByRole('heading', { level: 2, name: `Report ${report}` });
-    await expect(heading).toBeFocused();
-    await expect(heading).toBeInViewport({ ratio: 1 });
-    await page.waitForTimeout(300);
-    await expect(heading).toBeInViewport({ ratio: 1 });
-    expect(await page.evaluate(() => Math.round(window.scrollY))).toBe(end);
+    await expect(entry(first)).toBeVisible();
+    let at = await toEnd();
+    expect(at).toBeGreaterThan(1000);
+    await choose(first);
+    await opens(first, at);
     expect((await page.getByRole('article').boundingBox()).height).toBeGreaterThan(768);
+
+    // From the end of the room made for it, to others: not yet loaded, and loaded.
+    at = await toEnd();
+    await choose(900_039);
+    await opens(900_039, at);
+    at = await toEnd();
+    await choose(first);
+    await opens(first, at);
 
     // Open the event and come back, as a normal review step: the report is at its top again.
     await page.evaluate(() => window.scrollTo(0, 600));
+    await page.waitForTimeout(300);
     await page.getByRole('link', { name: 'Open event' }).evaluate((link) => link.click());
     await expect(page.getByRole('heading', { level: 1, name: title })).toBeVisible();
     await page.goBack();
-    await expect(heading).toBeVisible();
-    await expect.poll(() => page.evaluate(() => Math.round(window.scrollY))).toBe(600);
+    await expect(heading(first)).toBeVisible();
+    await expect.poll(scrollY).toBe(600);
     await page.waitForTimeout(300);
-    await expect(heading).toBeInViewport({ ratio: 1 });
+    await expect(heading(first)).toBeInViewport({ ratio: 1 });
+
+    // A queue shorter than the reports: from further down one, to the other.
+    copies = 2;
+    await page.goto('/admin');
+    await choose(first);
+    await expect(heading(first)).toBeFocused();
+    await page.evaluate(() => window.scrollTo(0, 250));
+    await page.waitForTimeout(300);
+    at = await scrollY();
+    expect(at).toBeGreaterThan(200);
+    for (const n of [900_000, first, 900_000]) {
+      await choose(n);
+      await opens(n, at);
+    }
   });
 
   test('66. cancelling a reported event takes its actions away, and keeps the message and the focus', async ({
@@ -496,7 +537,7 @@ test.describe('reports and hidden events', () => {
     await shows(second, ['Hide event', 'Cancel event'], 'Event unhidden.');
     expect(await eventStatus(guests[0], id)).toBe(200);
 
-    // And the first one's panel, still open, catches up when they come back to it.
+    // And the first one sees that, once their page is loaded again.
     await first.page.reload();
     await expect(actions(first)).toHaveText(['Hide event', 'Cancel event']);
   });

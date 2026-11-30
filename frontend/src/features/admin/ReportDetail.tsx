@@ -1,5 +1,5 @@
 import { Check, Lock } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { Link, useLocation, useParams } from 'react-router';
 import {
   REASON_MAX,
@@ -48,7 +48,8 @@ function EventActions({ eventId }: { eventId: string }) {
   const [done, setDone] = useState('');
   const clear = () => setDone('');
   const gone = () => {
-    setDone('That action doesn’t apply to this event now.');
+    // Not in place of an action's own message, whose button may go a moment after it.
+    setDone((now) => now || 'That action doesn’t apply to this event now.');
     doneRef.current?.focus();
   };
   const finish = (close: () => void, message: string) => ({
@@ -186,10 +187,12 @@ function ReportView({ reportId }: { reportId: string }) {
   // Chosen from the queue: move to the report, which on desktop is further on than the next row.
   const chosen = (location.state as { select?: boolean } | null)?.select === true;
   const loaded = query.data !== undefined;
+  // Beside the queue it's in view, and finding it would move the queue. An effect event, so that crossing
+  // the desktop width doesn't take focus again.
+  const focusHeading = useEffectEvent(() => headingRef.current?.focus({ preventScroll: desktop }));
   useEffect(() => {
-    // Beside the queue it's in view, and finding it would move the queue.
-    if (chosen && loaded) headingRef.current?.focus({ preventScroll: desktop });
-  }, [chosen, loaded, desktop, location.key]);
+    if (chosen && loaded) focusHeading();
+  }, [chosen, loaded, location.key]);
 
   if (query.isPending) {
     return (

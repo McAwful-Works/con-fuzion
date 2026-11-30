@@ -126,7 +126,10 @@ export function ModAction({ label, mutation, onOpen, onSubmit, ...props }: Props
         type="button"
         ref={openerRef}
         onFocus={() => (focused.current = true)}
-        onBlur={() => (focused.current = false)}
+        // A window that loses focus blurs the button too, but it's still where focus returns to.
+        onBlur={(e) => {
+          if (document.activeElement !== e.currentTarget) focused.current = false;
+        }}
         className={`btn w-full ${primary ? 'btn-primary' : 'btn-sm'}`}
         aria-expanded={open}
         onClick={() => {
