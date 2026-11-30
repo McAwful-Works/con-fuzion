@@ -320,6 +320,7 @@ describe('the inbox', () => {
     const entry = text.closest('li')!;
     const icon = entry.querySelector('svg')!;
     expect(icon).toHaveAttribute('aria-hidden', 'true');
+    expect(icon).toHaveClass('lucide-user-minus');
     expect(icon.parentElement).toHaveClass('bg-surface-sunken', 'text-ink-muted');
     fireEvent.click(within(entry).getByRole('link', { name: 'View event' }));
 

@@ -560,7 +560,8 @@ Context · Decision · Consequences · Trigger to revisit
       `NOT hidden_by_moderation`, the active-RSVP arm included); attendees keep their RSVPs but can't open, join or
       leave it. While it's hidden, attendees get no `EVENT_CHANGED` or reminder, and nobody is offered a spot (a freed
       spot just frees up, as after the start in D-014 rule 2). A cancel, by the host or a moderator, still sends
-      attendees `EVENT_CANCELLED`, so they know the plan is off. The host gets `EVENT_HIDDEN` and sees the reason as `EventResponse.hiddenReason`;
+      attendees `EVENT_CANCELLED`, so they know the plan is off, and a removal by the host still sends the removed person
+      `RSVP_REMOVED` (D-014 rule 8). The host gets `EVENT_HIDDEN` and sees the reason as `EventResponse.hiddenReason`;
       they can still edit or cancel it, and it stays hidden. **A moderator reviewing the event** (rule 8) gets
       `hiddenReason` too, so a screen can offer hide or unhide (owner, 2026-11-30): only from `GET /api/events/{eventId}`,
       with MODERATOR or ADMIN in effect. It's null for everyone else and for visible events.
@@ -676,8 +677,8 @@ Context · Decision · Consequences · Trigger to revisit
     invisible to them". The actor's stored roles are re-checked under a share lock after the target's row lock, so a
     role revoked while the request waited is a 403.
 - **Consequences:** moderators can act without seeing anything a user hasn't made public, and attendees are told only
-  when an event is really off. The audit log can't be edited from the app, even by a bug, and outlives every account it
-  names. Reports and audit rows keep the IDs of deleted accounts and purged events, which name nobody once those are
+  when an event is really off, or when the host removes them. The audit log can't be edited from the app, even by a bug,
+  and outlives every account it names. Reports and audit rows keep the IDs of deleted accounts and purged events, which name nobody once those are
   gone. Their free text (a report's note, a resolution note, a moderator's reason) is kept too, with no retention limit
   in the MVP, and may name people or places.
 - **The audit log keeps IDs, with no names in the API (owner, 2026-11-30, #177).** #202 links each person's ID to the
