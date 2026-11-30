@@ -459,6 +459,10 @@ Context · Decision · Consequences · Trigger to revisit
 - **Consequences:** a freed spot waits for someone who wants it instead of going to someone who may not have noticed,
   at the cost of up to the window's delay. Every notification is safe to push as it is. The sender can reach only the
   four push services.
+- **Amended (owner, 2026-11-30, #177): a person the host removes is told, in the Inbox only.** They could otherwise
+  travel to a meetup they're no longer in. The entry is neutral: the event's title, no reason, no name and no push.
+  Until #201 builds it, rules 5 and 8 still describe what happens, and #201 updates them as built. It accepts that the
+  person learns of the removal at once.
 - **Revisit:** if the inbox gets slow without a purge (a measured p95), add a retention limit. If a supported browser
   uses a push host outside the list, add it in a contract PR.
 
@@ -668,6 +672,8 @@ Context · Decision · Consequences · Trigger to revisit
   names. Reports and audit rows keep the IDs of deleted accounts and purged events, which name nobody once those are
   gone. Their free text (a report's note, a resolution note, a moderator's reason) is kept too, with no retention limit
   in the MVP, and may name people or places.
+- **The audit log keeps IDs, with no names in the API (owner, 2026-11-30, #177).** #202 links each person's ID to the
+  Users search.
 - **Revisit:** if the audit log or the report table gets slow without a retention limit (a measured p95), add one in a
   contract PR. If moderators need several reports on one target closed together, add a bulk resolve.
 
@@ -812,6 +818,10 @@ Context · Decision · Consequences · Trigger to revisit
   backend PRs (#114, #115) carry the `security` label and truth-table tests for the new fields and filters. The
   mockups in `docs/design/` are the visual reference; where they and today's behavior disagree, the behavior and the
   API win.
+- **Decided after the manual test (owner, 2026-11-30, #177):**
+  - **Cards keep the time twice,** in the time block and in the line under the title, as approved. Only the line has
+    the zone.
+  - **The page at `/you` is called "You" everywhere.** The desktop sidebar and the setup say "Settings" until #203.
 - **Revisit:** host-chosen covers or uploads (needs moderation and storage), searching more than Discover, or a
   light-only theme if dark mode costs too much to maintain.
 
