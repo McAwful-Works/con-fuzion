@@ -295,6 +295,7 @@ describe('a report', () => {
 
   describe('about an event whose state is known', () => {
     const EVENT = `/api/events/${EVENT_ID}`;
+    const GONE = 'That action doesn’t apply to this event now.';
     const on = { id: EVENT_ID, status: 'PUBLISHED', hiddenReason: null };
     const hiddenEvent = { ...on, hiddenReason: 'Not a public space' };
     const cancelled = { ...on, status: 'CANCELLED' };
@@ -324,6 +325,8 @@ describe('a report', () => {
         return failure(status);
       });
       await waitFor(() => expect(asked).toBe(true));
+      // Three is also what shows while it loads, so give the failure time to be drawn.
+      await new Promise((resolve) => setTimeout(resolve, 50));
       expect(actions()).toHaveLength(3);
       expect(screen.queryByRole('alert')).toBeNull();
     });
@@ -392,7 +395,7 @@ describe('a report', () => {
       expect(screen.getByRole('form', { name: 'Hide event' })).toBeInTheDocument();
       fireEvent.click(screen.getByRole('button', { name: 'Never mind' }));
       expect(actions().map((b) => b.textContent)).toEqual(['Unhide event', 'Cancel event']);
-      expect(document.body).not.toHaveFocus();
+      expect(screen.getByText(GONE)).toHaveFocus();
     });
 
     it('takes the actions away once it’s cancelled, and keeps the message and the focus', async () => {
@@ -409,12 +412,85 @@ describe('a report', () => {
     });
 
     it('offers all three again when the state can’t be read after an action', async () => {
-      let answer = () => envelope('EVENT', cancelled);
+      let answer = () => envelope('EVENT', on);
       await openEventReport(() => answer());
-      await waitFor(() => expect(actions()).toEqual([]));
+      await waitFor(() => expect(actions()).toHaveLength(2));
       answer = () => failure(500);
-      fireEvent(window, new Event('visibilitychange'));
+      await act('Hide event', 'Hide', { label: /Reason/, text: 'Not a public space' });
+
+      expect(await screen.findByText('Event hidden.')).toHaveFocus();
       await waitFor(() => expect(actions()).toHaveLength(3));
+      expect(screen.getByText('Event hidden.')).toHaveFocus();
+    });
+
+    it('says an action is done without waiting for the event to load again', async () => {
+      signedIn(moderator, ({ method, path }) => {
+        if (method !== 'GET') return noContent();
+        if (path === '/api/admin/reports/12') return envelope('REPORT', eventReport);
+        return path === EVENT ? envelope('EVENT', on) : undefined;
+      });
+      const answerNow = globalThis.fetch;
+      let reads = 0;
+      // The first read answers, and the one after the action never does.
+      vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) =>
+        String(input) === EVENT && (reads += 1) > 1
+          ? new Promise<Response>(() => {})
+          : answerNow(input, init),
+      );
+      await openAdmin('/admin/reports/12');
+      await waitFor(() => expect(actions()).toHaveLength(2));
+      await act('Hide event', 'Hide', { label: /Reason/, text: 'Not a public space' });
+
+      expect(await screen.findByText('Event hidden.')).toHaveFocus();
+      expect(screen.queryByRole('form')).toBeNull();
+      expect(reads).toBe(2);
+    });
+
+    it.each([
+      ['it loads', undefined],
+      ['someone else hides it', on],
+    ])('keeps the focus somewhere when %s and the button that has it goes', async (_, first) => {
+      let current: unknown = first;
+      let load: (() => void) | undefined;
+      signedIn(moderator, ({ path }) =>
+        path === '/api/admin/reports/12' ? envelope('REPORT', eventReport) : undefined,
+      );
+      const answerNow = globalThis.fetch;
+      vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
+        if (String(input) !== EVENT) return answerNow(input, init);
+        if (current) return Promise.resolve(envelope('EVENT', current));
+        return new Promise<Response>((resolve) => {
+          load = () => resolve(envelope('EVENT', hiddenEvent));
+        });
+      });
+      await openAdmin('/admin/reports/12');
+      const hide = await screen.findByRole('button', { name: 'Hide event' });
+      await waitFor(() => expect(actions()).toHaveLength(first ? 2 : 3));
+      hide.focus();
+      if (first) {
+        current = hiddenEvent;
+        fireEvent(window, new Event('visibilitychange'));
+      } else {
+        load!();
+      }
+
+      await waitFor(() => expect(hide).not.toBeInTheDocument());
+      expect(screen.getByText(GONE)).toHaveFocus();
+    });
+
+    it('moves no focus when a button goes that doesn’t have it', async () => {
+      let current: unknown = on;
+      await openEventReport(() => envelope('EVENT', current));
+      await waitFor(() => expect(actions()).toHaveLength(2));
+      const cancel = screen.getByRole('button', { name: 'Cancel event' });
+      screen.getByRole('button', { name: 'Hide event' }).focus();
+      cancel.focus();
+      current = hiddenEvent;
+      fireEvent(window, new Event('visibilitychange'));
+
+      expect(await screen.findByRole('button', { name: 'Unhide event' })).toBeInTheDocument();
+      expect(cancel).toHaveFocus();
+      expect(screen.queryByText(GONE)).toBeNull();
     });
 
     it('keeps an open form, and what’s in it, when someone else cancels it meanwhile', async () => {
@@ -429,7 +505,7 @@ describe('a report', () => {
       expect(screen.getByLabelText(/Reason/)).toHaveValue('Unsafe');
       fireEvent.click(screen.getByRole('button', { name: 'Never mind' }));
       expect(actions()).toEqual([]);
-      expect(document.body).not.toHaveFocus();
+      expect(screen.getByText(GONE)).toHaveFocus();
     });
   });
 
@@ -721,6 +797,29 @@ describe('user search', () => {
       expect(screen.queryByRole('button', { name: /Unsuspend/ })).toBeNull();
     });
 
+    it('appears when someone is suspended, whose end Suspend still replaces', async () => {
+      let current: AdminUser = rowdy;
+      const SUSPEND = `/api/admin/users/${USER_ID}/suspend`;
+      const calls = signedIn(moderator, ({ method, path }) => {
+        if (method === 'GET' && path === '/api/admin/users?q=rowdy') return found([current]);
+        if (path !== SUSPEND) return undefined;
+        current = suspended;
+        return noContent();
+      });
+      await openAdmin('/admin/users?q=rowdy');
+      for (let i = 1; i <= 2; i += 1) {
+        fireEvent.click(await screen.findByRole('button', { name: 'Suspend Rowdy' }));
+        fireEvent.change(screen.getByLabelText('Suspended until'), {
+          target: { value: localDay(i) },
+        });
+        fireEvent.change(screen.getByLabelText(/Reason/), { target: { value: 'Threats' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Suspend' }));
+        expect(await screen.findByText('Rowdy is suspended.')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Unsuspend Rowdy' })).toBeInTheDocument();
+      }
+      expect(writes(calls).map((c) => c.path)).toEqual([SUSPEND, SUSPEND]);
+    });
+
     it('sends nothing when dismissed, and returns focus to its button', async () => {
       const calls = await openUser(() => suspended);
       const opener = screen.getByRole('button', { name: 'Unsuspend Rowdy' });
@@ -741,7 +840,7 @@ describe('user search', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Never mind' }));
 
       expect(screen.queryByRole('button', { name: 'Unsuspend Rowdy' })).toBeNull();
-      expect(document.body).not.toHaveFocus();
+      expect(screen.getByText('The suspension of Rowdy is no longer in force.')).toHaveFocus();
     });
 
     it('stays, with the error, when the server fails', async () => {

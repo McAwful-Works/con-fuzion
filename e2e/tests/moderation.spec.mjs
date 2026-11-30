@@ -337,6 +337,68 @@ test.describe('reports and hidden events', () => {
     }
   });
 
+  test('67. a tall report opens at its top, with the queue where it was: at its end, and after Back', async ({
+    join,
+  }) => {
+    const admin = await joinAdmin(join);
+    const { con, host, guests } = await crowd(join, 1);
+    const title = `Far down ${host.user.id}`;
+    const id = await createEvent(host, { title, audience: { guilds: [con.name] } });
+    const sent = await apiWrite(guests[0], 'POST', '/reports', {
+      targetType: 'EVENT',
+      targetId: id,
+      reason: 'UNSAFE',
+      note: 'A long note. '.repeat(70),
+    });
+    expect(sent.status()).toBe(204);
+    const { page } = admin;
+    await page.setViewportSize({ width: 1024, height: 768 });
+    await page.goto('/admin');
+    await openReport(admin, `Event: ${title}`);
+    const report = Number(new URL(page.url()).pathname.split('/').pop());
+
+    // A long queue that ends with this report: the first page, stretched with copies of its own rows.
+    await page.route('**/api/admin/reports?status=OPEN&limit=20', async (route) => {
+      const response = await route.fetch();
+      const body = await response.json();
+      const real = (await (await page.request.get(`/api/admin/reports/${report}`)).json()).body;
+      body.body.items = [
+        ...Array.from({ length: 40 }, (_, i) => ({ ...real, id: 900_000 + i })),
+        real,
+      ];
+      body.body.nextCursor = null;
+      await route.fulfill({ response, json: body });
+    });
+    await page.goto('/admin');
+    const entry = page
+      .getByRole('table', { name: 'Open reports' })
+      .locator(`a[href="/admin/reports/${report}"]`);
+    await expect(entry).toBeVisible();
+    const end = await page.evaluate(() => {
+      window.scrollTo(0, document.documentElement.scrollHeight);
+      return Math.round(window.scrollY);
+    });
+    expect(end).toBeGreaterThan(1000);
+    await entry.evaluate((link) => link.click());
+    const heading = page.getByRole('heading', { level: 2, name: `Report ${report}` });
+    await expect(heading).toBeFocused();
+    await expect(heading).toBeInViewport({ ratio: 1 });
+    await page.waitForTimeout(300);
+    await expect(heading).toBeInViewport({ ratio: 1 });
+    expect(await page.evaluate(() => Math.round(window.scrollY))).toBe(end);
+    expect((await page.getByRole('article').boundingBox()).height).toBeGreaterThan(768);
+
+    // Open the event and come back, as a normal review step: the report is at its top again.
+    await page.evaluate(() => window.scrollTo(0, 600));
+    await page.getByRole('link', { name: 'Open event' }).evaluate((link) => link.click());
+    await expect(page.getByRole('heading', { level: 1, name: title })).toBeVisible();
+    await page.goBack();
+    await expect(heading).toBeVisible();
+    await expect.poll(() => page.evaluate(() => Math.round(window.scrollY))).toBe(600);
+    await page.waitForTimeout(300);
+    await expect(heading).toBeInViewport({ ratio: 1 });
+  });
+
   test('66. cancelling a reported event takes its actions away, and keeps the message and the focus', async ({
     join,
   }) => {

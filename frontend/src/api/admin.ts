@@ -89,7 +89,8 @@ export function useEventAction(eventId: string, action: EventAction) {
         body:
           reason === undefined ? undefined : ({ reason } satisfies Schemas['ModerationRequest']),
       }),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['events'] }),
+    // Not returned, as for a ban: the action is done, however long the event takes to load again.
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ['events'] }),
     throwOnError: isNotThere,
   });
 }

@@ -89,7 +89,10 @@ export function SuspendAction({ userId, name, suspended = false }: Props) {
           confirm="Unsuspend"
           mutation={unsuspend}
           offered={suspended}
-          fallbackRef={doneRef}
+          onGone={() => {
+            setDone(`The suspension of ${name} is no longer in force.`);
+            doneRef.current?.focus();
+          }}
           onOpen={() => setDone('')}
           onSubmit={(_, close) =>
             unsuspend.mutate(undefined, {
@@ -103,7 +106,7 @@ export function SuspendAction({ userId, name, suspended = false }: Props) {
           }
         >
           <p className="text-sm">
-            They can sign in again. It doesn’t sign them in, and they aren’t told.
+            Their suspension ends now. It doesn’t sign them in or lift a ban, and they aren’t told.
           </p>
         </ModAction>
       </div>

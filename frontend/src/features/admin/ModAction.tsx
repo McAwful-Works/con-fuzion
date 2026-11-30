@@ -1,13 +1,6 @@
 import type { LucideIcon } from 'lucide-react';
-import {
-  useEffect,
-  useId,
-  useRef,
-  useState,
-  type FormEvent,
-  type ReactNode,
-  type RefObject,
-} from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import type { FormEvent, ReactNode } from 'react';
 import { ErrorState } from '../../components/ErrorState';
 
 interface Note {
@@ -98,8 +91,8 @@ interface Props extends Pick<FormProps, 'confirm' | 'children' | 'note' | 'ready
   onSubmit: (note: string, done: () => void) => void;
   /** Whether it applies now. A form that's already open stays, with whatever was typed in it. */
   offered?: boolean;
-  /** Takes focus when a form closes whose button has gone. Give one wherever `offered` is used. */
-  fallbackRef?: RefObject<HTMLElement | null>;
+  /** Moves focus, when the button that has it, or would get it back, has gone. Goes with `offered`. */
+  onGone?: () => void;
   /** The one action to reach for first. */
   primary?: boolean;
   icon?: LucideIcon;
@@ -108,22 +101,32 @@ interface Props extends Pick<FormProps, 'confirm' | 'children' | 'note' | 'ready
 
 /** A moderator action: a button that opens a form saying what will happen, with the note it needs. */
 export function ModAction({ label, mutation, onOpen, onSubmit, ...props }: Props) {
-  const { offered = true, fallbackRef, primary, icon: Icon, className = '', ...form } = props;
+  const { offered = true, onGone, primary, icon: Icon, className = '', ...form } = props;
   const [open, setOpen] = useState(false);
   const openerRef = useRef<HTMLButtonElement>(null);
   // The button stays while its form is open, so focus has somewhere to return to. It's named here
   // because Safari doesn't focus a button that's clicked, so `document.activeElement` wouldn't find it.
   const close = () => {
-    (offered ? openerRef : fallbackRef)?.current?.focus();
+    if (offered) openerRef.current?.focus();
+    else onGone?.();
     setOpen(false);
   };
-  if (!offered && !open) return null;
+  const focused = useRef(false);
+  const shown = offered || open;
+  useLayoutEffect(() => {
+    if (shown || !focused.current) return;
+    focused.current = false;
+    onGone?.();
+  }, [shown, onGone]);
+  if (!shown) return null;
   return (
     // In a grid, an open form takes the whole row.
     <div className={`space-y-3 has-[form]:col-span-full ${className}`}>
       <button
         type="button"
         ref={openerRef}
+        onFocus={() => (focused.current = true)}
+        onBlur={() => (focused.current = false)}
         className={`btn w-full ${primary ? 'btn-primary' : 'btn-sm'}`}
         aria-expanded={open}
         onClick={() => {

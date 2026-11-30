@@ -47,6 +47,10 @@ function EventActions({ eventId }: { eventId: string }) {
   // One message for all three, so an earlier "hidden" can't sit beside a later "unhidden".
   const [done, setDone] = useState('');
   const clear = () => setDone('');
+  const gone = () => {
+    setDone('That action doesn’t apply to this event now.');
+    doneRef.current?.focus();
+  };
   const finish = (close: () => void, message: string) => ({
     onSuccess: () => {
       close();
@@ -67,7 +71,7 @@ function EventActions({ eventId }: { eventId: string }) {
           confirm="Hide"
           mutation={hide}
           offered={!cancelled && hidden !== true}
-          fallbackRef={doneRef}
+          onGone={gone}
           note={reason}
           onOpen={clear}
           onSubmit={(note, close) => hide.mutate(note, finish(close, 'Event hidden.'))}
@@ -81,7 +85,7 @@ function EventActions({ eventId }: { eventId: string }) {
           confirm="Unhide"
           mutation={unhide}
           offered={!cancelled && hidden !== false}
-          fallbackRef={doneRef}
+          onGone={gone}
           onOpen={clear}
           onSubmit={(_, close) => unhide.mutate(undefined, finish(close, 'Event unhidden.'))}
         >
@@ -97,7 +101,7 @@ function EventActions({ eventId }: { eventId: string }) {
           confirm="Cancel it"
           mutation={cancel}
           offered={!cancelled}
-          fallbackRef={doneRef}
+          onGone={gone}
           note={reason}
           onOpen={clear}
           onSubmit={(note, close) => cancel.mutate(note, finish(close, 'Event cancelled.'))}
@@ -183,8 +187,9 @@ function ReportView({ reportId }: { reportId: string }) {
   const chosen = (location.state as { select?: boolean } | null)?.select === true;
   const loaded = query.data !== undefined;
   useEffect(() => {
-    if (chosen && loaded) headingRef.current?.focus();
-  }, [chosen, loaded, location.key]);
+    // Beside the queue it's in view, and finding it would move the queue.
+    if (chosen && loaded) headingRef.current?.focus({ preventScroll: desktop });
+  }, [chosen, loaded, desktop, location.key]);
 
   if (query.isPending) {
     return (
