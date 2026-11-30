@@ -114,7 +114,8 @@ export function useCreateEvent() {
       ).body,
     onSuccess: (created) => {
       queryClient.setQueryData([...events, 'one', created.id], created);
-      return queryClient.invalidateQueries({ queryKey: [...events, 'list'] });
+      // Not awaited: the form is done once it's saved, and the lists refetch behind it.
+      void queryClient.invalidateQueries({ queryKey: [...events, 'list'] });
     },
   });
 }
@@ -132,7 +133,8 @@ export function useUpdateEvent(eventId: string) {
       ).body,
     onSuccess: (updated) => {
       queryClient.setQueryData([...events, 'one', eventId], updated);
-      return queryClient.invalidateQueries({ queryKey: [...events, 'list'] });
+      // Not awaited, like a new event's.
+      void queryClient.invalidateQueries({ queryKey: [...events, 'list'] });
     },
   });
 }

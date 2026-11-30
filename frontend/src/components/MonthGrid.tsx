@@ -198,7 +198,9 @@ export function MonthGrid({
                   >
                     {/* Struck through, so it doesn't look like a day in another month. */}
                     <span
-                      className={`${disabled ? 'line-through' : ''} ${titles ? 'xl:px-1 xl:text-left' : ''}`}
+                      className={[disabled && 'line-through', titles && 'xl:px-1 xl:text-left']
+                        .filter(Boolean)
+                        .join(' ')}
                     >
                       {Number(day.slice(8))}
                     </span>

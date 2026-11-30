@@ -14,12 +14,12 @@ export function LeaveGuard({ changed, saved }: { changed: boolean; saved: RefObj
       // A link to this same page keeps the form.
       changed && !saved.current && nextLocation.pathname !== currentLocation.pathname,
   );
-  const asking = blocker.state === 'blocked';
 
   useEffect(() => {
-    if (asking) dialog.current?.showModal();
-    else dialog.current?.close();
-  }, [asking]);
+    if (blocker.state !== 'blocked') dialog.current?.close();
+    // Blocked again while it's open, by another Back: older browsers throw on a second `showModal`.
+    else if (!dialog.current?.open) dialog.current?.showModal();
+  }, [blocker]);
 
   useEffect(() => {
     if (!changed) return;

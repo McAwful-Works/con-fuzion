@@ -409,7 +409,7 @@ describe('leaving the form', () => {
   /** What a reload or a closed tab would do: true when the browser asks first. */
   const reloadAsks = () => !fireEvent(window, new Event('beforeunload', { cancelable: true }));
 
-  /** The form, reached from Discover. */
+  /** The form, reached from People. */
   async function open(path: string) {
     signedIn(({ path: api }) =>
       api.startsWith('/api/plans') || api.startsWith('/api/events?')
@@ -524,6 +524,26 @@ describe('leaving the form', () => {
     await waitFor(() => expect(router.state.location.pathname).toBe(`/events/${mine.id}`));
     expect(asks()).toBeNull();
     expect(reloadAsks()).toBe(false);
+  });
+
+  it('doesn’t wait for the lists once it’s saved, so nothing can ask meanwhile', async () => {
+    const router = await open('/events/new');
+    const answer = globalThis.fetch;
+    let saved = false;
+    vi.stubGlobal('fetch', (url: RequestInfo, init?: RequestInit) => {
+      if (saved && String(url).includes('scope=attending')) return new Promise(() => {});
+      saved ||= init?.method === 'POST';
+      return answer(url, init);
+    });
+    fill('Title', 'Panel');
+    fill('Location', 'Room 4');
+    const soon = new Date(Date.now() + 10 * 86_400_000).toISOString();
+    typeStart(utcToZonedLocal(soon, 'America/Chicago'));
+    fireEvent.click(field('All my friends'));
+
+    click('Create meetup');
+
+    await waitFor(() => expect(router.state.location.pathname).toBe(`/events/${mine.id}`));
   });
 
   it('asks after a save that failed', async () => {
