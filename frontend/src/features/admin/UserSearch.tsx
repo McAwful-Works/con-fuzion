@@ -232,7 +232,11 @@ export function UserSearch() {
       <h2 id="users-heading" className="sr-only">
         Users
       </h2>
-      <SearchForm key={q} initial={q} onSearch={(next) => setParams({ q: next })} />
+      <SearchForm
+        key={q}
+        initial={q}
+        onSearch={(next) => setParams({ q: next }, { preventScrollReset: true })}
+      />
       {/* The address can carry a query the form would never send. */}
       {q !== '' && !asked && (
         <p className="text-ink-muted">

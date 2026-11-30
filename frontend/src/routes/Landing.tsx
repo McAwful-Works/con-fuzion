@@ -41,7 +41,7 @@ export function Landing() {
     if (!params.has('login')) return;
     const rest = new URLSearchParams(params);
     rest.delete('login');
-    setParams(rest, { replace: true });
+    setParams(rest, { replace: true, preventScrollReset: true });
   }, [params, setParams]);
 
   if (me.data) return <Navigate to="/" replace />;

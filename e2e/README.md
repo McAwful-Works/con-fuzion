@@ -48,6 +48,8 @@ terms forbid scripting it. Nothing here touches the real Discord, and no credent
   the bottom of a phone screen, and the side card on desktop.
 - `tests/host-steps.spec.mjs` (M5.5) hosts a meetup through the phone's five steps. `createEvent` fills the
   desktop page, so this is the one that covers a phone.
+- `tests/scroll.spec.mjs` checks where a page opens and sits: a new page at its top, Back where you were, no jump
+  when only the query changes, the `#audience` link, and the centred column on desktop.
 - `tests/maintenance.spec.mjs` (M5) starts a second jar with `con-fuzion.maintenance=true` (the flag is read at
   startup), checks it and stops it. Its log is `e2e/.run/maintenance/backend.log`, attached to the report on failure.
 

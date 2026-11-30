@@ -73,6 +73,7 @@ export function People() {
               key={id}
               to={to}
               replace
+              preventScrollReset
               aria-current={tab === id ? 'page' : undefined}
               className="seg-item"
             >
@@ -108,7 +109,11 @@ export function People() {
                 Circles
               </h2>
               <CircleList />
-              <Link to="/people?tab=circles" className="btn btn-secondary btn-sm w-full">
+              <Link
+                to="/people?tab=circles"
+                preventScrollReset
+                className="btn btn-secondary btn-sm w-full"
+              >
                 <Plus aria-hidden="true" className="size-4" /> New circle
               </Link>
             </section>
