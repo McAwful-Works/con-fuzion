@@ -441,6 +441,66 @@ test.describe('reports and hidden events', () => {
     await expect(actions).toHaveCount(0);
   });
 
+  test('68. Hide and Unhide follow the event’s state, for this moderator and for another', async ({
+    join,
+  }) => {
+    const admin = await joinAdmin(join);
+    const first = await joinModerator(join, admin);
+    const second = await joinModerator(join, admin);
+    const { con, host, guests } = await crowd(join, 1);
+    const title = `Hidden report ${host.user.id}`;
+    const reason = 'Not a public space.';
+    const id = await createEvent(host, { title, audience: { guilds: [con.name] } });
+    const sent = await apiWrite(guests[0], 'POST', '/reports', {
+      targetType: 'EVENT',
+      targetId: id,
+      reason: 'UNSAFE',
+      note: null,
+    });
+    expect(sent.status()).toBe(204);
+    const actions = ({ page }) =>
+      page.getByRole('button', { name: /^(Hide|Unhide|Cancel) event$/ });
+    const open = async (moderator) => {
+      await moderator.page.goto('/admin');
+      await openReport(moderator, `Event: ${title}`);
+      return moderator.page.getByRole('article');
+    };
+    /** With the keyboard, so a focus that's lost would strand it at the top of the page. */
+    const press = async (moderator, verb, note) => {
+      const detail = moderator.page.getByRole('article');
+      await detail.getByRole('button', { name: `${verb} event`, exact: true }).press('Enter');
+      const form = detail.getByRole('form', { name: `${verb} event` });
+      if (note) await form.getByLabel('Reason (the host reads it)').fill(note);
+      await form.getByRole('button', { name: verb, exact: true }).press('Enter');
+    };
+    /** The buttons, in order, and the message with the focus, from which Tab goes on down the panel. */
+    const shows = async (moderator, buttons, message) => {
+      await expect(actions(moderator)).toHaveText(buttons);
+      const done = moderator.page.getByRole('article').getByText(message, { exact: true });
+      await expect(done).toBeFocused();
+      await moderator.page.keyboard.press('Tab');
+      await expect(moderator.page.getByRole('button', { name: 'Resolve report' })).toBeFocused();
+    };
+
+    await open(first);
+    await expect(actions(first)).toHaveText(['Hide event', 'Cancel event']);
+    await press(first, 'Hide', reason);
+    await shows(first, ['Unhide event', 'Cancel event'], 'Event hidden.');
+    await first.page.reload();
+    await expect(actions(first)).toHaveText(['Unhide event', 'Cancel event']);
+
+    // Another moderator who has done nothing to it is offered Unhide, and not Hide.
+    await open(second);
+    await expect(actions(second)).toHaveText(['Unhide event', 'Cancel event']);
+    await press(second, 'Unhide');
+    await shows(second, ['Hide event', 'Cancel event'], 'Event unhidden.');
+    expect(await eventStatus(guests[0], id)).toBe(200);
+
+    // And the first one's panel, still open, catches up when they come back to it.
+    await first.page.reload();
+    await expect(actions(first)).toHaveText(['Hide event', 'Cancel event']);
+  });
+
   test('50. users and the audit log are tables on desktop and cards on a phone', async ({
     join,
   }) => {
