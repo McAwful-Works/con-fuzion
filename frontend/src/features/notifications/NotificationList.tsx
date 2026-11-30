@@ -184,11 +184,16 @@ export function NotificationList() {
   // plans. Only a copy the server sent after the offer was made can say so. Without one (still loading,
   // failed, or an older saved copy), the deadline alone decides.
   const plans = useDatedPlans(items.some((n) => beforeDeadline(n, now)));
-  const answered = (n: Notification) =>
-    !plans.isError &&
-    plans.data !== undefined &&
-    plans.data.sentAt >= Date.parse(n.createdAt) &&
-    !plans.data.events.some((event) => event.id === n.eventId && isOpenOffer(event));
+  const answered = (n: Notification) => {
+    if (plans.isError || !plans.data) return false;
+    const { events, sentAt } = plans.data;
+    const event = events.find(({ id }) => id === n.eventId);
+    const made = Date.parse(n.createdAt);
+    // `sentAt` is in whole seconds, so a copy from the offer's own second can be from before or after
+    // it. Just before it you were on the waitlist, so a copy that says anything else is taken as after.
+    const sentAfter = sentAt >= made || (sentAt + 1000 > made && event?.myStatus !== 'WAITLISTED');
+    return sentAfter && !(event && isOpenOffer(event));
+  };
   const offerOpen = (n: Notification) => beforeDeadline(n, now) && !answered(n);
   // The payload has only the new friend's ID; the name is in your friends list (D-014 rule 8).
   const friends = useFriends(items.some((n) => n.type === 'FRIEND_ACCEPTED'));

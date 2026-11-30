@@ -297,8 +297,9 @@ describe('the inbox', () => {
     expect(screen.queryByRole('region', { name: 'Today' })).toBeNull();
   });
 
-  const offerNote = (id: number, deadlineMs: number) =>
+  const offerNote = (id: number, deadlineMs: number, over: Partial<Notification> = {}) =>
     note(id, {
+      ...over,
       type: 'SPOT_OFFERED',
       payload: { eventTitle: 'Walk', offerExpiresAt: new Date(now + deadlineMs).toISOString() },
     });
@@ -311,12 +312,12 @@ describe('the inbox', () => {
   });
 
   /** An inbox with one offer that's still inside its deadline; `plans` answers My plans. */
-  const withOffer = (plans: () => Response) =>
+  const withOffer = (plans: () => Response, over: Partial<Notification> = {}) =>
     signedIn((call) => {
       if (call.method === 'POST') return new Response(null, { status: 204 });
       if (call.path === `/api/events/${EVENT_ID}`) return jsonResponse(errorEnvelope, 500);
       if (call.path.startsWith('/api/events?scope=attending')) return plans();
-      if (call.path.startsWith('/api/notifications')) return page([offerNote(5, 600_000)], 1);
+      if (call.path.startsWith('/api/notifications')) return page([offerNote(5, 600_000, over)], 1);
       return undefined;
     });
 
@@ -362,6 +363,34 @@ describe('the inbox', () => {
     const { answered } = renderInbox();
 
     await answered(PLANS, status);
+    expect(reviewLink()).toBeInTheDocument();
+  });
+
+  // `Date` has whole seconds and the offer's time doesn't: both can be from the same second.
+  const second = Math.floor(now / 1000) * 1000 - 300_000;
+  const offeredAt = { createdAt: new Date(second + 600).toISOString() };
+
+  it.each<[string, object[]]>([
+    ['accepted', [plan('CONFIRMED')]],
+    ['declined or expired', []],
+    ['cancelled with its event', [plan('OFFERED', 'CANCELLED')]],
+  ])('offers only View event on an offer made and %s within a second', async (_, events) => {
+    withOffer(() => planPageAt(second, ...events), offeredAt);
+    renderApp('/inbox');
+
+    expect(await screen.findByRole('link', { name: 'View event' })).toBeInTheDocument();
+    expect(reviewLink()).toBeNull();
+  });
+
+  it.each<[string, number, object[]]>([
+    ['from its own second, when you were still in line', second, [plan('WAITLISTED')]],
+    ['from its own second, with the offer open', second, [plan('OFFERED')]],
+    ['from the second before it', second - 1000, [plan('CONFIRMED')]],
+  ])('keeps Review offer when your plans are %s', async (_, sentAt, events) => {
+    withOffer(() => planPageAt(sentAt, ...events), offeredAt);
+    const { answered } = renderInbox();
+
+    await answered(PLANS, 'success');
     expect(reviewLink()).toBeInTheDocument();
   });
 
