@@ -1362,6 +1362,77 @@ describe('the audit log', () => {
     expect(adminCalls(calls).map((c) => c.path)).toEqual([AUDIT, `${AUDIT}&cursor=abc`]);
   });
 
+  describe.each([
+    ['on a phone', 'list', () => {}],
+    ['on desktop', 'table', onDesktop],
+  ] as const)('%s', (_, role, layout) => {
+    // A person as the actor and as each kind of target, the system, and the targets that aren't
+    // people. The note is a moderator's own text, which looks like it names a person.
+    const note = `${USER_ID} /admin/users?q=${BAN_ID}`;
+    const entries: Schemas['AuditEntryResponse'][] = [
+      { ...entry, details: { reason: note } },
+      { ...system, action: 'SIGN_IN_REFUSED', details: { cause: 'ACCOUNT_BANNED' } },
+      {
+        ...entry,
+        id: 5,
+        action: 'EVENT_UNHIDDEN',
+        targetType: 'EVENT',
+        targetId: EVENT_ID,
+        details: {},
+      },
+      {
+        ...entry,
+        id: 4,
+        action: 'REPORT_RESOLVED',
+        targetType: 'REPORT',
+        targetId: '12',
+        details: { resolution: 'ACTIONED' },
+      },
+    ];
+
+    async function openLog() {
+      layout();
+      const calls = signedIn(admin, ({ path }) => {
+        if (path === AUDIT) return log(entries);
+        return path.startsWith('/api/admin/users?') ? found([]) : undefined;
+      });
+      const router = await openAdmin('/admin/audit');
+      const shown = within(await screen.findByRole(role, { name: 'Audit entries' }));
+      return { calls, router, shown };
+    }
+
+    it('links each person’s whole ID to the user search, and nothing else', async () => {
+      const { shown } = await openLog();
+      const to = (id: string) => [id, `/admin/users?q=${id}`];
+
+      expect(
+        shown.getAllByRole('link').map((a) => [a.textContent, a.getAttribute('href')]),
+      ).toEqual([to(REPORTER_ID), to(USER_ID), to(BAN_ID), to(REPORTER_ID), to(REPORTER_ID)]);
+      expect(shown.getByText('The system')).toBeInTheDocument();
+      expect(shown.getByText(EVENT_ID)).toBeInTheDocument();
+      expect(shown.getByText('12')).toBeInTheDocument();
+      expect(shown.getByText(note)).toBeInTheDocument();
+    });
+
+    it.each([
+      ['the actor', REPORTER_ID],
+      ['a user', USER_ID],
+      ['a Discord account', BAN_ID],
+    ])('opens the search for %s', async (_, id) => {
+      const { calls, router, shown } = await openLog();
+      fireEvent.click(shown.getAllByRole('link', { name: id })[0]!);
+
+      expect(await screen.findByText('No one found.')).toBeInTheDocument();
+      expect(router.state.location.pathname).toBe('/admin/users');
+      expect(screen.getByRole('searchbox')).toHaveValue(id);
+      expect(calls.map((c) => c.path)).toContain(`/api/admin/users?q=${id}`);
+      // The search's own offer, for a Discord ID that no account has.
+      expect(screen.queryAllByRole('button', { name: `Ban Discord ID ${id}` })).toHaveLength(
+        id === BAN_ID ? 1 : 0,
+      );
+    });
+  });
+
   it('says when nothing is recorded', async () => {
     signedIn(admin, ({ path }) => (path === AUDIT ? log([]) : undefined));
     await openAdmin('/admin/audit');

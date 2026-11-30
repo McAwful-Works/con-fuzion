@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { Link } from 'react-router';
 import { useAuditLog, type AuditEntry } from '../../api/admin';
 import { ErrorState } from '../../components/ErrorState';
 import { Skeleton } from '../../components/Skeleton';
@@ -40,7 +41,23 @@ function DetailFacts({ details }: { details: Details }) {
     ));
 }
 
-const actor = (entry: AuditEntry) => entry.actorId ?? 'The system';
+/** A user ID or a Discord ID: user search matches either exactly (D-015 rule 14). */
+function LookUp({ id }: { id: string }) {
+  return (
+    <Link
+      to={`/admin/users?${new URLSearchParams({ q: id })}`}
+      className="inline-flex min-h-11 items-center font-bold underline underline-offset-4"
+    >
+      {id}
+    </Link>
+  );
+}
+
+const actor = ({ actorId }: AuditEntry) => (actorId ? <LookUp id={actorId} /> : 'The system');
+
+/** Only a person has somewhere to go: an event's or a report's ID stays plain text. */
+const target = ({ targetType, targetId }: AuditEntry) =>
+  targetType === 'USER' || targetType === 'DISCORD_ACCOUNT' ? <LookUp id={targetId} /> : targetId;
 
 const COLUMNS = [
   ['When', 'w-[15%]'],
@@ -76,7 +93,7 @@ function AuditTable({ entries }: { entries: AuditEntry[] }) {
                 <span className="text-ink-muted block text-xs font-semibold">
                   {words(entry.targetType)}
                 </span>
-                {entry.targetId}
+                {target(entry)}
               </td>
               <td className={cell}>
                 <dl className="space-y-2">
@@ -102,7 +119,7 @@ function AuditCards({ entries }: { entries: AuditEntry[] }) {
               <When iso={entry.createdAt} />
             </Fact>
             <Fact label="By">{actor(entry)}</Fact>
-            <Fact label={words(entry.targetType)}>{entry.targetId}</Fact>
+            <Fact label={words(entry.targetType)}>{target(entry)}</Fact>
             <DetailFacts details={entry.details} />
           </dl>
         </li>
