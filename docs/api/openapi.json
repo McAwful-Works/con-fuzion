@@ -5645,7 +5645,7 @@
           },
           "hiddenReason" : {
             "type" : [ "string", "null" ],
-            "description" : "Set only for the host, while moderators have hidden the event: their reason, as plain text. Nobody else can see a hidden event (D-015). Null otherwise.",
+            "description" : "Set only while moderators have hidden the event: their reason, as plain text. The host gets it, and so does a moderator or admin reviewing the event with GET /api/events/{eventId}. Nobody else can see a hidden event (D-015). Null otherwise.",
             "maxLength" : 500
           },
           "host" : {
