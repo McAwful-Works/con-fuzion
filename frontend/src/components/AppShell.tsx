@@ -42,7 +42,7 @@ export function AppShell() {
   const page = useShellPage(isModerator(user));
   const onWelcome = useMatch('/welcome') !== null;
   // Only once there's a user to set up: loading, errors and "Back soon" keep the usual frame.
-  const setup = useSetupVisit() && me.isSuccess && !unavailable;
+  const setup = useSetupVisit() && Boolean(user) && !unavailable;
   const navigation = Boolean(user) && !setup;
   const tabs = navigation && !page?.detail;
 

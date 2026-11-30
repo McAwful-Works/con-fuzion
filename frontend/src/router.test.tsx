@@ -1,5 +1,6 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createQueryClient } from './api/queryClient';
 import {
   envelope,
   errorEnvelope,
@@ -12,7 +13,11 @@ import {
   type RecordedCall,
 } from './test-utils';
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  // An invite that waits.
+  sessionStorage.clear();
+});
 
 const pause = () => act(() => new Promise((resolve) => setTimeout(resolve, 100)));
 
@@ -124,6 +129,205 @@ describe('auth state', () => {
 
     await waitFor(() => expect(router.state.location.pathname).toBe('/welcome'));
     expect(calls.filter((c) => c.path === '/api/auth/logout-everywhere')).toHaveLength(1);
+  });
+});
+
+describe('a refetch of /api/me behind the page', () => {
+  const offline = (): Response => {
+    throw new TypeError('Failed to fetch');
+  };
+  const serverError = () => jsonResponse(errorEnvelope, 500);
+  const unauthorized = () => jsonResponse(errorEnvelope, 401);
+
+  /** Opens `path` signed in as `user`. `refetch` asks again who is signed in: wait for the answer. */
+  function open(path: string, user = me) {
+    let answer = () => envelope('ME', user);
+    const calls = mockApi(({ path }) => {
+      if (path === '/api/me') return answer();
+      return path.startsWith('/api/friends/invites/') ? unauthorized() : serverError();
+    });
+    const queryClient = createQueryClient();
+    const router = renderApp(path, queryClient);
+    const refetch = (next: () => Response) => {
+      answer = next;
+      void queryClient.refetchQueries({ queryKey: ['me'] });
+    };
+    return { calls, router, refetch };
+  }
+
+  /** The Host form, with a title typed in it. */
+  async function openForm() {
+    const app = open('/events/new');
+    const title = await screen.findByLabelText<HTMLInputElement>('Title');
+    fireEvent.change(title, { target: { value: 'Half-filled' } });
+    title.focus();
+    return { ...app, title };
+  }
+
+  it.each([
+    ['the network is gone', offline],
+    ['the server answers 500', serverError],
+  ])('keeps the page and what was typed when %s', async (_, failure) => {
+    const { refetch, title } = await openForm();
+
+    refetch(failure);
+    await pause();
+
+    // The very same field, so the page never went away.
+    expect(screen.getByLabelText('Title')).toBe(title);
+    expect(title).toHaveValue('Half-filled');
+    expect(title).toHaveFocus();
+    expect(screen.getByText('Con Goer')).toBeInTheDocument();
+  });
+
+  it('uses the next answer, with what was typed still there', async () => {
+    const { refetch, title } = await openForm();
+    refetch(serverError);
+    await pause();
+
+    refetch(() => envelope('ME', { ...me, globalName: 'New Name' }));
+    await pause();
+
+    expect(screen.getByText('New Name')).toBeInTheDocument();
+    expect(screen.queryByText('Con Goer')).toBeNull();
+    expect(screen.getByLabelText('Title')).toBe(title);
+    expect(title).toHaveValue('Half-filled');
+  });
+
+  it('takes a role away with the next answer', async () => {
+    // The route's own chunk, ready first so a slow first load can't time the test out.
+    await import('./features/admin/AdminArea');
+    const { refetch } = open('/admin', { ...me, mfaEnabled: true, roles: ['USER', 'MODERATOR'] });
+    const moderation = () => screen.queryByRole('heading', { name: 'Moderation' });
+    await screen.findByRole('heading', { name: 'Moderation' });
+    refetch(serverError);
+    await pause();
+    expect(moderation()).not.toBeNull();
+
+    refetch(() => envelope('ME', me));
+    await pause();
+    expect(moderation()).toBeNull();
+
+    // It doesn't come back when a later one fails.
+    refetch(serverError);
+    await pause();
+    expect(moderation()).toBeNull();
+  });
+
+  it.each([
+    ['', []],
+    [', after one that failed', [serverError]],
+  ])('leaves for the welcome page on a 401%s, and stays there', async (_, before) => {
+    const { calls, router, refetch } = await openForm();
+    for (const failure of before) {
+      refetch(failure);
+      await pause();
+    }
+    expect(localStorage.getItem('cf-last-user')).toBe(me.id);
+
+    refetch(unauthorized);
+    await findSignIn();
+    // Wait before looking: a redirect loop never settles.
+    await pause();
+    const settled = calls.length;
+    await pause();
+
+    expect(calls).toHaveLength(settled);
+    expect(screen.getAllByRole('link', { name: 'Sign in with Discord' })).not.toHaveLength(0);
+    expect(router.state.location.pathname).toBe('/welcome');
+    expect(screen.queryByLabelText('Title')).toBeNull();
+    expect(screen.queryByText('Con Goer')).toBeNull();
+    // The saved schedule ended with the session.
+    expect(localStorage.getItem('cf-last-user')).toBeNull();
+  });
+
+  it('brings nothing back when it fails after a 401', async () => {
+    const { router, refetch } = await openForm();
+    refetch(unauthorized);
+    await findSignIn();
+
+    refetch(serverError);
+    await pause();
+    await act(() => router.navigate('/events/new'));
+
+    expect(await screen.findByText('Something went wrong. Try again.')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Title')).toBeNull();
+    expect(screen.queryByText('Con Goer')).toBeNull();
+  });
+
+  it.each([
+    ['', []],
+    [', after one that failed', [serverError]],
+  ])('doesn’t show someone else what was typed%s', async (_, before) => {
+    const { refetch } = await openForm();
+    for (const failure of before) {
+      refetch(failure);
+      await pause();
+    }
+
+    // Signed in from another tab.
+    const other = { ...me, id: '99999999-9999-4999-8999-999999999999', globalName: 'Someone Else' };
+    refetch(() => envelope('ME', other));
+    await pause();
+
+    expect(screen.getByText('Someone Else')).toBeInTheDocument();
+    expect(screen.queryByText('Con Goer')).toBeNull();
+    expect(screen.getByLabelText('Title')).toHaveValue('');
+  });
+
+  // Not `pause`, which never ends in a redirect loop.
+  const wait = () => new Promise((done) => setTimeout(done, 200));
+
+  it('doesn’t loop when an invite gets a 401 while it fails', async () => {
+    const { calls, router, refetch } = open('/you');
+    await screen.findByRole('button', { name: 'Sign out' });
+    refetch(serverError);
+    await pause();
+
+    void router.navigate('/invite/abc');
+    await wait();
+    const settled = calls.length;
+    await wait();
+
+    expect(calls).toHaveLength(settled);
+    expect(screen.getByText('Something went wrong. Try again.')).toBeInTheDocument();
+  });
+
+  it('doesn’t loop when an open invite gets a 401 while it fails', async () => {
+    let preview = () => envelope('INVITE_PREVIEW', { inviter: { ...me, displayName: 'Friend' } });
+    let answer = () => envelope('ME', me);
+    mockApi(({ path }) => {
+      if (path === '/api/me') return answer();
+      return path.startsWith('/api/friends/invites/') ? preview() : serverError();
+    });
+    const queryClient = createQueryClient();
+    const router = renderApp('/invite/abc', queryClient);
+    await screen.findByRole('button', { name: 'Accept' });
+    let moves = 0;
+    router.subscribe(() => (moves += 1));
+
+    preview = unauthorized;
+    answer = serverError;
+    void queryClient.refetchQueries();
+    await wait();
+    const settled = moves;
+    await wait();
+
+    expect(moves).toBe(settled);
+    expect(screen.getByText('Something went wrong. Try again.')).toBeInTheDocument();
+  });
+
+  it('shows the error when the first load fails, and the page after Try again', async () => {
+    let answer = serverError;
+    mockApi(({ path }) => (path === '/api/me' ? answer() : jsonResponse(errorEnvelope, 404)));
+    renderApp('/events/new');
+    await screen.findByText('Something went wrong. Try again.');
+    expect(screen.queryByLabelText('Title')).toBeNull();
+
+    answer = () => envelope('ME', me);
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+
+    expect(await screen.findByLabelText('Title')).toBeInTheDocument();
   });
 });
 

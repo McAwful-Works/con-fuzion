@@ -1,5 +1,6 @@
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createQueryClient } from './api/queryClient';
 import { chooseInstallHint } from './features/install/install';
 import {
   envelope,
@@ -152,6 +153,22 @@ describe('onboarding: servers, notifications, install', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Something went wrong');
     expect(screen.getByRole('banner')).toBeInTheDocument();
     expect(screen.getByRole('contentinfo')).toBeInTheDocument();
+  });
+
+  it('keeps its own frame when asking again who is signed in fails', async () => {
+    signedIn();
+    const queryClient = createQueryClient();
+    renderApp('/onboarding', queryClient);
+    await heading(SERVERS);
+
+    mockApi(() => jsonResponse(errorEnvelope, 500));
+    await act(() => queryClient.refetchQueries({ queryKey: ['me'] }));
+    // Lets the answer reach the page.
+    await act(() => new Promise((done) => setTimeout(done, 20)));
+
+    expect(screen.getByRole('heading', { level: 1, name: SERVERS })).toBeInTheDocument();
+    expect(screen.queryByRole('navigation')).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Con-Fuzion' })).toBeNull();
   });
 
   it('can skip every step, ending in the app', async () => {
