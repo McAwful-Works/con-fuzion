@@ -198,8 +198,9 @@ export function RsvpPanel({ event }: { event: Event }) {
   const cancelled = event.status === 'CANCELLED';
   const spotsQuery = useSpots(event);
   const spots = spotsQuery.data;
-  // `/spots` is the fresher of the two (it is polled); the event's own status covers the first moments.
+  // `/spots` is the fresher of the two (it is polled); the event's own answers cover until it's in.
   const status = spots?.myStatus ?? event.myStatus;
+  const full = (spots ?? event).spotsLeft === 0;
   // Promoted or removed since the event was loaded: its location and attendee list changed with it.
   const queryClient = useQueryClient();
   const spotsStatus = spots?.myStatus;
@@ -260,7 +261,7 @@ export function RsvpPanel({ event }: { event: Event }) {
       <OfferedSpot
         event={event}
         expiresAt={spots?.offerExpiresAt ?? null}
-        full={spots?.spotsLeft === 0}
+        full={full}
         onLapsed={onLapsed}
       />
     );
@@ -272,7 +273,7 @@ export function RsvpPanel({ event }: { event: Event }) {
     action = started ? (
       <Notice icon={Lock}>Signup is closed because the event has started.</Notice>
     ) : (
-      <JoinButton key={event.signupOpensAt} event={event} full={spots?.spotsLeft === 0} />
+      <JoinButton key={event.signupOpensAt} event={event} full={full} />
     );
   }
 

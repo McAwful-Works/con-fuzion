@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test } from './hooks.mjs';
 import { createEvent } from './social.mjs';
-import { crowd, facts, joinEvent, openEvent, panel } from './rsvp.mjs';
+import { crowd, expectSpots, facts, joinEvent, openEvent, panel } from './rsvp.mjs';
 
 // The event page's layout (D-017), which unit tests can't see: jsdom applies no CSS.
 test.describe.configure({ timeout: 90_000 });
@@ -91,6 +91,46 @@ test('63. on a phone, the spot counts arriving late move nothing, even with the 
   release();
   await expect(facts(guest).getByText('Spots left: 2')).toBeVisible();
   expect(await atTheEnd()).toEqual(before);
+});
+
+test('64. on a phone, a full event says so before its spot counts arrive, and they move nothing', async ({
+  join,
+}) => {
+  const { con, host, guests } = await crowd(join, 2);
+  const [first, guest] = guests;
+  const id = await createEvent(host, {
+    title: `Full house ${host.user.id.slice(-6)}`,
+    capacity: 2,
+    audience: { guilds: [con.name] },
+  });
+  await joinEvent(first, id, 'Joined');
+  // `/spots` has caught up with the join, so it agrees with the event.
+  await expectSpots(guest, id, /^Full$/);
+
+  const { page } = guest;
+  let release;
+  const held = new Promise((resolve) => (release = resolve));
+  await page.route('**/api/events/*/spots', async (route) => {
+    await held;
+    await route.continue();
+  });
+  await page.setViewportSize({ width: 375, height: 640 });
+  await openEvent(guest, id);
+  const warning = panel(guest).getByText('This event is full. Joining puts you on the waitlist');
+  const counts = facts(guest).getByText(/^Full$/);
+  const heights = async () => ({
+    bar: (await page.locator('[data-actionbar]').boundingBox()).height,
+    page: await page.evaluate(() => document.documentElement.scrollHeight),
+  });
+  await expect(warning).toBeVisible();
+  await expect(panel(guest).getByRole('button', { name: 'Join', exact: true })).toBeEnabled();
+  await expect(counts).toHaveCount(0);
+  const before = await heights();
+
+  release();
+  await expect(counts).toBeVisible();
+  await expect(warning).toBeVisible();
+  expect(await heights()).toEqual(before);
 });
 
 test('53. a confirmed guest downloads the .ics file under the real CSP; Google is asked for nothing first', async ({
