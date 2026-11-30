@@ -380,9 +380,15 @@ describe('onboarding: servers, then notifications', () => {
     pushApi();
     renderApp('/onboarding');
     await screen.findByRole('heading', { name: 'Where can people find you?' });
+    expect(
+      screen.getByText(
+        'You can change this any time on the You page, under Servers. Discord never shows us your messages or a server’s member list.',
+      ),
+    ).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
     await screen.findByRole('heading', { name: 'Want a heads-up?' });
+    expect(screen.getByText('You can change this any time on the You page.')).toBeInTheDocument();
     expect(await screen.findByRole('button', { name: 'Turn on push' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Continue' })).toHaveAttribute('href', '/');
   });

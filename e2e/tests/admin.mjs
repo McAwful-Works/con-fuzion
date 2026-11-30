@@ -9,13 +9,13 @@ import { newUser, signIn, signInLink, useScenario } from './support.mjs';
 const BOOTSTRAP_ADMIN_ID = '400000000000000001';
 
 /**
- * Waits until the app knows who is signed in, so the CSRF cookie is set too: the sidebar's Settings link, or the
+ * Waits until the app knows who is signed in, so the CSRF cookie is set too: the sidebar's You link, or the
  * first sign-in's setup, which has no sidebar.
  */
 const expectSignedIn = ({ page }) =>
   expect(
     page
-      .getByRole('link', { name: 'Settings' })
+      .getByRole('link', { name: 'You', exact: true })
       .or(page.getByRole('button', { name: 'Skip for now' })),
   ).toBeVisible();
 
