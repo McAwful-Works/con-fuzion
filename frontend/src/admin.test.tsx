@@ -527,6 +527,103 @@ describe('user search', () => {
     expect(screen.getByRole('form', { name: 'Suspend Rowdy' })).toBeInTheDocument();
   });
 
+  describe('lifting a suspension', () => {
+    const suspended = { ...rowdy, suspendedUntil: '2099-01-01T00:00:00Z' };
+    const UNSUSPEND = `/api/admin/users/${USER_ID}/unsuspend`;
+
+    async function openUser(
+      user: () => AdminUser,
+      onUnsuspend: () => Response = noContent,
+      viewer = moderator,
+    ) {
+      const calls = signedIn(viewer, ({ method, path }) => {
+        if (method === 'GET' && path === '/api/admin/users?q=rowdy') return found([user()]);
+        return path === UNSUSPEND ? onUnsuspend() : undefined;
+      });
+      await openAdmin('/admin/users?q=rowdy');
+      await screen.findByRole('button', { name: 'Suspend Rowdy' });
+      return calls;
+    }
+
+    it.each([
+      ['a moderator', 'a card', moderator],
+      ['an admin', 'a card', admin],
+      ['a moderator', 'a table row', moderator],
+    ])('lets %s lift it from %s, and then shows none', async (_, where, viewer) => {
+      if (where === 'a table row') onDesktop();
+      let current = suspended as AdminUser;
+      const calls = await openUser(
+        () => current,
+        () => {
+          current = rowdy;
+          return noContent();
+        },
+        viewer,
+      );
+      fireEvent.click(screen.getByRole('button', { name: 'Unsuspend Rowdy' }));
+      expect(writes(calls)).toEqual([]);
+      fireEvent.click(screen.getByRole('button', { name: 'Unsuspend' }));
+
+      await waitFor(() =>
+        expect(screen.queryByRole('button', { name: 'Unsuspend Rowdy' })).toBeNull(),
+      );
+      expect(screen.getByText('Rowdy is no longer suspended.')).toHaveFocus();
+      expect(screen.queryByText(/Suspended until/)).toBeNull();
+      expect(screen.getByRole('button', { name: 'Suspend Rowdy' })).toBeInTheDocument();
+      expect(writes(calls)).toEqual([{ method: 'POST', path: UNSUSPEND, body: undefined }]);
+    });
+
+    it.each([
+      ['never suspended', rowdy],
+      ['whose suspension has ended', { ...rowdy, suspendedUntil: '2026-01-01T00:00:00Z' }],
+    ])('isn’t offered for someone %s', async (_, user) => {
+      await openUser(() => user);
+      expect(screen.queryByRole('button', { name: /Unsuspend/ })).toBeNull();
+    });
+
+    it('sends nothing when dismissed, and returns focus to its button', async () => {
+      const calls = await openUser(() => suspended);
+      const opener = screen.getByRole('button', { name: 'Unsuspend Rowdy' });
+      fireEvent.click(opener);
+      fireEvent.click(screen.getByRole('button', { name: 'Never mind' }));
+      expect(opener).toHaveFocus();
+      expect(writes(calls)).toEqual([]);
+    });
+
+    it('keeps an open form when someone else lifts it first, and focus when it’s dismissed', async () => {
+      let current = suspended as AdminUser;
+      await openUser(() => current);
+      fireEvent.click(screen.getByRole('button', { name: 'Unsuspend Rowdy' }));
+      current = rowdy;
+      fireEvent(window, new Event('visibilitychange'));
+      await waitFor(() => expect(screen.queryByText(/Suspended until/)).toBeNull());
+      expect(screen.getByRole('form', { name: 'Unsuspend Rowdy' })).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Never mind' }));
+
+      expect(screen.queryByRole('button', { name: 'Unsuspend Rowdy' })).toBeNull();
+      expect(document.body).not.toHaveFocus();
+    });
+
+    it('stays, with the error, when the server fails', async () => {
+      await openUser(
+        () => suspended,
+        () => failure(500),
+      );
+      await act('Unsuspend Rowdy', 'Unsuspend');
+      expect(await screen.findByRole('alert')).toBeInTheDocument();
+      expect(screen.getByRole('form', { name: 'Unsuspend Rowdy' })).toBeInTheDocument();
+    });
+
+    it.each([403, 404])('answers a %i with the not-found page', async (status) => {
+      await openUser(
+        () => suspended,
+        () => failure(status),
+      );
+      await act('Unsuspend Rowdy', 'Unsuspend');
+      expect(await notFound()).toBeInTheDocument();
+    });
+  });
+
   it.each([403, 404])('shows the not-found page when search answers %i', async (status) => {
     signedIn(moderator, ({ path }) =>
       path === '/api/admin/users?q=rowdy' ? failure(status) : undefined,

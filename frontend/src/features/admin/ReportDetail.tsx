@@ -10,6 +10,7 @@ import {
   type Report,
   type Resolution,
 } from '../../api/admin';
+import { useEvent } from '../../api/events';
 import { ErrorState } from '../../components/ErrorState';
 import { Skeleton } from '../../components/Skeleton';
 import { useDesktop } from '../../components/shell/useDesktop';
@@ -34,6 +35,12 @@ function EventActions({ eventId }: { eventId: string }) {
   const hide = useEventAction(eventId, 'hide');
   const unhide = useEventAction(eventId, 'unhide');
   const cancel = useEventAction(eventId, 'cancel');
+  const event = useEvent(eventId);
+  const doneRef = useRef<HTMLParagraphElement>(null);
+  // Until it's known how the event stands, everything is offered: the server does nothing for an
+  // action that no longer applies. That includes an event this moderator can't open, as when the only
+  // report of it is their own (D-015).
+  const cancelled = event.isSuccess && event.data.status === 'CANCELLED';
   const reason = { label: 'Reason (the host reads it)', max: REASON_MAX, required: true };
   // One message for all three, so an earlier "hidden" can't sit beside a later "unhidden".
   const [done, setDone] = useState('');
@@ -41,6 +48,8 @@ function EventActions({ eventId }: { eventId: string }) {
   const finish = (close: () => void, message: string) => ({
     onSuccess: () => {
       close();
+      // The button may be gone, now that the action is done.
+      doneRef.current?.focus();
       setDone(message);
     },
   });
@@ -55,6 +64,8 @@ function EventActions({ eventId }: { eventId: string }) {
           label="Hide event"
           confirm="Hide"
           mutation={hide}
+          offered={!cancelled}
+          fallbackRef={doneRef}
           note={reason}
           onOpen={clear}
           onSubmit={(note, close) => hide.mutate(note, finish(close, 'Event hidden.'))}
@@ -67,6 +78,8 @@ function EventActions({ eventId }: { eventId: string }) {
           label="Unhide event"
           confirm="Unhide"
           mutation={unhide}
+          offered={!cancelled}
+          fallbackRef={doneRef}
           onOpen={clear}
           onSubmit={(_, close) => unhide.mutate(undefined, finish(close, 'Event unhidden.'))}
         >
@@ -79,6 +92,8 @@ function EventActions({ eventId }: { eventId: string }) {
           label="Cancel event"
           confirm="Cancel it"
           mutation={cancel}
+          offered={!cancelled}
+          fallbackRef={doneRef}
           note={reason}
           onOpen={clear}
           onSubmit={(note, close) => cancel.mutate(note, finish(close, 'Event cancelled.'))}
@@ -90,7 +105,7 @@ function EventActions({ eventId }: { eventId: string }) {
         </ModAction>
       </div>
       {/* Always there, so screen readers announce the text when it arrives. */}
-      <p role="status" className="text-sm font-medium">
+      <p ref={doneRef} tabIndex={-1} role="status" className="text-sm font-medium">
         {done}
       </p>
     </>

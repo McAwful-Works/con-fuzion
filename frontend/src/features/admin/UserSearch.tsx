@@ -50,6 +50,9 @@ function SearchForm({ initial, onSearch }: { initial: string; onSearch: (q: stri
   );
 }
 
+const isSuspended = ({ suspendedUntil }: AdminUser, now: number) =>
+  suspendedUntil !== null && Date.parse(suspendedUntil) > now;
+
 const nameOf = (user: AdminUser) => user.globalName ?? user.username;
 
 /**
@@ -66,11 +69,11 @@ const RECORD: {
   {
     label: 'Suspension',
     width: 'w-[18%]',
-    value: ({ suspendedUntil }, now) =>
-      suspendedUntil ? (
+    value: (user, now) =>
+      user.suspendedUntil ? (
         <>
-          {Date.parse(suspendedUntil) > now ? 'Suspended until ' : 'Ended '}
-          <When iso={suspendedUntil} />
+          {isSuspended(user, now) ? 'Suspended until ' : 'Ended '}
+          <When iso={user.suspendedUntil} />
         </>
       ) : (
         'None'
@@ -101,14 +104,20 @@ function Identity({ user }: { user: AdminUser }) {
   );
 }
 
+interface ActionsProps {
+  user: AdminUser;
+  now: number;
+  className: string;
+}
+
 /** Suspending, and for an admin bans and roles. */
-function UserActions({ user, className }: { user: AdminUser; className: string }) {
+function UserActions({ user, now, className }: ActionsProps) {
   const admin = isAdmin(useMe().data);
   const name = nameOf(user);
   return (
     // The buttons carry the person's name, which may be one long word.
     <div className={`wrap-anywhere ${className}`}>
-      <SuspendAction userId={user.id} name={name} />
+      <SuspendAction userId={user.id} name={name} suspended={isSuspended(user, now)} />
       {admin && (
         <>
           <BanAction discordId={user.discordId} name={name} banned={user.ban !== null} />
@@ -167,6 +176,7 @@ function UserTable({ users, now }: ResultsProps) {
                 {/* Side by side, until one opens its form. */}
                 <UserActions
                   user={user}
+                  now={now}
                   className="grid grid-cols-3 items-start gap-x-3 *:has-[form]:col-span-full *:has-[form]:max-w-xl"
                 />
               </td>
@@ -195,6 +205,7 @@ function UserCards({ users, now }: ResultsProps) {
           {/* The buttons fill their column, which would be too wide across a tablet's card. */}
           <UserActions
             user={user}
+            now={now}
             className="border-line max-w-md space-y-1 border-t border-dashed pt-4"
           />
         </li>

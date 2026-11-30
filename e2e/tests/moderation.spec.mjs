@@ -80,7 +80,10 @@ test.describe('roles', () => {
     await expect(user.page).toHaveURL(/\/welcome$/);
     await signInAgain(user, { mfaEnabled: true });
 
-    expect(await myRoles(user)).toEqual({ roles: ['MODERATOR', 'USER'], mfaRequired: false });
+    expect(await myRoles(user)).toEqual({
+      roles: ['MODERATOR', 'USER'],
+      mfaRequired: false,
+    });
     await expect(moderationLink(user)).toBeVisible();
     await expect(user.page.getByRole('note')).toHaveCount(0);
     expect(await adminStatus(user, '/reports')).toBe(200);
@@ -91,7 +94,10 @@ test.describe('roles', () => {
   }) => {
     const admin = await joinAdmin(join);
     const user = await join('promoted', [], { mfaEnabled: true });
-    expect(await myRoles(user)).toEqual({ roles: ['USER'], mfaRequired: false });
+    expect(await myRoles(user)).toEqual({
+      roles: ['USER'],
+      mfaRequired: false,
+    });
     expect(await adminStatus(user, '/reports')).toBe(403);
 
     const card = await findUser(admin, user);
@@ -104,12 +110,17 @@ test.describe('roles', () => {
     await expectSignedOut(user);
     await signInAgain(user);
 
-    expect(await myRoles(user)).toEqual({ roles: ['MODERATOR', 'USER'], mfaRequired: false });
+    expect(await myRoles(user)).toEqual({
+      roles: ['MODERATOR', 'USER'],
+      mfaRequired: false,
+    });
     expect(await adminStatus(user, '/reports')).toBe(200);
     // A moderator, not an admin.
     expect(await adminStatus(user, '/audit')).toBe(403);
     await moderationLink(user).click();
-    const sections = user.page.getByRole('navigation', { name: 'Moderation sections' });
+    const sections = user.page.getByRole('navigation', {
+      name: 'Moderation sections',
+    });
     await expect(sections.getByRole('link')).toHaveText(['Reports', 'Users']);
   });
 });
@@ -125,7 +136,10 @@ test.describe('reports and hidden events', () => {
     const title = `Reported meetup ${host.user.id}`;
     const note = 'This looks like an advert.';
     const reason = 'Advertising is not a meetup.';
-    const id = await createEvent(host, { title, audience: { guilds: [con.name] } });
+    const id = await createEvent(host, {
+      title,
+      audience: { guilds: [con.name] },
+    });
     await joinEvent(reporter, id, 'Joined');
     await joinEvent(attendee, id, 'Joined');
 
@@ -138,7 +152,9 @@ test.describe('reports and hidden events', () => {
 
     await openEvent(reporter, id);
     await reporter.page.getByRole('button', { name: 'Report event' }).click();
-    const sheet = reporter.page.getByRole('form', { name: `Report “${title}”` });
+    const sheet = reporter.page.getByRole('form', {
+      name: `Report “${title}”`,
+    });
     await sheet.getByRole('radio', { name: 'Spam or a scam' }).check();
     await sheet.getByLabel('Anything else we should know? (optional)').fill(note);
     await sheet.getByRole('button', { name: 'Send report' }).click();
@@ -257,6 +273,86 @@ test.describe('reports and hidden events', () => {
     expect(await fitsWidth(admin)).toBe(true);
   });
 
+  test('65. a form in the report panel adds no second scrollbar, and every button can be reached', async ({
+    join,
+  }) => {
+    const admin = await joinAdmin(join);
+    const { con, host, guests } = await crowd(join, 1);
+    const title = `Tall report ${host.user.id}`;
+    const id = await createEvent(host, {
+      title,
+      audience: { guilds: [con.name] },
+    });
+    const sent = await apiWrite(guests[0], 'POST', '/reports', {
+      targetType: 'EVENT',
+      targetId: id,
+      reason: 'UNSAFE',
+      note: 'A long note. '.repeat(70),
+    });
+    expect(sent.status()).toBe(204);
+    const { page } = admin;
+    const detail = page.getByRole('article');
+
+    for (const [width, height] of [
+      [1440, 900],
+      [1024, 768],
+    ]) {
+      await page.setViewportSize({ width, height });
+      await page.goto('/admin');
+      await openReport(admin, `Event: ${title}`);
+      await expect(page.getByRole('heading', { level: 2, name: /^Report \d+$/ })).toBeFocused();
+      // A queue longer than the panel, scrolled part of the way down: the hard case for a tall panel.
+      await page.getByRole('region', { name: 'Reports' }).evaluate((queue) => {
+        queue.style.height = '4000px';
+      });
+      await page.evaluate(() => window.scrollTo(0, 1500));
+      await detail.getByRole('button', { name: 'Cancel event' }).click();
+      const form = detail.getByRole('form', { name: 'Cancel event' });
+      await form.getByLabel('Reason (the host reads it)').fill('Not a public space.');
+
+      const scrollers = await page.evaluate(() =>
+        [...document.querySelectorAll('main, main *')]
+          .filter(
+            (el) =>
+              el.tagName !== 'TEXTAREA' &&
+              /auto|scroll/.test(getComputedStyle(el).overflowY) &&
+              el.scrollHeight > el.clientHeight,
+          )
+          .map((el) => el.className),
+      );
+      expect(scrollers).toEqual([]);
+      // Taller than the window, or this would show nothing.
+      expect((await detail.boundingBox()).height).toBeGreaterThan(height);
+
+      // With the mouse wheel, down to the last button and back up to the first link.
+      await page.mouse.move(width - 200, height / 2);
+      const wheelTo = (target, delta) =>
+        expect(async () => {
+          await page.mouse.wheel(0, delta);
+          await expect(target).toBeInViewport({ ratio: 1, timeout: 200 });
+        }).toPass({ timeout: 15_000 });
+      await wheelTo(detail.getByRole('button', { name: 'Resolve report' }), 250);
+      // Without going all the way to the end of the queue.
+      expect(await page.evaluate(() => window.scrollY)).toBeLessThan(3000);
+      await wheelTo(detail.getByRole('link', { name: 'Back to reports' }), -250);
+
+      // With the keyboard, from the first link to the last button.
+      await detail.getByRole('link', { name: 'Back to reports' }).focus();
+      const last = detail.getByRole('button', { name: 'Resolve report' });
+      for (let i = 0; i < 20; i += 1) {
+        await page.keyboard.press('Tab');
+        // The browser only brings a text box's caret into view, so part of one is enough.
+        const focused = page.locator(':focus');
+        const isText = await focused.evaluate((el) => el.tagName === 'TEXTAREA');
+        await expect(focused).toBeInViewport({ ratio: isText ? 0.1 : 1 });
+        if (await last.evaluate((el) => el === document.activeElement)) break;
+      }
+      await expect(last).toBeFocused();
+      await detail.getByRole('button', { name: 'Never mind' }).click();
+      await expect(detail.getByRole('heading', { name: /^Report \d+$/ })).toBeVisible();
+    }
+  });
+
   test('50. users and the audit log are tables on desktop and cards on a phone', async ({
     join,
   }) => {
@@ -308,9 +404,16 @@ test.describe('suspensions and bans', () => {
     await expectSignedOut(user);
     await expectSignInRefused(user);
 
-    // The admin area has no button for lifting a suspension yet, so this is the moderator's API call.
-    const lifted = await apiWrite(moderator, 'POST', `/admin/users/${id}/unsuspend`);
-    expect(lifted.status()).toBe(204);
+    await card.getByRole('button', { name: `Unsuspend ${user.name}` }).click();
+    await card.getByRole('button', { name: 'Unsuspend', exact: true }).click();
+    const message = card.getByText(`${user.name} is no longer suspended.`);
+    await expect(message).toBeVisible();
+    // The button goes with the suspension, and focus stays here rather than going with it.
+    await expect(card.getByRole('button', { name: `Unsuspend ${user.name}` })).toHaveCount(0);
+    await expect(card).not.toContainText('Suspended until');
+    await expect(message).toBeFocused();
+    // Nobody is signed in by it.
+    await expectSignedOut(user);
     await signInAgain(user);
     expect(await userId(user)).toBe(id);
   });
@@ -323,7 +426,11 @@ test.describe('suspensions and bans', () => {
     const [going, waiting] = guests;
     const title = `Banned host ${host.user.id}`;
     const reason = 'Repeated harassment.';
-    const id = await createEvent(host, { title, capacity: 2, audience: { guilds: [con.name] } });
+    const id = await createEvent(host, {
+      title,
+      capacity: 2,
+      audience: { guilds: [con.name] },
+    });
     await joinEvent(going, id, 'Joined');
     await joinEvent(waiting, id, 'Waitlisted #1');
     await expectFeed(going, { sees: [title] });
