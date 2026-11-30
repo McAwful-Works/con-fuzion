@@ -167,7 +167,7 @@ export function MonthGrid({
               const isSelected = day === selected;
               const isToday = day === today;
               const disabled = isDisabled?.(day) ?? false;
-              const dimmed = disabled || monthOf(day) !== month;
+              const muted = disabled || monthOf(day) !== month;
               return (
                 <div key={day} role="gridcell" aria-selected={isSelected} className="flex min-w-0">
                   <button
@@ -181,10 +181,10 @@ export function MonthGrid({
                     className={[
                       'rounded-control flex min-h-12 w-full min-w-0 flex-col items-center pt-1.5 text-sm',
                       titles && 'xl:min-h-26 xl:items-stretch xl:p-1.5',
-                      dimmed ? 'font-normal' : 'font-bold',
+                      disabled ? 'font-normal' : 'font-bold',
                       isSelected
                         ? 'bg-surface-inverse text-ink-inverse'
-                        : dimmed && 'text-ink-muted',
+                        : muted && 'text-ink-muted',
                       // Titles stay legible on a soft fill with a ring, not on the dark one.
                       isSelected && titles && 'xl:bg-surface-sunken xl:text-ink xl:ring-2',
                       isToday
@@ -196,7 +196,12 @@ export function MonthGrid({
                     onClick={() => select(day)}
                     onKeyDown={(event) => onKeyDown(event, day)}
                   >
-                    <span className={titles ? 'xl:px-1 xl:text-left' : undefined}>
+                    {/* Struck through, so it doesn't look like a day in another month. */}
+                    <span
+                      className={[disabled && 'line-through', titles && 'xl:px-1 xl:text-left']
+                        .filter(Boolean)
+                        .join(' ')}
+                    >
                       {Number(day.slice(8))}
                     </span>
                     {renderDay(day)}

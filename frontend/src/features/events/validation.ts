@@ -13,7 +13,7 @@ import {
   type Event,
   type EventRequest,
 } from '../../api/events';
-import { toRequestEntry } from './audience';
+import { entryKey, toRequestEntry } from './audience';
 import { canonicalTimeZone, utcToZonedLocal, zonedToUtcIso } from './time';
 
 /** What the form holds. Times are `datetime-local` text read in `timeZone`. */
@@ -26,6 +26,8 @@ export interface EventFormValues {
   tag: string;
   timeZone: string;
   startsAt: string;
+  /** A day or a time picked alone, which `startsAt` can't hold yet. */
+  startPicked: { day: string | null; time: string | null };
   endsAt: string;
   signupOpensAt: string;
   /** The total headcount as typed, or null while the spots aren't limited. */
@@ -58,6 +60,7 @@ export function emptyValues(timeZone: string): EventFormValues {
     tag: '',
     timeZone,
     startsAt: '',
+    startPicked: { day: null, time: null },
     endsAt: '',
     signupOpensAt: '',
     capacity: null,
@@ -78,6 +81,7 @@ export function valuesFromEvent(event: Event): EventFormValues {
     tag: event.tag ?? '',
     timeZone: zone,
     startsAt: utcToZonedLocal(event.startsAt, zone),
+    startPicked: { day: null, time: null },
     endsAt: event.endsAt ? utcToZonedLocal(event.endsAt, zone) : '',
     signupOpensAt: event.signupOpensAt ? utcToZonedLocal(event.signupOpensAt, zone) : '',
     capacity: event.capacity === null ? null : String(event.capacity),
@@ -85,6 +89,13 @@ export function valuesFromEvent(event: Event): EventFormValues {
     // The whole audience goes back (D-012: entries already on the event are kept).
     audience: event.audience ?? [],
   };
+}
+
+/** Whether the form holds the same in both. The order the audience was picked in doesn't count. */
+export function sameValues(a: EventFormValues, b: EventFormValues): boolean {
+  const text = (values: EventFormValues) =>
+    JSON.stringify({ ...values, audience: values.audience.map(entryKey).sort() });
+  return text(a) === text(b);
 }
 
 export interface ValidationResult {
