@@ -1225,6 +1225,11 @@ export interface components {
              * @enum {string}
              */
             targetType?: "EVENT" | "USER";
+            /**
+             * @description EVENT_CHANGED and EVENT_REMINDER only: the event's IANA time zone when the notification was made, to show startsAt in. Missing from a notification made before this field was added.
+             * @example America/Chicago
+             */
+            timeZone?: string;
         };
         NotificationReadRequest: {
             /**

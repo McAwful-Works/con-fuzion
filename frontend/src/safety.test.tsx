@@ -352,7 +352,7 @@ describe('notifications for reports and hidden events', () => {
   });
 
   it('describes each from its payload alone', () => {
-    const text = (n: Schemas['NotificationResponse']) => describeNotification(n, now);
+    const text = (n: Schemas['NotificationResponse']) => describeNotification(n, now, false);
     expect(text(note({ payload: { eventTitle: 'Walk', reason: 'Not a public space.' } }))).toBe(
       '“Walk” was hidden by the moderators. Only you and the moderators can see it now. Reason: Not a public space.',
     );

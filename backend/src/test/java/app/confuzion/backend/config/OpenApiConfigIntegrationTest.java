@@ -396,8 +396,8 @@ class OpenApiConfigIntegrationTest {
 		assertThat((List<String>) item.get("eventId").get("type")).contains("null");
 
 		Map<String, Map<String, Object>> payload = document.read("$.components.schemas.NotificationPayload.properties");
-		assertThat(payload).containsOnlyKeys("eventTitle", "offerExpiresAt", "startsAt", "changes", "friendId",
-				"reportId", "targetType", "reason");
+		assertThat(payload).containsOnlyKeys("eventTitle", "offerExpiresAt", "startsAt", "timeZone", "changes",
+				"friendId", "reportId", "targetType", "reason");
 		assertThat(payload.get("reason")).containsEntry("maxLength", 500);
 		assertThat(document.<Map<String, Object>>read("$.components.schemas.NotificationPayload"))
 				.doesNotContainKey("required");

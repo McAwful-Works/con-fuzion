@@ -40,6 +40,9 @@ import io.swagger.v3.oas.annotations.media.Schema;
  * @param offerExpiresAt for {@code SPOT_OFFERED}, when the offer runs out
  * @param startsAt       for {@code EVENT_CHANGED} and {@code EVENT_REMINDER},
  *                       the event's start
+ * @param timeZone       for {@code EVENT_CHANGED} and {@code EVENT_REMINDER},
+ *                       the event's IANA time zone when the notification was
+ *                       made; a notification from before this field has none
  * @param changes        for {@code EVENT_CHANGED}, what changed
  * @param friendId       for {@code FRIEND_ACCEPTED}, the new friend's user ID
  * @param reportId       for {@code REPORT_RECEIVED}, the report's ID
@@ -54,6 +57,7 @@ public record NotificationPayload(
 		@Schema(description = "The event's title when the notification was made. Set for every type with an eventId.", example = "Cosplay photo walk") String eventTitle,
 		@Schema(description = "SPOT_OFFERED only: when the offer runs out. Accept before then.") Instant offerExpiresAt,
 		@Schema(description = "EVENT_CHANGED (the start after the change) and EVENT_REMINDER only.") Instant startsAt,
+		@Schema(description = "EVENT_CHANGED and EVENT_REMINDER only: the event's IANA time zone when the notification was made, to show startsAt in. Missing from a notification made before this field was added.", example = "America/Chicago") String timeZone,
 		@Schema(description = "EVENT_CHANGED only: what changed, at least one. The new location is never included.") List<Change> changes,
 		@Schema(description = "FRIEND_ACCEPTED only: the new friend's user ID. Never their name: the client may look it up in GET /api/friends.") UUID friendId,
 		@Schema(description = "REPORT_RECEIVED only: the report's ID, for GET /api/admin/reports/{reportId}. Never the reporter or the target.", minimum = "1") Long reportId,
