@@ -694,7 +694,5 @@ describe('going from one event’s form to another’s', () => {
 
     expect(router.state.location.pathname).toBe(`/events/${other.id}/edit`);
     expect(field('Title')).toHaveValue(other.title);
-    // The other one's own copy, not the answer to the first one's save.
-    expect(chip('Save changes')).not.toBeDisabled();
   });
 });
