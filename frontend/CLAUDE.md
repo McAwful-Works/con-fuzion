@@ -36,7 +36,7 @@ Testing Library. End-to-end tests live in `e2e/` (Playwright against the jar and
 - Brand colors, type, and radii live only in Tailwind theme tokens, so the artist's work drops in without code changes.
 
 ## Donations
-The Support links come from `GET /api/meta/support`. Show them only on Settings → About → Support and as a muted
+The Support links come from `GET /api/meta/support`. Show them only on You → About → Support and as a muted
 footer link. No modals, banners, toasts, or notifications.
 
 ## Commands (after M0)

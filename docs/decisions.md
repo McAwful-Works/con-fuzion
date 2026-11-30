@@ -470,9 +470,13 @@ Context · Decision · Consequences · Trigger to revisit
 - **Amended (owner, 2026-11-30, #177): a person the host removes is told, in the Inbox only.** They could otherwise
   travel to a meetup they're no longer in. The entry is neutral: the event's title, no reason, no name and no push.
   Rules 5, 8 and 12 describe it (#201). It accepts that the person learns of the removal at once, and that a hidden
-  event's title can appear in the entry, as it already can in `EVENT_CANCELLED`.
-- **Revisit:** if the inbox gets slow without a purge (a measured p95), add a retention limit. If a supported browser
-  uses a push host outside the list, add it in a contract PR.
+  event's title can appear in the entry, as it already can in `EVENT_CANCELLED`. The title is the one at the removal,
+  so a host can rename the event, remove one person and rename it back: that person reads up to 100 characters of the
+  host's words, also while the event is hidden. Accepted when #207 was merged: it's plain text, once per person per
+  event, never a push, only to someone who had signed up, and a block deletes it.
+- **Revisit:** if hosts misuse a removal's title, stop sending `RSVP_REMOVED` while an event is hidden. If the inbox
+  gets slow without a purge (a measured p95), add a retention limit. If a supported browser uses a push host outside
+  the list, add it in a contract PR.
 
 ## D-015 Roles, reports, moderation and the audit log (2026-11-25) — Accepted
 - **Context:** M5 (#83) adds the safety and admin tooling in plan B11/B12: MFA-gated roles, reports and a moderation
@@ -681,8 +685,8 @@ Context · Decision · Consequences · Trigger to revisit
   and outlives every account it names. Reports and audit rows keep the IDs of deleted accounts and purged events, which name nobody once those are
   gone. Their free text (a report's note, a resolution note, a moderator's reason) is kept too, with no retention limit
   in the MVP, and may name people or places.
-- **The audit log keeps IDs, with no names in the API (owner, 2026-11-30, #177).** #202 links each person's ID to the
-  Users search.
+- **The audit log keeps IDs, with no names in the API (owner, 2026-11-30, #177).** Each person's ID links to the
+  Users search (#202).
 - **Revisit:** if the audit log or the report table gets slow without a retention limit (a measured p95), add one in a
   contract PR. If moderators need several reports on one target closed together, add a bulk resolve.
 
@@ -830,7 +834,7 @@ Context · Decision · Consequences · Trigger to revisit
 - **Decided after the manual test (owner, 2026-11-30, #177):**
   - **Cards keep the time twice,** in the time block and in the line under the title, as approved. Only the line has
     the zone.
-  - **The page at `/you` is called "You" everywhere.** The desktop sidebar and the setup say "Settings" until #203.
+  - **The page at `/you` is called "You" everywhere** (#203).
 - **Revisit:** host-chosen covers or uploads (needs moderation and storage), searching more than Discover, or a
   light-only theme if dark mode costs too much to maintain.
 
