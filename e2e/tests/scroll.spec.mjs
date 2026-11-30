@@ -238,3 +238,76 @@ test('58. from 1024px up the column is centred beside the sidebar, and the 2FA n
     }
   }
 });
+
+// Beside the form's own leave prompt (#173), which blocks the navigation the scrolling follows.
+test('59. a changed form scrolled down: Stay leaves it as it was, Leave and a save open the next page where they should', async ({
+  join,
+}) => {
+  const { con, host } = await crowd(join, 0);
+  const { page } = host;
+  await page.setViewportSize({ width: 1280, height: 500 });
+  await openFeed(host);
+  await makeTall(page);
+  await scrollDown(page, 40);
+
+  const dialog = page.getByRole('alertdialog', { name: 'Leave without saving?' });
+  const answer = (name) => dialog.getByRole('button', { name }).click();
+  const title = page.getByLabel('Title');
+  const toForm = async () => {
+    await press(sidebar(page).getByRole('link', { name: 'Host a meetup' }));
+    await expect(heading(page, 'New meetup')).toBeVisible();
+    await expect.poll(() => scrollY(page)).toBe(0);
+  };
+  /** Types a title, then goes further down, so the field that has the focus is out of view. */
+  const change = async () => {
+    await title.fill('Unsaved');
+    await scrollDown(page, 400);
+    await expect(title).toBeFocused();
+    await expect(title).not.toBeInViewport();
+  };
+  /** `leave` asks, and Stay leaves the address, the scroll and what's typed as they were. */
+  const stays = async (leave) => {
+    await leave();
+    await answer('Stay');
+    await expect(dialog).toBeHidden();
+    await drawn(page);
+    await expect(page).toHaveURL(/\/events\/new$/);
+    await expect(title).toHaveValue('Unsaved');
+    expect(await scrollY(page)).toBe(400);
+  };
+
+  // The browser's Back, to the page before, at the position it was left in.
+  await toForm();
+  await change();
+  const back = () => page.evaluate(() => history.back());
+  await stays(back);
+  await back();
+  await answer('Leave');
+  await expect(heading(page, 'Discover')).toBeVisible();
+  await expect.poll(() => scrollY(page)).toBe(40);
+
+  // A sidebar link, to the top of the new page.
+  await toForm();
+  await change();
+  const people = () => press(sidebar(page).getByRole('link', { name: 'People' }));
+  await stays(people);
+  await people();
+  await answer('Leave');
+  await expect(heading(page, 'People')).toBeVisible();
+  await expect.poll(() => scrollY(page)).toBe(0);
+
+  // A save asks nothing, and opens the new meetup at its top.
+  await toForm();
+  const name = `Saved from further down ${host.user.id.slice(-6)}`;
+  await title.fill(name);
+  await page.getByLabel('Location', { exact: true }).fill('Hall B');
+  await page.getByRole('button', { name: 'Other…' }).click();
+  const inTwoDays = new Date(Date.now() + 2 * 24 * 60 * 60 * 1000);
+  await page.getByLabel('Starts').fill(inTwoDays.toISOString().slice(0, 16));
+  await page.getByRole('checkbox', { name: con.name, exact: true }).check();
+  await scrollDown(page, 400);
+  await press(page.getByRole('button', { name: 'Create meetup' }));
+  await expect(heading(page, name)).toBeVisible();
+  await expect(dialog).toBeHidden();
+  await expect.poll(() => scrollY(page)).toBe(0);
+});
