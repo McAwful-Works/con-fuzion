@@ -2,11 +2,13 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState, type MouseEvent } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { ApiError } from '../../api/client';
-import { eventQuery } from '../../api/events';
+import { eventQuery, usePlans } from '../../api/events';
 import { useMarkRead, useNotifications, type Notification } from '../../api/notifications';
+import { useFriends } from '../../api/social';
 import { CardList } from '../../components/CardList';
 import { ErrorState } from '../../components/ErrorState';
 import { Skeleton } from '../../components/Skeleton';
+import { isOpenOffer } from '../rsvp/offers';
 import { useNow } from '../rsvp/signup';
 import { describeNotification } from './describe';
 import { lookOf } from './look';
@@ -25,8 +27,8 @@ function targetOf(n: Notification): string | null {
   return n.type === 'REPORT_RECEIVED' ? '/admin' : null;
 }
 
-/** An offer whose deadline hasn't passed. It may have been answered since: the event page says. */
-function offerOpen(n: Notification, now: number): boolean {
+/** An offer whose deadline hasn't passed. It may have been answered or lost since. */
+function beforeDeadline(n: Notification, now: number): boolean {
   if (n.type !== 'SPOT_OFFERED') return false;
   const deadline = n.payload.offerExpiresAt;
   return !deadline || Date.parse(deadline) > now;
@@ -40,7 +42,16 @@ function linkLabel(n: Notification, checking: boolean, offer: boolean): string {
   return n.type === 'REPORT_RECEIVED' ? 'Open reports' : 'View friends';
 }
 
-function Entry({ n, now }: { n: Notification; now: number }) {
+interface EntryProps {
+  n: Notification;
+  now: number;
+  /** An offer that can still be answered. */
+  offer: boolean;
+  /** Who accepted your invite, when they're in your friends list. */
+  friendName?: string;
+}
+
+function Entry({ n, now, offer, friendName }: EntryProps) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [gone, setGone] = useState(false);
@@ -52,6 +63,8 @@ function Entry({ n, now }: { n: Notification; now: number }) {
   const open = async (e: MouseEvent<HTMLAnchorElement>) => {
     if (!n.eventId || e.defaultPrevented || e.button !== 0) return;
     if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    // Offline the check would wait for a connection. Just go: the event page says you're offline.
+    if (!navigator.onLine) return;
     e.preventDefault();
     if (checking) return;
     setChecking(true);
@@ -68,7 +81,6 @@ function Entry({ n, now }: { n: Notification; now: number }) {
     void navigate(`/events/${n.eventId}`);
   };
 
-  const offer = offerOpen(n, now);
   const { icon: Icon, tile } = lookOf(n.type);
   return (
     <li className="flex items-start gap-3 px-3.5 py-3.5">
@@ -78,7 +90,7 @@ function Entry({ n, now }: { n: Notification; now: number }) {
       <div className="min-w-0 flex-1 space-y-1">
         <p className="font-semibold break-words">
           {!n.read && <span className="sr-only">New: </span>}
-          {describeNotification(n, now)}
+          {describeNotification(n, now, friendName)}
         </p>
         {gone ? (
           <p role="status" className="text-sm font-medium">
@@ -168,6 +180,20 @@ export function NotificationList() {
   const sentinel = useWhenVisible(() => void inbox.fetchNextPage(), canLoadMore);
   // An offer's deadline and the turn of the day depend on the time, so a slow clock is enough.
   const now = useNow(30_000);
+  // An offer inside its deadline may have been answered or lost: then it isn't an open offer in your
+  // plans. Until they're loaded afresh (a list loaded earlier may be older than the offer), or if
+  // that fails, the deadline alone decides.
+  const plans = usePlans(items.some((n) => beforeDeadline(n, now)));
+  const freshPlans = plans.isFetchedAfterMount && !plans.isError ? plans.data : undefined;
+  const offerOpen = (n: Notification) =>
+    beforeDeadline(n, now) &&
+    (freshPlans?.some((event) => event.id === n.eventId && isOpenOffer(event)) ?? true);
+  // The payload has only the new friend's ID; the name is in your friends list (D-014 rule 8).
+  const friends = useFriends(items.some((n) => n.type === 'FRIEND_ACCEPTED'));
+  const friendName = ({ type, payload }: Notification) =>
+    type === 'FRIEND_ACCEPTED'
+      ? friends.data?.find((person) => person.id === payload.friendId)?.displayName
+      : undefined;
 
   if (!inbox.data && !inbox.isError) {
     return (
@@ -201,7 +227,7 @@ export function NotificationList() {
           </h2>
           <CardList>
             {group.items.map((n) => (
-              <Entry key={n.id} n={n} now={now} />
+              <Entry key={n.id} n={n} now={now} offer={offerOpen(n)} friendName={friendName(n)} />
             ))}
           </CardList>
         </section>

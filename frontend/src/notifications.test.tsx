@@ -1,4 +1,5 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { onlineManager } from '@tanstack/react-query';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { components } from './api/schema';
 import { formatUnread } from './api/notifications';
@@ -8,6 +9,10 @@ import type { RecordedCall } from './test-utils';
 
 type Schemas = components['schemas'];
 type Notification = Schemas['NotificationResponse'];
+type Event = Schemas['EventResponse'];
+
+/** Long enough for a mocked answer to have landed. */
+const settle = () => act(() => new Promise<void>((resolve) => setTimeout(resolve, 20)));
 
 const EVENT_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const now = Date.now();
@@ -40,6 +45,7 @@ function signedIn(handler: (call: RecordedCall) => Response | undefined) {
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+  onlineManager.setOnline(true);
 });
 
 /** The sidebar's link: the tab bar has the same one, and jsdom shows both. */
@@ -77,6 +83,15 @@ describe('describeNotification', () => {
     expect(
       at(note(6, { type: 'FRIEND_ACCEPTED', eventId: null, payload: { friendId: 'x' } })),
     ).toBe('A friend invite you sent was accepted.');
+  });
+
+  it('names the friend who accepted, when given the name', () => {
+    const accepted = note(1, {
+      type: 'FRIEND_ACCEPTED',
+      eventId: null,
+      payload: { friendId: 'x' },
+    });
+    expect(describeNotification(accepted, now, 'Ivy')).toBe('Ivy accepted your friend invite.');
   });
 
   it('shows 100 unread as 99+', () => {
@@ -270,23 +285,177 @@ describe('the inbox', () => {
     expect(screen.queryByRole('region', { name: 'Today' })).toBeNull();
   });
 
+  const offerNote = (id: number, deadlineMs: number) =>
+    note(id, {
+      type: 'SPOT_OFFERED',
+      payload: { eventTitle: 'Walk', offerExpiresAt: new Date(now + deadlineMs).toISOString() },
+    });
+
+  /** The fields of a plan the Inbox reads. */
+  const plan = (myStatus: Event['myStatus'], status: Event['status'] = 'PUBLISHED') => ({
+    id: EVENT_ID,
+    myStatus,
+    status,
+  });
+
+  /** An inbox with one offer that's still inside its deadline; `plans` answers My plans. */
+  const withOffer = (plans: () => Response) =>
+    signedIn((call) => {
+      if (call.method === 'POST') return new Response(null, { status: 204 });
+      if (call.path === `/api/events/${EVENT_ID}`) return jsonResponse(errorEnvelope, 500);
+      if (call.path.startsWith('/api/events?scope=attending')) return plans();
+      if (call.path.startsWith('/api/notifications')) return page([offerNote(5, 600_000)], 1);
+      return undefined;
+    });
+
+  const planPage = (...events: object[]) => envelope('EVENT_PAGE', { events, nextCursor: null });
+  const reviewLink = () => screen.queryByRole('link', { name: 'Review offer' });
+
   it('offers Review offer on an open offer, which opens the event', async () => {
-    const offerExpiresAt = new Date(now + 600_000).toISOString();
-    quiet([note(5, { type: 'SPOT_OFFERED', payload: { eventTitle: 'Walk', offerExpiresAt } })]);
+    const calls = withOffer(() => planPage(plan('OFFERED')));
     const router = renderApp('/inbox');
 
-    fireEvent.click(await screen.findByRole('link', { name: 'Review offer' }));
+    const link = await screen.findByRole('link', { name: 'Review offer' });
+    await waitFor(() => expect(calls.some((c) => c.path.includes('attending'))).toBe(true));
+    await settle();
+    expect(reviewLink()).toBeInTheDocument();
+    fireEvent.click(link);
 
     await waitFor(() => expect(router.state.location.pathname).toBe(`/events/${EVENT_ID}`));
   });
 
-  it('offers no review once the deadline has passed', async () => {
-    const offerExpiresAt = new Date(now - 600_000).toISOString();
-    quiet([note(5, { type: 'SPOT_OFFERED', payload: { eventTitle: 'Walk', offerExpiresAt } })]);
+  it.each<[string, object[]]>([
+    ['accepted', [plan('CONFIRMED')]],
+    ['declined or expired, so it isn’t in your plans', []],
+    ['lost by joining again, at the back of the line', [plan('WAITLISTED')]],
+    ['for an event that’s been cancelled', [plan('OFFERED', 'CANCELLED')]],
+  ])('offers only View event once the offer is %s', async (_, events) => {
+    withOffer(() => planPage(...events));
     renderApp('/inbox');
 
     expect(await screen.findByRole('link', { name: 'View event' })).toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: 'Review offer' })).toBeNull();
+    expect(reviewLink()).toBeNull();
+  });
+
+  it('keeps Review offer when your plans can’t be loaded', async () => {
+    const calls = withOffer(() => jsonResponse(errorEnvelope, 500));
+    renderApp('/inbox');
+
+    await screen.findByRole('link', { name: 'Review offer' });
+    await waitFor(() => expect(calls.some((c) => c.path.includes('attending'))).toBe(true));
+    await settle();
+    expect(reviewLink()).toBeInTheDocument();
+  });
+
+  it('keeps Review offer until a fresh copy of your plans arrives, not trusting an older one', async () => {
+    // My plans is loaded first, without the offer: it hadn't been made yet.
+    let loads = 0;
+    let release = () => {};
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const path = String(input);
+        if (path === '/api/me') return envelope('ME', me);
+        if (init?.method === 'POST') return new Response(null, { status: 204 });
+        if (path.startsWith('/api/events?scope=attending')) {
+          loads += 1;
+          if (loads > 1) await new Promise<void>((resolve) => (release = resolve));
+          return planPage();
+        }
+        if (path.startsWith('/api/notifications')) return page([offerNote(5, 600_000)], 1);
+        throw new Error(`Unmocked request: ${init?.method ?? 'GET'} ${path}`);
+      }),
+    );
+    const router = renderApp('/plans');
+    await screen.findByRole('heading', { name: 'Nothing planned yet' });
+
+    await act(() => router.navigate('/inbox'));
+    await screen.findByRole('link', { name: 'Review offer' });
+    await waitFor(() => expect(loads).toBe(2));
+    expect(reviewLink()).toBeInTheDocument();
+
+    release();
+    expect(await screen.findByRole('link', { name: 'View event' })).toBeInTheDocument();
+  });
+
+  it('offers no review once the deadline has passed, and asks for no plans', async () => {
+    const calls = quiet([offerNote(5, -600_000)]);
+    renderApp('/inbox');
+
+    expect(await screen.findByRole('link', { name: 'View event' })).toBeInTheDocument();
+    expect(reviewLink()).toBeNull();
+    await settle();
+    expect(calls.some((c) => c.path.startsWith('/api/events'))).toBe(false);
+  });
+
+  const ivy = {
+    id: '22222222-2222-4222-8222-222222222222',
+    // Names are user text: this one must show as it's written.
+    displayName: '<b>Ivy</b>',
+    avatarUrl: 'https://cdn.discordapp.com/embed/avatars/2.png',
+  };
+  const accepted = note(7, {
+    type: 'FRIEND_ACCEPTED',
+    eventId: null,
+    payload: { friendId: ivy.id },
+  });
+
+  const withFriends = (friends: () => Response) =>
+    signedIn((call) => {
+      if (call.method === 'POST') return new Response(null, { status: 204 });
+      if (call.path === '/api/friends') return friends();
+      if (call.path.startsWith('/api/notifications')) return page([accepted], 1);
+      return undefined;
+    });
+
+  it('names the friend who accepted your invite, as plain text', async () => {
+    withFriends(() => envelope('PERSON_LIST', { people: [ivy] }));
+    renderApp('/inbox');
+
+    const text = await screen.findByText('<b>Ivy</b> accepted your friend invite.', {
+      exact: false,
+    });
+    expect(text.querySelector('b')).toBeNull();
+  });
+
+  it.each<[string, () => Response]>([
+    ['they aren’t in your friends list', () => envelope('PERSON_LIST', { people: [] })],
+    ['your friends can’t be loaded', () => jsonResponse(errorEnvelope, 500)],
+  ])('names nobody when %s', async (_, friends) => {
+    const calls = withFriends(friends);
+    renderApp('/inbox');
+
+    await waitFor(() => expect(calls.some((c) => c.path === '/api/friends')).toBe(true));
+    await settle();
+    expect(screen.getByRole('listitem')).toHaveTextContent(
+      'A friend invite you sent was accepted.',
+    );
+  });
+
+  it('asks for no friends list when no invite was accepted', async () => {
+    const calls = quiet([note(5)]);
+    renderApp('/inbox');
+
+    await screen.findByText(/was cancelled/);
+    await settle();
+    expect(calls.some((c) => c.path === '/api/friends')).toBe(false);
+  });
+
+  it('goes straight to the event offline, which says it needs a connection', async () => {
+    const calls = quiet([note(5)]);
+    const router = renderApp('/inbox');
+    const link = await screen.findByRole('link', { name: 'View event' });
+
+    // The signal drops while the Inbox is open.
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    act(() => onlineManager.setOnline(false));
+    fireEvent.click(link);
+
+    await waitFor(() => expect(router.state.location.pathname).toBe(`/events/${EVENT_ID}`));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'You’re offline. This needs a connection.',
+    );
+    expect(calls.some((c) => c.path === `/api/events/${EVENT_ID}`)).toBe(false);
   });
 
   it('takes the dots off with Mark all read, and keeps the keyboard on the button', async () => {

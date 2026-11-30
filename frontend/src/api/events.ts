@@ -67,9 +67,10 @@ export function useEventFeed(filters: FeedFilters = {}, enabled = true) {
  * plans and the side cards: every page of it, so that the counts are right. The service worker keeps
  * these responses for reading offline.
  */
-export function usePlans() {
+export function usePlans(enabled = true) {
   return useQuery({
     queryKey: [...events, 'list', 'plans'],
+    enabled,
     // Let the first request go out without a connection, so the saved copy can answer it (the default
     // would pause it until we're back online).
     networkMode: 'offlineFirst',
