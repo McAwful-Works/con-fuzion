@@ -43,7 +43,7 @@ Finished in M5 and M6, once maintenance mode and the infrastructure exist.
      notice that `/api/push/key` changed (see `docs/backlog.md`). Push services refuse the new key's pushes to those
      subscriptions, so the sender marks those notifications `FAILED` (the inbox still has them), and deletes a
      subscription only if its push service answers 404 or 410. Until the client check exists, each user has to turn
-     push off and on again in Settings to subscribe with the new key; tell users to do that.
+     push off and on again on the You page to subscribe with the new key; tell users to do that.
   4. If the old private key leaked, also delete every subscription, `DELETE FROM push_subscription;`, so the sender
      stops trying old-key subscriptions. That doesn't stop the push services accepting the old key: whoever holds it
      and a browser's endpoint can push to that browser until it unsubscribes, which today happens only when the user
