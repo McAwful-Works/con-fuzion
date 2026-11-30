@@ -66,7 +66,10 @@ this file is a one-glance summary. Issues for M2–M7 are written as each milest
 | | Inbox start times in the event's time zone, and no "Accept before…" on an answered offer | done | #175 → #194 |
 | | The event page keeps room for the spot counts (without it, end-to-end test 43 failed at random), then warns that an event is full before they do | done | #191, #193 → #195; #196 → #197 |
 | | A failed background refetch of `/me` (other than maintenance's 503) keeps the open page and what's typed in it (`security`) | done | #182 → #199 |
-| | Owner decisions: removed guests, audit log names, card times, "You" or "Settings" | todo | #177 |
+| | Owner decisions: removed guests, audit log names, card times, "You" or "Settings" | done | #177 |
+| | An Inbox entry for someone the host removes (`security`) | todo | #201 |
+| | The audit log's IDs link to the Users search (`security`) | todo | #202 |
+| | "You" is the page's name everywhere | todo | #203 |
 | **M6** AWS deploy | Container image: multi-stage `Dockerfile`, non-root, image build and Trivy scan in CI | done | #102 → #108 |
 | | Terraform bootstrap (state, GitHub OIDC roles), then the account baseline (CloudTrail, GuardDuty, alarms, budget) (split in two) | done | #103 → #109, #110 |
 | | Network, Aurora, Valkey and the secret containers (waits on the owner applying `infra/bootstrap`) | todo | #104 |
