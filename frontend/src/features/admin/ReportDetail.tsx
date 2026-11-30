@@ -48,8 +48,9 @@ function EventActions({ eventId }: { eventId: string }) {
   const [done, setDone] = useState('');
   const clear = () => setDone('');
   const gone = () => {
-    // Not in place of an action's own message, whose button may go a moment after it.
-    setDone((now) => now || 'That action doesn’t apply to this event now.');
+    // Not in place of an action's own message while it's true: its button goes a moment after it.
+    const ours = cancelled ? 'Event cancelled.' : hidden ? 'Event hidden.' : 'Event unhidden.';
+    setDone((now) => (now === ours ? now : 'That action doesn’t apply to this event now.'));
     doneRef.current?.focus();
   };
   const finish = (close: () => void, message: string) => ({

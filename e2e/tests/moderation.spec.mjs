@@ -400,6 +400,17 @@ test.describe('reports and hidden events', () => {
       expect(await scrollY()).toBe(at);
     };
 
+    const backFromEvent = async (y) => {
+      await page.getByRole('link', { name: 'Open event' }).evaluate((link) => link.click());
+      await expect(page.getByRole('heading', { level: 1, name: title })).toBeVisible();
+      await page.goBack();
+      await expect(heading(first)).toBeVisible();
+      await expect.poll(scrollY).toBe(y);
+      await page.waitForTimeout(300);
+      await expect(heading(first)).toBeInViewport({ ratio: 1 });
+      expect(await scrollY()).toBe(y);
+    };
+
     // The last report, with the page at its end.
     await page.goto('/admin');
     await expect(entry(first)).toBeVisible();
@@ -409,7 +420,12 @@ test.describe('reports and hidden events', () => {
     await opens(first, at);
     expect((await page.getByRole('article').boundingBox()).height).toBeGreaterThan(768);
 
-    // From the end of the room made for it, to others: not yet loaded, and loaded.
+    // Open the event and come back, as a normal review step: the report is at its top again, with the page
+    // at the end of the room made for it.
+    at = await toEnd();
+    await backFromEvent(at);
+
+    // From the end of that room, to others: not yet loaded, and loaded.
     at = await toEnd();
     await choose(900_039);
     await opens(900_039, at);
@@ -417,16 +433,10 @@ test.describe('reports and hidden events', () => {
     await choose(first);
     await opens(first, at);
 
-    // Open the event and come back, as a normal review step: the report is at its top again.
+    // And from well before its end.
     await page.evaluate(() => window.scrollTo(0, 600));
     await page.waitForTimeout(300);
-    await page.getByRole('link', { name: 'Open event' }).evaluate((link) => link.click());
-    await expect(page.getByRole('heading', { level: 1, name: title })).toBeVisible();
-    await page.goBack();
-    await expect(heading(first)).toBeVisible();
-    await expect.poll(scrollY).toBe(600);
-    await page.waitForTimeout(300);
-    await expect(heading(first)).toBeInViewport({ ratio: 1 });
+    await backFromEvent(600);
 
     // A queue shorter than the reports: from further down one, to the other.
     copies = 2;

@@ -478,6 +478,22 @@ describe('a report', () => {
       expect(screen.getByText(GONE)).toHaveFocus();
     });
 
+    it('doesn’t keep a message that’s no longer true when its button goes', async () => {
+      let current: unknown = on;
+      await openEventReport(() => envelope('EVENT', current));
+      await waitFor(() => expect(actions()).toHaveLength(2));
+      current = hiddenEvent;
+      await act('Hide event', 'Hide', { label: /Reason/, text: 'Not a public space' });
+      const unhide = await screen.findByRole('button', { name: 'Unhide event' });
+      expect(screen.getByText('Event hidden.')).toBeInTheDocument();
+      unhide.focus();
+      current = on;
+      fireEvent(window, new Event('visibilitychange'));
+
+      await waitFor(() => expect(unhide).not.toBeInTheDocument());
+      expect(screen.getByText(GONE)).toHaveFocus();
+    });
+
     it('moves no focus when a button goes that doesn’t have it', async () => {
       let current: unknown = on;
       await openEventReport(() => envelope('EVENT', current));
@@ -818,6 +834,30 @@ describe('user search', () => {
         expect(screen.getByRole('button', { name: 'Unsuspend Rowdy' })).toBeInTheDocument();
       }
       expect(writes(calls).map((c) => c.path)).toEqual([SUSPEND, SUSPEND]);
+    });
+
+    it('doesn’t keep a message that’s no longer true when its button goes', async () => {
+      let current: AdminUser = rowdy;
+      signedIn(moderator, ({ method, path }) => {
+        if (method === 'GET' && path === '/api/admin/users?q=rowdy') return found([current]);
+        if (path !== `/api/admin/users/${USER_ID}/suspend`) return undefined;
+        current = suspended;
+        return noContent();
+      });
+      await openAdmin('/admin/users?q=rowdy');
+      fireEvent.click(await screen.findByRole('button', { name: 'Suspend Rowdy' }));
+      const until = screen.getByLabelText('Suspended until');
+      fireEvent.change(until, { target: { value: localDay(1) } });
+      fireEvent.change(screen.getByLabelText(/Reason/), { target: { value: 'Threats' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Suspend' }));
+      expect(await screen.findByText('Rowdy is suspended.')).toBeInTheDocument();
+      const unsuspend = screen.getByRole('button', { name: 'Unsuspend Rowdy' });
+      unsuspend.focus();
+      current = rowdy;
+      fireEvent(window, new Event('visibilitychange'));
+
+      await waitFor(() => expect(unsuspend).not.toBeInTheDocument());
+      expect(screen.getByText('The suspension of Rowdy is no longer in force.')).toHaveFocus();
     });
 
     it('sends nothing when dismissed, and returns focus to its button', async () => {

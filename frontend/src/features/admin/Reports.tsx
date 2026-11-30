@@ -39,9 +39,11 @@ function usePanelInView(desktop: boolean, reportId: string | undefined) {
       const inView = grid.offsetHeight - Math.max(0, below);
       grid.style.minHeight = `${Math.max(start + height, inView)}px`;
     };
+    /** Where in the grid the panel starts: where the page is now, if it's past the grid's top. */
+    const offset = () => Math.max(0, GAP - grid.getBoundingClientRect().top);
     const begin = () => {
       top = GAP;
-      start = Math.max(0, GAP - grid.getBoundingClientRect().top);
+      start = offset();
       last = window.scrollY;
       place();
     };
@@ -51,13 +53,21 @@ function usePanelInView(desktop: boolean, reportId: string | undefined) {
       last = window.scrollY;
       place();
     };
+    const fresh = grid.style.minHeight === '';
     begin();
+    // Room for the page to go back to where it was, which may be past its natural end. What isn't needed
+    // goes in the first frame.
+    if (fresh) grid.style.minHeight = `${grid.offsetHeight + panel.offsetHeight}px`;
     // A frame's callbacks come after its scroll events, so the restoration's has been seen by then.
     const frame = requestAnimationFrame(() => {
       settled = true;
       begin();
     });
-    const resized = new ResizeObserver(place);
+    const resized = new ResizeObserver(() => {
+      // Still showing its top, so the page may have moved while the report loaded.
+      if (top === GAP) start = offset();
+      place();
+    });
     resized.observe(panel);
     window.addEventListener('scroll', onScroll, { passive: true });
     window.addEventListener('resize', place);
