@@ -1427,8 +1427,8 @@ describe('the audit log', () => {
       expect(screen.getByRole('searchbox')).toHaveValue(id);
       expect(calls.map((c) => c.path)).toContain(`/api/admin/users?q=${id}`);
       // The search's own offer, for a Discord ID that no account has.
-      expect(screen.queryByRole('button', { name: `Ban Discord ID ${id}` }) !== null).toBe(
-        id === BAN_ID,
+      expect(screen.queryAllByRole('button', { name: `Ban Discord ID ${id}` })).toHaveLength(
+        id === BAN_ID ? 1 : 0,
       );
     });
   });
