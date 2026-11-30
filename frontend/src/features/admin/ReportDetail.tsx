@@ -40,7 +40,9 @@ function EventActions({ eventId }: { eventId: string }) {
   // Until it's known how the event stands, everything is offered: the server does nothing for an
   // action that no longer applies. That includes an event this moderator can't open, as when the only
   // report of it is their own (D-015).
-  const cancelled = event.isSuccess && event.data.status === 'CANCELLED';
+  const state = event.isSuccess ? event.data : undefined;
+  const cancelled = state?.status === 'CANCELLED';
+  const hidden = state && state.hiddenReason !== null;
   const reason = { label: 'Reason (the host reads it)', max: REASON_MAX, required: true };
   // One message for all three, so an earlier "hidden" can't sit beside a later "unhidden".
   const [done, setDone] = useState('');
@@ -64,7 +66,7 @@ function EventActions({ eventId }: { eventId: string }) {
           label="Hide event"
           confirm="Hide"
           mutation={hide}
-          offered={!cancelled}
+          offered={!cancelled && hidden !== true}
           fallbackRef={doneRef}
           note={reason}
           onOpen={clear}
@@ -78,7 +80,7 @@ function EventActions({ eventId }: { eventId: string }) {
           label="Unhide event"
           confirm="Unhide"
           mutation={unhide}
-          offered={!cancelled}
+          offered={!cancelled && hidden !== false}
           fallbackRef={doneRef}
           onOpen={clear}
           onSubmit={(_, close) => unhide.mutate(undefined, finish(close, 'Event unhidden.'))}
@@ -89,6 +91,8 @@ function EventActions({ eventId }: { eventId: string }) {
           </p>
         </ModAction>
         <ModAction
+          // Beside Unhide, or on its own.
+          className={hidden === false ? 'col-span-full' : ''}
           label="Cancel event"
           confirm="Cancel it"
           mutation={cancel}

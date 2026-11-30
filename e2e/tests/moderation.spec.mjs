@@ -337,6 +337,45 @@ test.describe('reports and hidden events', () => {
     }
   });
 
+  test('66. cancelling a reported event takes its actions away, and keeps the message and the focus', async ({
+    join,
+  }) => {
+    const admin = await joinAdmin(join);
+    const { con, host, guests } = await crowd(join, 1);
+    const title = `Cancelled report ${host.user.id}`;
+    const id = await createEvent(host, { title, audience: { guilds: [con.name] } });
+    const sent = await apiWrite(guests[0], 'POST', '/reports', {
+      targetType: 'EVENT',
+      targetId: id,
+      reason: 'UNSAFE',
+      note: null,
+    });
+    expect(sent.status()).toBe(204);
+    const { page } = admin;
+    const actions = page.getByRole('button', { name: /^(Hide|Unhide|Cancel) event$/ });
+
+    await page.goto('/admin');
+    await openReport(admin, `Event: ${title}`);
+    const detail = page.getByRole('article');
+    await expect(detail.getByRole('button', { name: 'Cancel event' })).toBeVisible();
+    // With the keyboard, so a lost focus would strand it at the top of the page.
+    await detail.getByRole('button', { name: 'Cancel event' }).press('Enter');
+    const form = detail.getByRole('form', { name: 'Cancel event' });
+    await form.getByLabel('Reason (the host reads it)').fill('Not a public space.');
+    await form.getByRole('button', { name: 'Cancel it' }).press('Enter');
+    const message = detail.getByText('Event cancelled.');
+    await expect(actions).toHaveCount(0);
+    await expect(message).toBeVisible();
+    await expect(message).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(detail.getByRole('button', { name: 'Resolve report' })).toBeFocused();
+
+    // And when it's opened again.
+    await page.reload();
+    await expect(detail.getByRole('button', { name: 'Resolve report' })).toBeVisible();
+    await expect(actions).toHaveCount(0);
+  });
+
   test('50. users and the audit log are tables on desktop and cards on a phone', async ({
     join,
   }) => {

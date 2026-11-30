@@ -293,6 +293,146 @@ describe('a report', () => {
     expect(screen.queryByText('Event unhidden.')).toBeNull();
   });
 
+  describe('about an event whose state is known', () => {
+    const EVENT = `/api/events/${EVENT_ID}`;
+    const on = { id: EVENT_ID, status: 'PUBLISHED', hiddenReason: null };
+    const hiddenEvent = { ...on, hiddenReason: 'Not a public space' };
+    const cancelled = { ...on, status: 'CANCELLED' };
+    const actions = () => screen.queryAllByRole('button', { name: /^(Hide|Unhide|Cancel) event$/ });
+
+    /** The report page; `event` answers each read of the event, and any action is a 204. */
+    async function openEventReport(event: () => Response | undefined) {
+      signedIn(moderator, ({ method, path }) => {
+        if (method !== 'GET') return noContent();
+        if (path === '/api/admin/reports/12') return envelope('REPORT', eventReport);
+        return path === EVENT ? event() : undefined;
+      });
+      await openAdmin('/admin/reports/12');
+      await screen.findByRole('heading', { name: 'Report 12' });
+    }
+
+    it('offers nothing to do to a cancelled event, though the report can be resolved', async () => {
+      await openEventReport(() => envelope('EVENT', cancelled));
+      await waitFor(() => expect(actions()).toEqual([]));
+      expect(screen.getByRole('button', { name: 'Resolve report' })).toBeInTheDocument();
+    });
+
+    it.each([403, 404, 500])('offers all three when the event answers %i', async (status) => {
+      let asked = false;
+      await openEventReport(() => {
+        asked = true;
+        return failure(status);
+      });
+      await waitFor(() => expect(asked).toBe(true));
+      expect(actions()).toHaveLength(3);
+      expect(screen.queryByRole('alert')).toBeNull();
+    });
+
+    it('offers all three while the event loads', async () => {
+      signedIn(moderator, ({ path }) =>
+        path === '/api/admin/reports/12' ? envelope('REPORT', eventReport) : undefined,
+      );
+      const answerNow = globalThis.fetch;
+      let load: (() => void) | undefined;
+      vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) =>
+        String(input) === EVENT
+          ? new Promise<Response>((resolve) => {
+              load = () => resolve(envelope('EVENT', hiddenEvent));
+            })
+          : answerNow(input, init),
+      );
+      await openAdmin('/admin/reports/12');
+      await waitFor(() => expect(load).toBeDefined());
+      expect(actions()).toHaveLength(3);
+      load!();
+      await waitFor(() => expect(actions()).toHaveLength(2));
+    });
+
+    it.each([
+      ['Hide and Cancel', 'isn’t hidden', on, ['Hide event', 'Cancel event']],
+      ['Unhide and Cancel', 'is hidden', hiddenEvent, ['Unhide event', 'Cancel event']],
+      ['nothing', 'is hidden and cancelled', { ...hiddenEvent, status: 'CANCELLED' }, []],
+    ])('offers %s when the event %s', async (_, __, state, offered) => {
+      await openEventReport(() => envelope('EVENT', state));
+      await waitFor(() => expect(actions().map((b) => b.textContent)).toEqual(offered));
+    });
+
+    it.each([
+      ['Hide', on, hiddenEvent, 'Event hidden.', 'Unhide event'],
+      ['Unhide', hiddenEvent, on, 'Event unhidden.', 'Hide event'],
+    ])('%s gives way to its opposite, and keeps the message and the focus', async (...row) => {
+      const [verb, before, after, message, next] = row;
+      let current: unknown = before;
+      await openEventReport(() => envelope('EVENT', current));
+      await waitFor(() => expect(actions()).toHaveLength(2));
+      current = after;
+      const reason = { label: /Reason/, text: 'Not a public space' };
+      await act(`${verb} event`, verb, verb === 'Hide' ? reason : undefined);
+
+      await waitFor(() =>
+        expect(actions().map((b) => b.textContent)).toEqual([next, 'Cancel event']),
+      );
+      expect(screen.queryByRole('form')).toBeNull();
+      expect(screen.getByText(message)).toHaveFocus();
+      // The new button is a fresh one: nothing is opened or sent by the swap.
+      fireEvent.click(screen.getByRole('button', { name: next }));
+      expect(screen.getByRole('form', { name: next })).toBeInTheDocument();
+      expect(screen.queryByText(message)).toBeNull();
+    });
+
+    it('keeps an open Hide form when someone else hides it meanwhile', async () => {
+      let current: unknown = on;
+      await openEventReport(() => envelope('EVENT', current));
+      await waitFor(() => expect(actions()).toHaveLength(2));
+      fireEvent.click(screen.getByRole('button', { name: 'Hide event' }));
+      current = hiddenEvent;
+      fireEvent(window, new Event('visibilitychange'));
+
+      expect(await screen.findByRole('button', { name: 'Unhide event' })).toBeInTheDocument();
+      expect(screen.getByRole('form', { name: 'Hide event' })).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Never mind' }));
+      expect(actions().map((b) => b.textContent)).toEqual(['Unhide event', 'Cancel event']);
+      expect(document.body).not.toHaveFocus();
+    });
+
+    it('takes the actions away once it’s cancelled, and keeps the message and the focus', async () => {
+      let current = on;
+      await openEventReport(() => envelope('EVENT', current));
+      fireEvent.click(await screen.findByRole('button', { name: 'Cancel event' }));
+      current = cancelled;
+      fireEvent.change(screen.getByLabelText(/Reason/), { target: { value: 'Unsafe' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel it' }));
+
+      expect(await screen.findByText('Event cancelled.')).toHaveFocus();
+      await waitFor(() => expect(actions()).toEqual([]));
+      expect(screen.getByText('Event cancelled.')).toHaveFocus();
+    });
+
+    it('offers all three again when the state can’t be read after an action', async () => {
+      let answer = () => envelope('EVENT', cancelled);
+      await openEventReport(() => answer());
+      await waitFor(() => expect(actions()).toEqual([]));
+      answer = () => failure(500);
+      fireEvent(window, new Event('visibilitychange'));
+      await waitFor(() => expect(actions()).toHaveLength(3));
+    });
+
+    it('keeps an open form, and what’s in it, when someone else cancels it meanwhile', async () => {
+      let current = on;
+      await openEventReport(() => envelope('EVENT', current));
+      fireEvent.click(await screen.findByRole('button', { name: 'Hide event' }));
+      fireEvent.change(screen.getByLabelText(/Reason/), { target: { value: 'Unsafe' } });
+      current = cancelled;
+      fireEvent(window, new Event('visibilitychange'));
+
+      await waitFor(() => expect(actions()).toHaveLength(1));
+      expect(screen.getByLabelText(/Reason/)).toHaveValue('Unsafe');
+      fireEvent.click(screen.getByRole('button', { name: 'Never mind' }));
+      expect(actions()).toEqual([]);
+      expect(document.body).not.toHaveFocus();
+    });
+  });
+
   it('sends nothing when a form is dismissed, and returns focus to its button', async () => {
     const calls = await openReport(eventReport);
     // Not focused first: Safari doesn't focus a clicked button, and neither does fireEvent.
