@@ -265,9 +265,9 @@ class ModerationControllerIntegrationTest {
 	/**
 	 * Tests that nobody else gets a hidden event's reason (D-015 rule 10): a
 	 * moderator or an admin whose 2FA is off (a stored role but no authority), the
-	 * reporter, an attendee and a stranger get a 404. No list carries it, nor any
-	 * other response, even for a moderator who was going: only the host's own
-	 * hosting list does, as before.
+	 * reporter, an attendee and a stranger get a 404. For a moderator who was
+	 * going, neither the lists, the inbox, the report queue nor the spot counts
+	 * carry it. The host's own hosting list does, as before.
 	 */
 	@Test
 	void hiddenReasonReachesNobodyElse() throws Exception {
@@ -300,11 +300,15 @@ class ModerationControllerIntegrationTest {
 
 		for (var role : List.of("ROLE_MODERATOR", "ROLE_ADMIN")) {
 			for (var list : List.of("/api/events?scope=feed", "/api/events?scope=attending",
-					"/api/events?scope=hosting", "/api/notifications", "/api/admin/reports", path + "/spots"))
+					"/api/events?scope=hosting", "/api/notifications", "/api/admin/reports?status=DISMISSED",
+					path + "/spots"))
 				assertThat(content(get(list).with(as(moderator, role)), 200)).as(list + " as " + role)
 						.doesNotContain(REASON);
-			assertThat(content(get("/api/events?scope=attending").with(as(moderator, role)), 200))
-					.doesNotContain(event.publicId().toString());
+			for (var scope : List.of("feed", "attending"))
+				assertThat(content(get("/api/events?scope=" + scope).with(as(moderator, role)), 200))
+						.doesNotContain(event.publicId().toString());
+			assertThat(content(get("/api/admin/reports?status=DISMISSED").with(as(moderator, role)), 200))
+					.as("the queue has this event's report").contains(event.publicId().toString());
 			content(get(path + "/attendees").with(as(moderator, role)), 404);
 			content(post(path + "/rsvp").with(as(moderator, role)).with(csrf()), 404);
 			content(delete(path + "/rsvp").with(as(moderator, role)).with(csrf()), 404);
