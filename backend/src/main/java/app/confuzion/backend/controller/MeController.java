@@ -18,6 +18,8 @@
  */
 package app.confuzion.backend.controller;
 
+import java.util.function.Supplier;
+
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -27,6 +29,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import app.confuzion.backend.exception.UserGoneException;
 import app.confuzion.backend.model.record.GuildListResponse;
 import app.confuzion.backend.model.record.GuildResponse;
 import app.confuzion.backend.model.record.MeResponse;
@@ -34,12 +37,15 @@ import app.confuzion.backend.model.record.ResponseRecord;
 import app.confuzion.backend.model.record.UpdateGuildRequest;
 import app.confuzion.backend.model.record.UpdateGuildsRequest;
 import app.confuzion.backend.model.record.UpdateMeRequest;
+import app.confuzion.backend.service.SessionService;
 import app.confuzion.backend.service.UserService;
 import app.confuzion.backend.util.HttpUtil;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Pattern;
 
@@ -60,40 +66,53 @@ public class MeController {
 	private final UserService userService;
 
 	/**
+	 * The {@link SessionService}, to end the sessions of a user who no longer
+	 * exists.
+	 */
+	private final SessionService sessionService;
+
+	/**
 	 * Creates the controller.
 	 *
-	 * @param userService the {@link UserService}
+	 * @param userService    the {@link UserService}
+	 * @param sessionService the {@link SessionService}
 	 */
-	public MeController(UserService userService) {
+	public MeController(UserService userService, SessionService sessionService) {
 		this.userService = userService;
+		this.sessionService = sessionService;
 	}
 
 	/**
 	 * Returns the signed-in user's profile.
 	 *
 	 * @param authentication the session's {@link Authentication}
+	 * @param request        the {@link HttpServletRequest}
+	 * @param response       the {@link HttpServletResponse}
 	 * @return the {@link MeResponse} envelope
 	 */
 	@GetMapping
 	@Operation(summary = "Get the signed-in user's profile")
-	public ResponseRecord<MeResponse> getMe(@Parameter(hidden = true) Authentication authentication) {
-		return new ResponseRecord<>(
-				userService.getMe(HttpUtil.userId(authentication), authentication.getAuthorities()));
+	public ResponseRecord<MeResponse> getMe(@Parameter(hidden = true) Authentication authentication,
+			HttpServletRequest request, HttpServletResponse response) {
+		return endSessionIfUserGone(authentication, request, response,
+				() -> userService.getMe(HttpUtil.userId(authentication), authentication.getAuthorities()));
 	}
 
 	/**
 	 * Updates the signed-in user's settings.
 	 *
 	 * @param authentication the session's {@link Authentication}
-	 * @param request        the {@link UpdateMeRequest}
+	 * @param update         the {@link UpdateMeRequest}
+	 * @param request        the {@link HttpServletRequest}
+	 * @param response       the {@link HttpServletResponse}
 	 * @return the updated {@link MeResponse} envelope
 	 */
 	@PatchMapping
 	@Operation(summary = "Update the signed-in user's time zone or push setting", description = "A field that is missing or null leaves that setting unchanged.")
 	public ResponseRecord<MeResponse> updateMe(@Parameter(hidden = true) Authentication authentication,
-			@Valid @RequestBody UpdateMeRequest request) {
-		return new ResponseRecord<>(
-				userService.updateMe(HttpUtil.userId(authentication), authentication.getAuthorities(), request));
+			@Valid @RequestBody UpdateMeRequest update, HttpServletRequest request, HttpServletResponse response) {
+		return endSessionIfUserGone(authentication, request, response,
+				() -> userService.updateMe(HttpUtil.userId(authentication), authentication.getAuthorities(), update));
 	}
 
 	/**
@@ -142,5 +161,27 @@ public class MeController {
 			@Valid @RequestBody UpdateGuildRequest request) {
 		return new ResponseRecord<>(
 				userService.updateGuild(HttpUtil.userId(authentication), guildId, request.discoverable()));
+	}
+
+	/**
+	 * Calls the service, and when the session's user no longer exists, ends every
+	 * session of that user before the 401. Otherwise the cookie would stay valid
+	 * and the app could neither show a page nor offer to sign out (#171).
+	 *
+	 * @param authentication the session's {@link Authentication}
+	 * @param request        the {@link HttpServletRequest}
+	 * @param response       the {@link HttpServletResponse}
+	 * @param call           the service call
+	 * @return the {@link MeResponse} envelope
+	 * @throws UserGoneException when the user no longer exists
+	 */
+	private ResponseRecord<MeResponse> endSessionIfUserGone(Authentication authentication, HttpServletRequest request,
+			HttpServletResponse response, Supplier<MeResponse> call) {
+		try {
+			return new ResponseRecord<>(call.get());
+		} catch (UserGoneException e) {
+			sessionService.logoutEverywhere(request, response, authentication);
+			throw e;
+		}
 	}
 }
