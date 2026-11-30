@@ -508,6 +508,7 @@ class SecurityConfigIntegrationTest {
 			// The browser is told to drop the cookie, and no new session takes its place.
 			assertThat(response.headers().allValues("Set-Cookie"))
 					.anyMatch(header -> header.startsWith("SESSION=;") && header.contains("Max-Age=0"));
+			assertThat(cookie(response, "SESSION")).isNull();
 			assertThat(sessionRepository.findById(sessionId(session))).isNull();
 			assertThat(sessionRepository.findById(sessionId(otherDevice))).isNull();
 			assertThat(send("GET", "/api/me/guilds", session, null).statusCode()).isEqualTo(401);
