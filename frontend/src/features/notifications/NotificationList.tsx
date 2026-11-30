@@ -190,7 +190,7 @@ export function NotificationList() {
     const event = events.find(({ id }) => id === n.eventId);
     const made = Date.parse(n.createdAt);
     // `sentAt` is in whole seconds, so a copy from the offer's own second can be from before or after
-    // it. Before it you were on the waitlist, so anything else is from after.
+    // it. Just before it you were on the waitlist, so a copy that says anything else is taken as after.
     const sentAfter = sentAt >= made || (sentAt + 1000 > made && event?.myStatus !== 'WAITLISTED');
     return sentAfter && !(event && isOpenOffer(event));
   };
