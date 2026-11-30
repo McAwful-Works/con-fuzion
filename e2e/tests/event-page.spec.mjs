@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test } from './hooks.mjs';
 import { createEvent } from './social.mjs';
-import { crowd, joinEvent, openEvent, panel } from './rsvp.mjs';
+import { crowd, facts, joinEvent, openEvent, panel } from './rsvp.mjs';
 
 // The event page's layout (D-017), which unit tests can't see: jsdom applies no CSS.
 test.describe.configure({ timeout: 90_000 });
@@ -51,6 +51,46 @@ test('43. on a phone the action is a bar at the bottom of the screen; on desktop
   const title = await page.getByRole('heading', { level: 1 }).boundingBox();
   expect(card.x).toBeGreaterThan(title.x + title.width);
   expect(card.y).toBeLessThan(title.y + title.height);
+});
+
+test('63. on a phone, the spot counts arriving late move nothing, even with the page at its end', async ({
+  join,
+}) => {
+  const { con, host, guests } = await crowd(join, 1);
+  const [guest] = guests;
+  const id = await createEvent(host, {
+    title: `Late counts ${host.user.id.slice(-6)}`,
+    capacity: 3,
+    audience: { guilds: [con.name] },
+  });
+  const { page } = guest;
+  let release;
+  const held = new Promise((resolve) => (release = resolve));
+  await page.route('**/api/events/*/spots', async (route) => {
+    await held;
+    await route.continue();
+  });
+  await page.setViewportSize({ width: 375, height: 640 });
+  await openEvent(guest, id);
+  await expect(panel(guest).getByRole('button', { name: 'Join', exact: true })).toBeEnabled();
+
+  // Where the page's end is, and that at it the bar covers nothing: Report is above it.
+  const atTheEnd = async () => {
+    const bar = await page.locator('[data-actionbar]').boundingBox();
+    const report = await page.getByRole('button', { name: 'Report event' }).boundingBox();
+    expect(report.y + report.height).toBeLessThanOrEqual(bar.y);
+    return {
+      report: report.y,
+      height: await page.evaluate(() => document.documentElement.scrollHeight),
+    };
+  };
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  await expect(facts(guest).getByText(/Spots left/)).toHaveCount(0);
+  const before = await atTheEnd();
+
+  release();
+  await expect(facts(guest).getByText('Spots left: 2')).toBeVisible();
+  expect(await atTheEnd()).toEqual(before);
 });
 
 test('53. a confirmed guest downloads the .ics file under the real CSP; Google is asked for nothing first', async ({

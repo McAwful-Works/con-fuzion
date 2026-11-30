@@ -1,6 +1,7 @@
 import { onlineManager } from '@tanstack/react-query';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createQueryClient } from './api/queryClient';
 import type { components } from './api/schema';
 import { envelope, errorEnvelope, jsonResponse, me, mockApi, renderApp } from './test-utils';
 
@@ -147,6 +148,106 @@ describe('the facts card', () => {
     expect(facts().getByText('Hall B fountain')).toBeInTheDocument();
     expect(await facts().findByText('Full')).toBeInTheDocument();
     expect(facts().getByText('10 of 10 spots taken, 2 on the waitlist')).toBeInTheDocument();
+  });
+
+  describe('the spots row', () => {
+    const card = () => screen.getByRole('region', { name: 'Event details' });
+    // When, where, and (with the counts, or room for them) the spots.
+    const rows = () => card().childElementCount;
+
+    /** Holds every `/spots` answer back until the returned function is called. */
+    function holdSpots() {
+      const answer = fetch;
+      let release = () => {};
+      const held = new Promise<void>((resolve) => (release = resolve));
+      vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+        if (String(input).endsWith('/spots')) await held;
+        return answer(input, init);
+      });
+      return () => release();
+    }
+
+    /** Answers everything but `/spots`, which `spots` answers. */
+    function mockSpots(spots: () => Response) {
+      mockApi(({ path }) => {
+        if (path === '/api/me') return envelope('ME', me);
+        if (path.startsWith('/api/notifications'))
+          return envelope('NOTIFICATION_PAGE', { items: [], nextCursor: null, unreadCount: 0 });
+        if (path === `/api/events/${walk.id}`) return envelope('EVENT', walk);
+        return spots();
+      });
+    }
+    const failed = () => jsonResponse(errorEnvelope, 500);
+
+    afterEach(() => onlineManager.setOnline(true));
+
+    it('keeps room for the counts while they load, and says nothing', async () => {
+      mockSpots(() =>
+        envelope('SPOTS', {
+          capacity: 10,
+          confirmed: 3,
+          waitlisted: 0,
+          spotsLeft: 7,
+          myStatus: 'NONE',
+          myPosition: null,
+          offerExpiresAt: null,
+        } satisfies Spots),
+      );
+      const release = holdSpots();
+      renderApp(`/events/${walk.id}`);
+      await findTitle();
+      expect(rows()).toBe(3);
+      expect(card().lastElementChild).toHaveAttribute('aria-hidden', 'true');
+      expect(card().lastElementChild!.textContent.trim()).toBe('');
+
+      release();
+      expect(await facts().findByText('Spots left: 7')).toBeInTheDocument();
+      expect(facts().getByText('3 of 10 spots taken')).toBeInTheDocument();
+      expect(rows()).toBe(3);
+      expect(card().lastElementChild).not.toHaveAttribute('aria-hidden');
+    });
+
+    it('is gone once the counts can’t be loaded, and a later try doesn’t bring it back', async () => {
+      mockSpots(failed);
+      const queryClient = createQueryClient();
+      const release = holdSpots();
+      renderApp(`/events/${walk.id}`, queryClient);
+      await findTitle();
+      expect(rows()).toBe(3);
+      release();
+      await waitFor(() => expect(rows()).toBe(2));
+
+      // The next poll, held back so that it's seen loading.
+      const releaseAgain = holdSpots();
+      const spots = ['events', 'spots', walk.id];
+      act(() => void queryClient.refetchQueries({ queryKey: spots }));
+      await waitFor(() => expect(queryClient.isFetching({ queryKey: spots })).toBe(1));
+      expect(queryClient.getQueryState(spots)?.status).toBe('pending');
+      expect(rows()).toBe(2);
+      releaseAgain();
+      await waitFor(() => expect(queryClient.isFetching({ queryKey: spots })).toBe(0));
+      expect(rows()).toBe(2);
+    });
+
+    it('is left out while the request waits for a connection', async () => {
+      mockSpots(failed);
+      const queryClient = createQueryClient();
+      // The event was read before the signal dropped.
+      queryClient.setQueryData(['events', 'one', walk.id], walk);
+      queryClient.setQueryData(['me'], me);
+      onlineManager.setOnline(false);
+      renderApp(`/events/${walk.id}`, queryClient);
+      await findTitle();
+      expect(queryClient.getQueryState(['events', 'spots', walk.id])?.fetchStatus).toBe('paused');
+      expect(rows()).toBe(2);
+    });
+
+    it('is left out of a cancelled event', async () => {
+      const calls = open({ ...walk, status: 'CANCELLED' });
+      await findTitle();
+      expect(rows()).toBe(2);
+      expect(calls.some((c) => c.path.endsWith('/spots'))).toBe(false);
+    });
   });
 });
 

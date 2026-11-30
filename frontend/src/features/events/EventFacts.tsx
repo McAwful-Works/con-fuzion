@@ -40,10 +40,19 @@ function SpotsFact({ spots }: { spots: Spots }) {
   );
 }
 
+/** Room for the counts while they load, as tall as `SpotsFact`, so the page doesn't move when they arrive. */
+function SpotsRoom() {
+  return (
+    <div aria-hidden="true" className="animate-pulse">
+      <Fact icon={Users} title="&nbsp;" note="&nbsp;" />
+    </div>
+  );
+}
+
 /** When (in the event's zone, plus yours when it differs), where, and the live spot counts. */
 export function EventFacts({ event }: { event: Event }) {
   const times = eventTimes(event, useViewerZone());
-  const spots = useSpots(event).data;
+  const { data: spots, isLoading, isFetchedAfterMount } = useSpots(event);
   const day = new Intl.DateTimeFormat(undefined, {
     timeZone: event.timeZone,
     weekday: 'long',
@@ -67,7 +76,13 @@ export function EventFacts({ event }: { event: Event }) {
         }
       />
       {/* A cancelled event has no spots to watch. */}
-      {event.status === 'PUBLISHED' && spots && <SpotsFact spots={spots} />}
+      {event.status === 'PUBLISHED' &&
+        (spots ? (
+          <SpotsFact spots={spots} />
+        ) : (
+          // Only for the first try: after it has failed, the polls would add and remove the row.
+          isLoading && !isFetchedAfterMount && <SpotsRoom />
+        ))}
     </section>
   );
 }
