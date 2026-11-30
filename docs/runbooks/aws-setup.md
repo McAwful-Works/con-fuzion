@@ -126,14 +126,17 @@ branch from using an environment, and so its role. On `production`, leave **Prev
 only reviewer. The repo's `v*` tag ruleset (D-009) already limits who can create a release tag, which is the other
 half of what keeps prod deploys yours.
 
+On **both**, turn off **Allow administrators to bypass configured protection rules**. It's on by default, and with
+it an admin's token could skip `production`'s approval. You can still approve as the reviewer.
+
 List both environments and their rules, to check them before you apply:
 ```powershell
-gh api repos/McAwful-Works/con-fuzion/environments --jq '.environments[] | {name, deployment_branch_policy, rules: [.protection_rules[] | {type, reviewers: [.reviewers[]?.reviewer.login]}]} | tojson'
+gh api repos/McAwful-Works/con-fuzion/environments --jq '.environments[] | {name, can_admins_bypass, deployment_branch_policy, rules: [.protection_rules[] | {type, reviewers: [.reviewers[]?.reviewer.login]}]} | tojson'
 gh api repos/McAwful-Works/con-fuzion/environments/staging/deployment-branch-policies --jq '.branch_policies[] | {type, name} | tojson'
 gh api repos/McAwful-Works/con-fuzion/environments/production/deployment-branch-policies --jq '.branch_policies[] | {type, name} | tojson'
 ```
-- The first prints one line for `staging` and one for `production`. Both have `"custom_branch_policies":true`, and
-  `production` also has a `required_reviewers` rule with your GitHub login.
+- The first prints one line for `staging` and one for `production`. Both have `"can_admins_bypass":false` and
+  `"custom_branch_policies":true`, and `production` also has a `required_reviewers` rule with your GitHub login.
 - The second prints only `main`, with type `branch`. The third prints only `v*`, with type `tag`. A `404` from either
   means that environment doesn't exist, or allows any branch and tag.
 
