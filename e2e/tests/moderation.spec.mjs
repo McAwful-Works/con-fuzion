@@ -317,7 +317,10 @@ test.describe('reports and hidden events', () => {
         }).toPass({ timeout: 15_000 });
       await wheelTo(detail.getByRole('button', { name: 'Resolve report' }), 250);
       // Without going all the way to the end of the queue.
-      expect(await page.evaluate(() => window.scrollY)).toBeLessThan(3000);
+      const left = await page.evaluate(
+        () => document.documentElement.scrollHeight - window.innerHeight - window.scrollY,
+      );
+      expect(left).toBeGreaterThan(500);
       await wheelTo(detail.getByRole('link', { name: 'Back to reports' }), -250);
 
       // With the keyboard, from the first link to the last button.
