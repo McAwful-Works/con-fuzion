@@ -128,10 +128,10 @@ class ModerationControllerIntegrationTest {
 	/**
 	 * Tests that a hidden event vanishes for an attendee and an audience member
 	 * everywhere they could see it, and for a moderator without MFA, while its host
-	 * and moderators still see it. Moderators see its location but can't join it,
-	 * and only the host sees the reason. Attendees keep their RSVPs and hear
-	 * nothing; the host gets {@code EVENT_HIDDEN} with the reason. Hiding again and
-	 * unhiding again change nothing; unhiding notifies nobody.
+	 * and moderators still see it, with the reason. Moderators see its location but
+	 * can't join it. Attendees keep their RSVPs and hear nothing; the host gets
+	 * {@code EVENT_HIDDEN} with the reason. Hiding again and unhiding again change
+	 * nothing; unhiding notifies nobody.
 	 */
 	@Test
 	void hiddenEventIsVisibleOnlyToItsHostAndModerators() throws Exception {
@@ -171,7 +171,7 @@ class ModerationControllerIntegrationTest {
 		for (var role : List.of("ROLE_MODERATOR", "ROLE_ADMIN")) {
 			var asModerator = content(get(path).with(as(moderator, role)), 200);
 			assertThat(JsonPath.<String>read(asModerator, "$.body.location")).isEqualTo("Hall A");
-			assertThat(JsonPath.<Object>read(asModerator, "$.body.hiddenReason")).isNull();
+			assertThat(JsonPath.<String>read(asModerator, "$.body.hiddenReason")).isEqualTo(REASON);
 			assertThat(status(get(path + "/spots").with(as(moderator, role)))).isEqualTo(200);
 			assertThat(status(get(path + "/attendees").with(as(moderator, role)))).isEqualTo(404);
 		}
@@ -211,14 +211,12 @@ class ModerationControllerIntegrationTest {
 		var path = "/api/events/" + event.publicId();
 		assertThat(status(get(path).with(as(moderator, "ROLE_MODERATOR")))).isEqualTo(404);
 
-		jdbcTemplate.update(
-				"INSERT INTO report (reporter_id, target_type, target_id, reason, status, handled_at) "
-						+ "VALUES (?, 'EVENT', ?, 'SPAM', 'DISMISSED', now())",
-				fixtures.user("Reporter"), event.publicId());
+		report(event, fixtures.user("Reporter"));
 
 		var asModerator = content(get(path).with(as(moderator, "ROLE_MODERATOR")), 200);
 		assertThat(JsonPath.<String>read(asModerator, "$.body.location")).isEqualTo("Hall A");
 		assertThat(JsonPath.<String>read(asModerator, "$.body.myStatus")).isEqualTo("NONE");
+		assertThat(JsonPath.<Object>read(asModerator, "$.body.hiddenReason")).as("reported, not hidden").isNull();
 		assertThat(status(get(path).with(as(moderator)))).isEqualTo(404);
 		assertThat(status(get(path).with(login(fixtures.user("Stranger"))))).isEqualTo(404);
 
@@ -235,6 +233,89 @@ class ModerationControllerIntegrationTest {
 				.isEqualTo(404);
 		assertThat(status(get("/api/events/" + blocking.publicId()).with(as(moderator, "ROLE_MODERATOR"))))
 				.as("another moderator").isEqualTo(200);
+	}
+
+	/**
+	 * Tests that a moderator and an admin who can see the event anyway (they're in
+	 * its audience) get the reason only while it's hidden (D-015 rule 10): null
+	 * before the hide, also once it's reported and so under moderation, and null
+	 * after the unhide. It's the same for the host.
+	 */
+	@Test
+	void hiddenReasonIsOnlyThereWhileTheEventIsHidden() throws Exception {
+		var host = fixtures.user("Host");
+		var moderator = fixtures.user("Moderator");
+		var event = fixtures.rsvpEvent(host, null, "now() + interval '1 day'", "NULL");
+		fixtures.audience(event.id(), "USER", null, null, moderator);
+		var readers = List.of(login(host), as(moderator, "ROLE_MODERATOR"), as(moderator, "ROLE_ADMIN"));
+
+		for (var reader : readers)
+			assertThat(hiddenReason(event, reader)).as("visible").isNull();
+		report(event, fixtures.user("Reporter"));
+		for (var reader : readers)
+			assertThat(hiddenReason(event, reader)).as("reported").isNull();
+		assertThat(status(hide(event).with(as(moderator, "ROLE_MODERATOR")))).isEqualTo(204);
+		for (var reader : readers)
+			assertThat(hiddenReason(event, reader)).as("hidden").isEqualTo(REASON);
+		assertThat(status(unhide(event).with(as(moderator, "ROLE_MODERATOR")))).isEqualTo(204);
+		for (var reader : readers)
+			assertThat(hiddenReason(event, reader)).as("unhidden").isNull();
+	}
+
+	/**
+	 * Tests that nobody else gets a hidden event's reason (D-015 rule 10): a
+	 * moderator or an admin whose 2FA is off (a stored role but no authority), the
+	 * reporter, an attendee and a stranger get a 404. For a moderator who was
+	 * going, neither the lists, the inbox, the report queue nor the spot counts
+	 * carry it. The host's own hosting list does, as before.
+	 */
+	@Test
+	void hiddenReasonReachesNobodyElse() throws Exception {
+		var host = fixtures.user("Host");
+		var reporter = fixtures.user("Reporter");
+		var attendee = fixtures.user("Attendee");
+		var moderator = fixtures.user("Moderator");
+		var event = fixtures.rsvpEvent(host, null, "now() + interval '1 day'", "NULL");
+		for (var user : List.of(reporter, attendee, moderator))
+			fixtures.audience(event.id(), "USER", null, null, user);
+		confirm(event, attendee);
+		confirm(event, moderator);
+		report(event, reporter);
+		assertThat(status(hide(event).with(as(fixtures.user("Hider"), "ROLE_MODERATOR")))).isEqualTo(204);
+
+		var path = "/api/events/" + event.publicId();
+		var others = new LinkedHashMap<String, UUID>();
+		for (var role : List.of("MODERATOR", "ADMIN")) {
+			var withoutMfa = fixtures.user("No MFA");
+			jdbcTemplate.update("INSERT INTO user_role (user_id, role) VALUES (?, ?)", withoutMfa, role);
+			others.put(role + " without MFA", withoutMfa);
+		}
+		others.put("reporter", reporter);
+		others.put("attendee", attendee);
+		others.put("stranger", fixtures.user("Stranger"));
+		for (var other : others.entrySet()) {
+			content(get(path).with(as(other.getValue())), 404);
+			assertThat(notifications(other.getValue())).as(other.getKey()).noneMatch(row -> row.contains(REASON));
+		}
+
+		for (var role : List.of("ROLE_MODERATOR", "ROLE_ADMIN")) {
+			for (var list : List.of("/api/events?scope=feed", "/api/events?scope=attending",
+					"/api/events?scope=hosting", "/api/notifications", "/api/admin/reports?status=DISMISSED",
+					path + "/spots"))
+				assertThat(content(get(list).with(as(moderator, role)), 200)).as(list + " as " + role)
+						.doesNotContain(REASON);
+			for (var scope : List.of("feed", "attending"))
+				assertThat(content(get("/api/events?scope=" + scope).with(as(moderator, role)), 200))
+						.doesNotContain(event.publicId().toString());
+			assertThat(content(get("/api/admin/reports?status=DISMISSED").with(as(moderator, role)), 200))
+					.as("the queue has this event's report").contains(event.publicId().toString());
+			content(get(path + "/attendees").with(as(moderator, role)), 404);
+			content(post(path + "/rsvp").with(as(moderator, role)).with(csrf()), 404);
+			content(delete(path + "/rsvp").with(as(moderator, role)).with(csrf()), 404);
+		}
+		assertThat(notifications(moderator)).noneMatch(row -> row.contains(REASON));
+		assertThat(fixtures.rsvpStatus(event.id(), moderator)).isEqualTo("CONFIRMED");
+		assertThat(content(get("/api/events?scope=hosting").with(login(host)), 200)).contains(REASON);
 	}
 
 	/**
@@ -383,6 +464,28 @@ class ModerationControllerIntegrationTest {
 		jdbcTemplate.update("INSERT INTO rsvp (event_id, user_id, status) VALUES (?, ?, 'CONFIRMED')", event.id(),
 				userId);
 		jdbcTemplate.update("UPDATE event SET confirmed_count = confirmed_count + 1 WHERE id = ?", event.id());
+	}
+
+	/**
+	 * Adds a report of an event, already dismissed.
+	 *
+	 * @param event    the event
+	 * @param reporter the reporter
+	 */
+	private void report(SeededEvent event, UUID reporter) {
+		jdbcTemplate.update("INSERT INTO report (reporter_id, target_type, target_id, reason, status, handled_at) "
+				+ "VALUES (?, 'EVENT', ?, 'SPAM', 'DISMISSED', now())", reporter, event.publicId());
+	}
+
+	/**
+	 * Returns the {@code hiddenReason} a user gets on an event they can see.
+	 *
+	 * @param event the event
+	 * @param user  the signed-in user
+	 * @return the reason, or {@code null}
+	 */
+	private String hiddenReason(SeededEvent event, OAuth2LoginRequestPostProcessor user) throws Exception {
+		return JsonPath.read(content(get("/api/events/" + event.publicId()).with(user), 200), "$.body.hiddenReason");
 	}
 
 	/**

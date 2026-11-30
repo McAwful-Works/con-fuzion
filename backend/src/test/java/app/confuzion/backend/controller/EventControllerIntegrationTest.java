@@ -445,9 +445,9 @@ class EventControllerIntegrationTest {
 	}
 
 	/**
-	 * Tests that only the host sees the moderator's reason while their event is
-	 * hidden (D-015), and that the host's own edit can't write the moderation
-	 * columns back.
+	 * Tests that the host sees the moderator's reason while their event is hidden,
+	 * and a friend doesn't (D-015 rule 10), and that the host's own edit can't
+	 * write the moderation columns back.
 	 */
 	@Test
 	void hostSeesTheHiddenReasonAndCantClearIt() throws Exception {

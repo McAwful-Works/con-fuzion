@@ -17,11 +17,12 @@ function listChanges(changes: Change[]): string {
 }
 
 /**
- * What a notification says, from its payload alone (D-014 rule 8): the event title as it was when the
- * notification was made, plus what happened. No location or name is ever in a payload, and the title
- * is user text, so it only ever goes into plain text.
+ * What a notification says, from its payload (D-014 rule 8): the event title as it was when the
+ * notification was made, plus what happened. No location or name is ever in a payload; `friendName`
+ * is the Inbox's own lookup for a friend's acceptance. It and the title are user text, so they only
+ * ever go into plain text.
  */
-export function describeNotification(n: Notification, nowMs: number): string {
+export function describeNotification(n: Notification, nowMs: number, friendName?: string): string {
   const { eventTitle, offerExpiresAt, startsAt, changes, reason } = n.payload;
   const title = eventTitle ? `“${eventTitle}”` : 'An event';
   switch (n.type) {
@@ -55,7 +56,9 @@ export function describeNotification(n: Notification, nowMs: number): string {
         ? `${title} starts soon, ${formatDeadline(startsAt)}.`
         : `${title} starts soon.`;
     case 'FRIEND_ACCEPTED':
-      return 'A friend invite you sent was accepted.';
+      return friendName
+        ? `${friendName} accepted your friend invite.`
+        : 'A friend invite you sent was accepted.';
     default:
       return 'You have a new notification.';
   }

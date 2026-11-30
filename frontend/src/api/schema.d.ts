@@ -450,7 +450,7 @@ export interface paths {
         };
         /**
          * Get an event
-         * @description 404 unless the user can see it (D-012). Once it's cancelled, the host and anyone still confirmed or waitlisted can see it (D-013). A CONFIRMED-only location is withheld unless the user is the host or confirmed. An event hidden by moderators is a 404 for everyone but its host. A moderator also sees an event that is hidden or has been reported, with its location, to review it (D-015).
+         * @description 404 unless the user can see it (D-012). Once it's cancelled, the host and anyone still confirmed or waitlisted can see it (D-013). A CONFIRMED-only location is withheld unless the user is the host or confirmed. An event hidden by moderators is a 404 for everyone but its host. A moderator also sees an event that is hidden or has been reported, with its location, and the reason if it's hidden, to review it (D-015).
          */
         get: operations["getEvent"];
         put?: never;
@@ -1082,7 +1082,7 @@ export interface components {
             description: string | null;
             /** Format: date-time */
             endsAt: string | null;
-            /** @description Set only for the host, while moderators have hidden the event: their reason, as plain text. Nobody else can see a hidden event (D-015). Null otherwise. */
+            /** @description Set only while moderators have hidden the event: their reason, as plain text. The host gets it, and so does a moderator or admin reviewing the event with GET /api/events/{eventId}. Nobody else can see a hidden event (D-015). Null otherwise. */
             hiddenReason: string | null;
             host: components["schemas"]["PersonResponse"];
             /** Format: uuid */

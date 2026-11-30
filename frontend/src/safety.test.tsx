@@ -251,6 +251,21 @@ describe('a hidden event', () => {
     expect(screen.queryByText('The moderators hid this event.')).toBeNull();
   });
 
+  it('shows no host banner to a moderator, who gets the reason too', async () => {
+    signedIn(
+      ({ path }) =>
+        path === `/api/events/${walk.id}`
+          ? envelope('EVENT', { ...mineHidden, isHost: false, host: ada })
+          : undefined,
+      { ...me, roles: ['USER', 'MODERATOR'] },
+    );
+    renderApp(`/events/${walk.id}`);
+    await screen.findByRole('heading', { name: 'Cosplay photo walk' });
+    expect(screen.queryByText('The moderators hid this event.')).toBeNull();
+    expect(screen.queryByText(/You can still edit or cancel it/)).toBeNull();
+    expect(screen.queryByText(/public space/)).toBeNull();
+  });
+
   it('is the usual not-found page for everyone else', async () => {
     signedIn(({ path }) =>
       path === `/api/events/${walk.id}` ? jsonResponse(errorEnvelope, 404) : undefined,
