@@ -144,6 +144,15 @@ describe('My plans', () => {
     }
   });
 
+  it('leaves cancelled meetups out of the upcoming count, not out of the list', async () => {
+    signedIn([going, plan('Rained off', 4, { status: 'CANCELLED' })]);
+    renderApp('/plans');
+
+    expect(await screen.findByText('1 upcoming')).toBeInTheDocument();
+    expect(titles()).toEqual(['Ramen run', 'Rained off']);
+    expect(segment(/^All 2$/)).toBeInTheDocument();
+  });
+
   it.each<[string, RegExp, string, string[]]>([
     ['Going', /^Going/, '?tab=going', ['Ramen run']],
     ['Waiting', /^Waiting/, '?tab=waiting', ['Board games', 'Crawl']],

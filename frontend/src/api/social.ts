@@ -38,9 +38,10 @@ export function useInvalidateSocial() {
   return () => queryClient.invalidateQueries({ queryKey: social });
 }
 
-export function useFriends() {
+export function useFriends(enabled = true) {
   return useQuery({
     queryKey: friendsKey,
+    enabled,
     queryFn: async () =>
       (await api<Schemas['ResponseRecordPersonListResponse']>(FRIENDS)).body.people,
   });

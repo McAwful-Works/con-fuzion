@@ -1,7 +1,8 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { onlineManager } from '@tanstack/react-query';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { components } from './api/schema';
-import { envelope, me, mockApi, renderApp } from './test-utils';
+import { envelope, errorEnvelope, jsonResponse, me, mockApi, renderApp } from './test-utils';
 
 type Schemas = components['schemas'];
 type Event = Schemas['EventResponse'];
@@ -339,17 +340,36 @@ describe('who’s going', () => {
       const calls = open({ ...walk, myStatus });
       await findTitle();
       const card = screen.getByRole('region', { name: 'Who’s going' });
-      expect(await within(card).findByText('3 going')).toBeInTheDocument();
+      // A held spot counts as taken, so a capped event doesn't say how many are going.
+      expect(await within(card).findByText('3 spots taken')).toBeInTheDocument();
       expect(card).toHaveTextContent('Only the host and confirmed attendees see who’s going.');
       expect(screen.queryByRole('heading', { name: /^Going/ })).toBeNull();
       expect(calls.some((c) => c.path.endsWith('/attendees'))).toBe(false);
     },
   );
 
+  it('says “1 spot taken” when only the host’s is', async () => {
+    open({ ...walk, spotsLeft: 9 }, { confirmed: 1, spotsLeft: 9 });
+    await findTitle();
+    expect(await screen.findByText('1 spot taken')).toBeInTheDocument();
+  });
+
+  it('says how many are going when there is no limit, so no spot can be held', async () => {
+    const calls = open(
+      { ...walk, capacity: null, spotsLeft: null },
+      { capacity: null, spotsLeft: null },
+    );
+    await findTitle();
+    const card = screen.getByRole('region', { name: 'Who’s going' });
+    expect(await within(card).findByText('3 going')).toBeInTheDocument();
+    expect(card).not.toHaveTextContent('taken');
+    expect(calls.some((c) => c.path.endsWith('/attendees'))).toBe(false);
+  });
+
   it('counts the spots taken from the event itself once it is cancelled', async () => {
     open({ ...walk, status: 'CANCELLED', spotsLeft: 6 });
     await findTitle();
-    expect(screen.getByText('4 going')).toBeInTheDocument();
+    expect(screen.getByText('4 spots taken')).toBeInTheDocument();
   });
 
   it('is the list itself for a confirmed attendee, with no tabs', async () => {
@@ -357,6 +377,58 @@ describe('who’s going', () => {
     expect(await screen.findByRole('list', { name: 'Going (1)' })).toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Who’s going' })).toBeNull();
     expect(screen.queryByRole('group', { name: 'Guest lists' })).toBeNull();
+  });
+});
+
+describe('opened offline', () => {
+  const OFFLINE = 'You’re offline. This needs a connection.';
+  const answer = ({ path }: { path: string }) => {
+    if (path === '/api/me') return envelope('ME', me);
+    if (path.startsWith('/api/notifications'))
+      return envelope('NOTIFICATION_PAGE', { items: [], nextCursor: null, unreadCount: 0 });
+    if (path === `/api/events/${walk.id}`) return envelope('EVENT', walk);
+    if (path.endsWith('/spots')) return jsonResponse(errorEnvelope, 500);
+    return undefined;
+  };
+
+  afterEach(() => onlineManager.setOnline(true));
+
+  it('says so after the signal drops, and loads once it’s back', async () => {
+    // React Query heard the connection go, so it holds the request back instead of failing it.
+    const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    onlineManager.setOnline(false);
+    const calls = mockApi(answer);
+    renderApp(`/events/${walk.id}`);
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(OFFLINE);
+    expect(screen.queryByRole('status', { name: 'Loading the event' })).toBeNull();
+    expect(calls.some((c) => c.path === `/api/events/${walk.id}`)).toBe(false);
+
+    online.mockReturnValue(true);
+    act(() => {
+      onlineManager.setOnline(true);
+      window.dispatchEvent(new Event('online'));
+    });
+    expect(await findTitle()).toBeInTheDocument();
+  });
+
+  it('says so after a reload offline, where the request is made and fails', async () => {
+    // A page loaded without a connection hasn't heard it go, so React Query still tries.
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        // The service worker's saved copy.
+        if (String(input) === '/api/me') return envelope('ME', me);
+        throw new TypeError('Failed to fetch');
+      }),
+    );
+    renderApp(`/events/${walk.id}`);
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(OFFLINE);
+    // Still the offline message once the request has failed, now with a way to ask again.
+    expect(await screen.findByRole('button', { name: 'Try again' })).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent(OFFLINE);
   });
 });
 

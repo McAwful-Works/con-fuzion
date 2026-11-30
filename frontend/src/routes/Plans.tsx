@@ -82,6 +82,8 @@ export function Plans() {
     );
   const plans = usePlans();
   const events = plans.data;
+  // Cancelled meetups stay in the list, but they aren't coming up.
+  const upcoming = events?.filter((event) => event.status !== 'CANCELLED').length;
   const shown = events?.filter(segment.has);
   const calendar = useCalendarState(calendarView ? shown : undefined);
   const desktop = useDesktop();
@@ -105,7 +107,7 @@ export function Plans() {
           <div>
             {events && events.length > 0 && (
               <p className="text-ink-muted text-xs font-bold tracking-wider uppercase">
-                {events.length} upcoming
+                {upcoming} upcoming
               </p>
             )}
             <h1 className="text-[1.75rem] leading-tight font-extrabold lg:text-[2.125rem]">

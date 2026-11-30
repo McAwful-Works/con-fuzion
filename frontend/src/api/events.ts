@@ -5,7 +5,7 @@ import {
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query';
-import { api, fillPath, type ContractPath } from './client';
+import { api, apiDated, fillPath, type ContractPath } from './client';
 import type { components, operations } from './schema';
 
 type Schemas = components['schemas'];
@@ -63,31 +63,48 @@ export function useEventFeed(filters: FeedFilters = {}, enabled = true) {
 }
 
 /**
- * Everything upcoming that you're hosting, going to, waiting for or offered a spot in (D-014), for My
- * plans and the side cards: every page of it, so that the counts are right. The service worker keeps
- * these responses for reading offline.
+ * Everything upcoming that you're hosting, going to, waiting for or offered a spot in (D-014): every
+ * page of it, so that the counts are right. The service worker keeps these responses for reading
+ * offline.
  */
+const plansQuery = {
+  queryKey: [...events, 'list', 'plans'],
+  // Let the first request go out without a connection, so the saved copy can answer it (the default
+  // would pause it until we're back online).
+  networkMode: 'offlineFirst' as const,
+  queryFn: async () => {
+    const plans: Event[] = [];
+    // When the server sent the oldest page.
+    let sentAt = Infinity;
+    let cursor: string | null = null;
+    do {
+      const query = new URLSearchParams({ scope: 'attending', limit: String(PAGE_LIMIT_MAX) });
+      if (cursor) query.set('cursor', cursor);
+      const answer = await apiDated<Schemas['ResponseRecordEventPageResponse']>(
+        `${EVENTS}?${query}`,
+      );
+      const page: Schemas['EventPageResponse'] = answer.body.body;
+      sentAt = Math.min(sentAt, answer.sentAt);
+      plans.push(...page.events);
+      cursor = page.nextCursor;
+    } while (cursor);
+    return { events: plans, sentAt };
+  },
+};
+
+const planEvents = (plans: { events: Event[] }) => plans.events;
+
+/** The plans, for My plans and the side cards. */
 export function usePlans() {
-  return useQuery({
-    queryKey: [...events, 'list', 'plans'],
-    // Let the first request go out without a connection, so the saved copy can answer it (the default
-    // would pause it until we're back online).
-    networkMode: 'offlineFirst',
-    queryFn: async () => {
-      const plans: Event[] = [];
-      let cursor: string | null = null;
-      do {
-        const query = new URLSearchParams({ scope: 'attending', limit: String(PAGE_LIMIT_MAX) });
-        if (cursor) query.set('cursor', cursor);
-        const page: Schemas['EventPageResponse'] = (
-          await api<Schemas['ResponseRecordEventPageResponse']>(`${EVENTS}?${query}`)
-        ).body;
-        plans.push(...page.events);
-        cursor = page.nextCursor;
-      } while (cursor);
-      return plans;
-    },
-  });
+  return useQuery({ ...plansQuery, select: planEvents });
+}
+
+/**
+ * The same plans with `sentAt`, when the server sent them (`NaN` if it didn't say): the saved copy can
+ * answer on a slow network too, and may be older than what it's checked against.
+ */
+export function useDatedPlans(enabled: boolean) {
+  return useQuery({ ...plansQuery, enabled });
 }
 
 export function eventQuery(eventId: string) {

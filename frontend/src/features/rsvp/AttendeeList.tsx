@@ -225,13 +225,16 @@ export function AttendeeList({ event }: { event: Event }) {
   );
 }
 
-/** For anyone who may not see the list (D-013): only how many are going. It never asks for the list. */
+/** For anyone who may not see the list (D-013): only a count. It never asks for the list. */
 export function LockedGuestList({ event }: { event: Event }) {
   const spots = useSpots(event).data;
   // A cancelled event isn't polled, but a capped one still says how many spots are taken.
   const fromEvent =
     event.capacity !== null && event.spotsLeft !== null ? event.capacity - event.spotsLeft : null;
-  const going = spots?.confirmed ?? fromEvent;
+  const count = spots?.confirmed ?? fromEvent;
+  // On a capped event the count includes the spots held for open offers (D-014 rule 6), so it isn't
+  // how many are going.
+  const counted = event.capacity === null ? 'going' : `${count === 1 ? 'spot' : 'spots'} taken`;
   return (
     <section aria-labelledby="who-heading" className="space-y-3">
       <h2 id="who-heading" className="text-base font-extrabold">
@@ -242,7 +245,11 @@ export function LockedGuestList({ event }: { event: Event }) {
           <Lock aria-hidden="true" className="size-4.5" />
         </span>
         <div>
-          {going !== null && <p className="text-[0.9375rem] font-bold">{going} going</p>}
+          {count !== null && (
+            <p className="text-[0.9375rem] font-bold">
+              {count} {counted}
+            </p>
+          )}
           <p className="text-ink-muted text-sm">
             Only the host and confirmed attendees see who’s going.
           </p>
