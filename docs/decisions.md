@@ -379,10 +379,14 @@ Context · Decision · Consequences · Trigger to revisit
      |---|---|---|
      | `SPOT_OFFERED` | the person offered a spot | `eventTitle`, `offerExpiresAt` |
      | `SPOT_CONFIRMED` | a person confirmed without accepting an offer (a spot freed, or a capacity raise, within the window before the start) | `eventTitle` |
-     | `EVENT_CHANGED` | every active RSVP but the host's, when a `PATCH` changes the start, end or location (one notification listing every change) | `eventTitle`, `startsAt` (after the change), `changes` (`START`, `END`, `LOCATION`) |
+     | `EVENT_CHANGED` | every active RSVP but the host's, when a `PATCH` changes the start, end or location (one notification listing every change) | `eventTitle`, `startsAt` and `timeZone` (after the change), `changes` (`START`, `END`, `LOCATION`) |
      | `EVENT_CANCELLED` | every active RSVP but the host's | `eventTitle` |
-     | `EVENT_REMINDER` | the host and every confirmed attendee, about an hour before the start, at most once each | `eventTitle`, `startsAt` |
+     | `EVENT_REMINDER` | the host and every confirmed attendee, about an hour before the start, at most once each | `eventTitle`, `startsAt`, `timeZone` |
      | `FRIEND_ACCEPTED` | the inviter | `friendId` (the new friend's user ID; the inbox may look the name up in `/api/friends`, a push never shows it) |
+
+     `timeZone` (added by #175, 2026-11-30) is the event's IANA zone when the notification was made, so the inbox shows
+     `startsAt` as the event page does. It isn't a location or a name, so it's safe here. Rows from before have none,
+     and the inbox shows those in the device's zone.
 
      `eventTitle` is the title when the notification was made. Every type but `FRIEND_ACCEPTED` has an `eventId`.
      Joining, leaving, accepting and host removal send nothing.

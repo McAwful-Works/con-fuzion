@@ -5,6 +5,7 @@ import type { components } from './api/schema';
 import { formatUnread } from './api/notifications';
 import { createQueryClient } from './api/queryClient';
 import { describeNotification } from './features/notifications/describe';
+import { formatDeadline } from './features/rsvp/signup';
 import { envelope, errorEnvelope, jsonResponse, me, mockApi, renderApp } from './test-utils';
 import type { RecordedCall } from './test-utils';
 
@@ -68,7 +69,7 @@ async function findInboxLink(name: string) {
 
 describe('describeNotification', () => {
   it('writes each type from its payload alone', () => {
-    const at = (n: Notification) => describeNotification(n, now);
+    const at = (n: Notification) => describeNotification(n, now, true);
     const soon = new Date(now + 600_000).toISOString();
     const past = new Date(now - 600_000).toISOString();
     expect(
@@ -103,7 +104,60 @@ describe('describeNotification', () => {
       eventId: null,
       payload: { friendId: 'x' },
     });
-    expect(describeNotification(accepted, now, 'Ivy')).toBe('Ivy accepted your friend invite.');
+    expect(describeNotification(accepted, now, false, 'Ivy')).toBe(
+      'Ivy accepted your friend invite.',
+    );
+  });
+
+  it('drops the deadline from an offer that was answered or lost before it', () => {
+    const offer = (minutes: number) =>
+      note(1, {
+        type: 'SPOT_OFFERED',
+        payload: {
+          eventTitle: 'Walk',
+          offerExpiresAt: new Date(now + minutes * 60_000).toISOString(),
+        },
+      });
+    expect(describeNotification(offer(10), now, false)).toBe('You were offered a spot in “Walk”.');
+    expect(describeNotification(offer(-10), now, false)).toMatch(/“Walk”\. The deadline was /);
+  });
+
+  // Three zones, so at least two aren’t the one the tests run in.
+  const startsAt = '2026-11-30T20:00:00Z';
+  const words = (type: 'EVENT_CHANGED' | 'EVENT_REMINDER', timeZone?: string) =>
+    describeNotification(
+      note(1, { type, payload: { eventTitle: 'Walk', startsAt, timeZone, changes: ['START'] } }),
+      now,
+      false,
+    );
+  /** What `formatDeadline` says: the same start in the zone the tests run in. */
+  const here = formatDeadline(startsAt);
+
+  it.each([
+    ['UTC', 'Mon, Nov 30, 8:00 PM UTC'],
+    ['America/Chicago', 'Mon, Nov 30, 2:00 PM CST'],
+    ['Asia/Tokyo', 'Tue, Dec 1, 5:00 AM GMT+9'],
+  ])('gives a changed or reminded start in the event’s zone, %s', (zone, start) => {
+    expect(words('EVENT_CHANGED', zone)).toBe(
+      `“Walk” changed: the start time. It now starts ${start}.`,
+    );
+    expect(words('EVENT_REMINDER', zone)).toBe(`“Walk” starts soon, ${start}.`);
+  });
+
+  it.each([undefined, '', 'Not/AZone', '+05:30'])(
+    'gives it in the device’s zone when the zone is %s',
+    (zone) => {
+      expect(words('EVENT_CHANGED', zone)).toContain(`It now starts ${here}.`);
+      expect(words('EVENT_REMINDER', zone)).toContain(`starts soon, ${here}.`);
+    },
+  );
+
+  it('keeps an offer’s deadline in the device’s zone, even with a zone beside it', () => {
+    const payload = { eventTitle: 'Walk', offerExpiresAt: startsAt, timeZone: 'Asia/Tokyo' };
+    const offer = note(1, { type: 'SPOT_OFFERED', payload });
+    const at = Date.parse(startsAt);
+    expect(describeNotification(offer, at - 1, true)).toContain(`Accept before ${here}.`);
+    expect(describeNotification(offer, at, false)).toContain(`The deadline was ${here}.`);
   });
 
   it('shows 100 unread as 99+', () => {
@@ -329,12 +383,19 @@ describe('the inbox', () => {
   };
   const planPage = (...events: object[]) => planPageAt(Date.now(), ...events);
   const reviewLink = () => screen.queryByRole('link', { name: 'Review offer' });
+  /** The offer's words, which go with its link. */
+  const expectWords = (words: RegExp) =>
+    expect(screen.getByText(/You were offered a spot/).lastChild).toHaveTextContent(words);
+  const OPEN = /^You were offered a spot in “Walk”\. Accept before .+\.$/;
+  const CLOSED = /^You were offered a spot in “Walk”\.$/;
+  const PAST = /^You were offered a spot in “Walk”\. The deadline was .+\.$/;
 
   it('offers Review offer on an open offer, which opens the event', async () => {
     withOffer(() => planPage(plan('OFFERED')));
     const { router, answered } = renderInbox();
 
     await answered(PLANS, 'success');
+    expectWords(OPEN);
     fireEvent.click(screen.getByRole('link', { name: 'Review offer' }));
 
     await waitFor(() => expect(router.state.location.pathname).toBe(`/events/${EVENT_ID}`));
@@ -351,6 +412,7 @@ describe('the inbox', () => {
 
     expect(await screen.findByRole('link', { name: 'View event' })).toBeInTheDocument();
     expect(reviewLink()).toBeNull();
+    expectWords(CLOSED);
   });
 
   it.each<[string, 'success' | 'error', () => Response]>([
@@ -364,6 +426,7 @@ describe('the inbox', () => {
 
     await answered(PLANS, status);
     expect(reviewLink()).toBeInTheDocument();
+    expectWords(OPEN);
   });
 
   // `Date` has whole seconds and the offer's time doesn't: both can be from the same second.
@@ -380,6 +443,7 @@ describe('the inbox', () => {
 
     expect(await screen.findByRole('link', { name: 'View event' })).toBeInTheDocument();
     expect(reviewLink()).toBeNull();
+    expectWords(CLOSED);
   });
 
   it.each<[string, number, object[]]>([
@@ -392,6 +456,7 @@ describe('the inbox', () => {
 
     await answered(PLANS, 'success');
     expect(reviewLink()).toBeInTheDocument();
+    expectWords(OPEN);
   });
 
   it('keeps Review offer until plans newer than the offer arrive, not trusting older ones', async () => {
@@ -421,9 +486,11 @@ describe('the inbox', () => {
     await screen.findByRole('link', { name: 'Review offer' });
     await waitFor(() => expect(loads).toBe(2));
     expect(reviewLink()).toBeInTheDocument();
+    expectWords(OPEN);
 
     release();
     expect(await screen.findByRole('link', { name: 'View event' })).toBeInTheDocument();
+    expectWords(CLOSED);
   });
 
   it('offers no review once the deadline has passed, and asks for no plans', async () => {
@@ -432,6 +499,7 @@ describe('the inbox', () => {
 
     expect(await screen.findByRole('link', { name: 'View event' })).toBeInTheDocument();
     expect(reviewLink()).toBeNull();
+    expectWords(PAST);
     await act(async () => {});
     expect(calls.some((c) => c.path.startsWith('/api/events'))).toBe(false);
   });

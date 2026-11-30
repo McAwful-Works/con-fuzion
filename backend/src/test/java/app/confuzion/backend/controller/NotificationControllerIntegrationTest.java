@@ -185,10 +185,11 @@ class NotificationControllerIntegrationTest {
 	}
 
 	/**
-	 * Tests an edit of the start and location: every active RSVP but the host's
-	 * gets one {@code EVENT_CHANGED} with no location and no name, a past-deadline
-	 * offer, a left person and a removed one get nothing, and push is queued only
-	 * for a user with push on and a subscription.
+	 * Tests an edit of the start, zone and location: every active RSVP but the
+	 * host's gets one {@code EVENT_CHANGED} with the new start and zone, and no
+	 * location and no name, a past-deadline offer, a left person and a removed one
+	 * get nothing, and push is queued only for a user with push on and a
+	 * subscription.
 	 */
 	@Test
 	void testEditNotifiesActiveRsvpsButNotTheHost() throws Exception {
@@ -209,7 +210,9 @@ class NotificationControllerIntegrationTest {
 		// Full: the host, the confirmed guest and both offers hold the 4 spots, so the
 		// edit moves nobody up (on an unlimited event it would confirm everyone, D-014
 		// rule 17).
-		jdbcTemplate.update("UPDATE event SET confirmed_count = 4 WHERE id = ?", event.id());
+		// The edit also moves the event to UTC.
+		jdbcTemplate.update("UPDATE event SET confirmed_count = 4, time_zone = 'America/Chicago' WHERE id = ?",
+				event.id());
 		pushOn(confirmed, true);
 		pushOn(waitlisted, false);
 		var newStart = Instant.now().plus(2, ChronoUnit.DAYS).truncatedTo(ChronoUnit.MILLIS);
@@ -233,6 +236,7 @@ class NotificationControllerIntegrationTest {
 		assertThat(JsonPath.<List<String>>read(inbox, "$.body.items[0].payload.changes")).containsExactly("START",
 				"LOCATION");
 		assertThat(JsonPath.<String>read(inbox, "$.body.items[0].payload.startsAt")).isEqualTo(newStart.toString());
+		assertThat(JsonPath.<String>read(inbox, "$.body.items[0].payload.timeZone")).isEqualTo("UTC");
 		assertThat(JsonPath.<String>read(inbox, "$.body.items[0].payload.eventTitle")).isEqualTo("Seeded");
 	}
 
@@ -431,7 +435,7 @@ class NotificationControllerIntegrationTest {
 	 */
 	private long seed(UUID userId, SeededEvent event) {
 		return notificationRepository.insert(userId, Type.EVENT_CANCELLED, event.id(),
-				new NotificationPayload("Seeded", null, null, null, null, null, null, null));
+				new NotificationPayload("Seeded", null, null, null, null, null, null, null, null));
 	}
 
 	/**
@@ -442,7 +446,7 @@ class NotificationControllerIntegrationTest {
 	 */
 	private void friendAccepted(UUID userId, UUID friendId) {
 		notificationRepository.insert(userId, Type.FRIEND_ACCEPTED, null,
-				new NotificationPayload(null, null, null, null, friendId, null, null, null));
+				new NotificationPayload(null, null, null, null, null, friendId, null, null, null));
 	}
 
 	/**

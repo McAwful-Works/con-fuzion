@@ -229,16 +229,17 @@ public class NotificationRepository {
 	 *
 	 * @param eventId the event's internal ID
 	 * @param lead    how long before the start a reminder goes out
-	 * @return its title and start, or empty when it isn't due
+	 * @return its title, start and time zone, or empty when it isn't due
 	 */
 	public Optional<DueEvent> lockDueEvent(long eventId, Duration lead) {
 		return jdbc.sql("""
-					SELECT title, starts_at FROM event
+					SELECT title, starts_at, time_zone FROM event
 					WHERE id = :eventId AND status = 'PUBLISHED' AND NOT hidden_by_moderation
 						AND starts_at > statement_timestamp()
 				AND starts_at <= statement_timestamp() + CAST(:leadSeconds AS bigint) * interval '1 second'
 					FOR NO KEY UPDATE""").param("eventId", eventId).param("leadSeconds", lead.toSeconds())
-				.query((rs, row) -> new DueEvent(rs.getString("title"), rs.getTimestamp("starts_at").toInstant()))
+				.query((rs, row) -> new DueEvent(rs.getString("title"), rs.getTimestamp("starts_at").toInstant(),
+						rs.getString("time_zone")))
 				.optional();
 	}
 
@@ -288,8 +289,9 @@ public class NotificationRepository {
 	 *
 	 * @param title    its title
 	 * @param startsAt its start
+	 * @param timeZone its IANA time zone
 	 * @author mcawful
 	 */
-	public record DueEvent(String title, Instant startsAt) {
+	public record DueEvent(String title, Instant startsAt, String timeZone) {
 	}
 }

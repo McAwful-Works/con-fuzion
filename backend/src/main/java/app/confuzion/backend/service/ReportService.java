@@ -157,7 +157,7 @@ public class ReportService {
 		var reportId = reportRepository.insert(reporterId, request.targetType(), request.targetId(), request.reason(),
 				note);
 		notificationRepository.insertForModerators(Type.REPORT_RECEIVED, reported,
-				new NotificationPayload(null, null, null, null, null, reportId, request.targetType(), null));
+				new NotificationPayload(null, null, null, null, null, null, reportId, request.targetType(), null));
 	}
 
 	/**
@@ -220,7 +220,7 @@ public class ReportService {
 		}
 		if (resolved.get().reporterId() != null)
 			notificationRepository.insert(resolved.get().reporterId(), Type.REPORT_REVIEWED, null,
-					new NotificationPayload(null, null, null, null, null, null, null, null));
+					new NotificationPayload(null, null, null, null, null, null, null, null, null));
 		auditLogRepository.insert(moderatorId, Action.REPORT_RESOLVED, AuditEntryResponse.TargetType.REPORT,
 				Long.toString(reportId), new AuditDetails(null, null, request.resolution(), note, null, null, null));
 		return reportRepository.find(moderatorId, reportId).orElseThrow();

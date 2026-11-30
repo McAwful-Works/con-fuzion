@@ -1,4 +1,5 @@
 import type { Notification } from '../../api/notifications';
+import { canonicalTimeZone, clock } from '../events/time';
 import { formatDeadline } from '../rsvp/signup';
 
 type Change = NonNullable<Notification['payload']['changes']>[number];
@@ -17,26 +18,42 @@ function listChanges(changes: Change[]): string {
 }
 
 /**
- * What a notification says, from its payload (D-014 rule 8): the event title as it was when the
- * notification was made, plus what happened. No location or name is ever in a payload; `friendName`
- * is the Inbox's own lookup for a friend's acceptance. It and the title are user text, so they only
- * ever go into plain text.
+ * A start in the event's zone, as on the event page. In the device's own for a notification from before
+ * payloads had a zone (#175), or a zone this browser doesn't know.
  */
-export function describeNotification(n: Notification, nowMs: number, friendName?: string): string {
-  const { eventTitle, offerExpiresAt, startsAt, changes, reason } = n.payload;
+function formatStart(iso: string, timeZone: string | undefined): string {
+  const zone = canonicalTimeZone(timeZone ?? '');
+  return zone ? clock(iso, zone, true, true) : formatDeadline(iso);
+}
+
+/**
+ * What a notification says, from its payload (D-014 rule 8): the event title as it was when the
+ * notification was made, plus what happened. No location or name is ever in a payload; `offerOpen`
+ * (an offer that can still be answered) and `friendName` (who accepted an invite) are the Inbox's own
+ * lookups. The name and the title are user text, so they only ever go into plain text.
+ */
+export function describeNotification(
+  n: Notification,
+  nowMs: number,
+  offerOpen: boolean,
+  friendName?: string,
+): string {
+  const { eventTitle, offerExpiresAt, startsAt, timeZone, changes, reason } = n.payload;
   const title = eventTitle ? `“${eventTitle}”` : 'An event';
   switch (n.type) {
     case 'SPOT_OFFERED': {
-      if (!offerExpiresAt) return `You were offered a spot in ${title}.`;
-      return Date.parse(offerExpiresAt) > nowMs
-        ? `You were offered a spot in ${title}. Accept before ${formatDeadline(offerExpiresAt)}.`
-        : `You were offered a spot in ${title}. The deadline was ${formatDeadline(offerExpiresAt)}.`;
+      const offered = `You were offered a spot in ${title}.`;
+      if (!offerExpiresAt) return offered;
+      if (Date.parse(offerExpiresAt) <= nowMs)
+        return `${offered} The deadline was ${formatDeadline(offerExpiresAt)}.`;
+      // Answered or lost: there's nothing left to accept.
+      return offerOpen ? `${offered} Accept before ${formatDeadline(offerExpiresAt)}.` : offered;
     }
     case 'SPOT_CONFIRMED':
       return `You’re confirmed for ${title}.`;
     case 'EVENT_CHANGED':
       return `${title} changed: ${listChanges(changes ?? [])}.${
-        startsAt ? ` It now starts ${formatDeadline(startsAt)}.` : ''
+        startsAt ? ` It now starts ${formatStart(startsAt, timeZone)}.` : ''
       }`;
     case 'EVENT_CANCELLED':
       // A reason comes only with the host's copy of a moderator's cancel (D-015 rule 11).
@@ -53,7 +70,7 @@ export function describeNotification(n: Notification, nowMs: number, friendName?
       return 'A new report is waiting for review.';
     case 'EVENT_REMINDER':
       return startsAt
-        ? `${title} starts soon, ${formatDeadline(startsAt)}.`
+        ? `${title} starts soon, ${formatStart(startsAt, timeZone)}.`
         : `${title} starts soon.`;
     case 'FRIEND_ACCEPTED':
       return friendName

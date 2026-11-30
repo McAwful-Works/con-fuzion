@@ -373,8 +373,8 @@ public class EventService {
 		eventRepository.flush();
 		if (!changes.isEmpty() && event.getModerationReason() == null)
 			notificationRepository.insertForActiveRsvps(event.getId(), hostId, Type.EVENT_CHANGED,
-					new NotificationPayload(event.getTitle(), null, event.getStartsAt(), changes, null, null, null,
-							null));
+					new NotificationPayload(event.getTitle(), null, event.getStartsAt(), event.getTimeZone(), changes,
+							null, null, null, null));
 		rsvpRepository.fillFreeSpots(event.getId(),
 				event.getCapacity() == null ? Integer.MAX_VALUE : event.getCapacity() - event.getConfirmedCount());
 		// Promotions raised confirmed_count outside JPA, and spotsLeft reads it.
@@ -415,7 +415,7 @@ public class EventService {
 			return;
 		cancel(event);
 		notificationRepository.insert(event.getHostId(), Type.EVENT_CANCELLED, event.getId(),
-				new NotificationPayload(event.getTitle(), null, null, null, null, null, null, reason));
+				new NotificationPayload(event.getTitle(), null, null, null, null, null, null, null, reason));
 		auditLogRepository.insert(moderatorId, Action.EVENT_CANCELLED, TargetType.EVENT, eventId.toString(),
 				new AuditDetails(reason, null, null, null, null, null, null));
 	}
@@ -438,7 +438,7 @@ public class EventService {
 			return;
 		eventRepository.setHidden(event.getId(), reason);
 		notificationRepository.insert(event.getHostId(), Type.EVENT_HIDDEN, event.getId(),
-				new NotificationPayload(event.getTitle(), null, null, null, null, null, null, reason));
+				new NotificationPayload(event.getTitle(), null, null, null, null, null, null, null, reason));
 		auditLogRepository.insert(moderatorId, Action.EVENT_HIDDEN, TargetType.EVENT, eventId.toString(),
 				new AuditDetails(reason, null, null, null, null, null, null));
 	}
@@ -479,7 +479,7 @@ public class EventService {
 		eventRepository.cancel(event.getPublicId(), event.getHostId());
 		if (end(event).isAfter(Instant.now()))
 			notificationRepository.insertForActiveRsvps(event.getId(), event.getHostId(), Type.EVENT_CANCELLED,
-					new NotificationPayload(event.getTitle(), null, null, null, null, null, null, null));
+					new NotificationPayload(event.getTitle(), null, null, null, null, null, null, null, null));
 	}
 
 	/**

@@ -197,7 +197,8 @@ export function dayHeading(key: string): string {
   }).format(new Date(`${key}T12:00:00Z`));
 }
 
-function clock(iso: string, zone: string, withZoneName: boolean, withDate = false): string {
+/** "3:00 PM" in `zone`, which must be one the browser knows, with the zone's name and the day if asked. */
+export function clock(iso: string, zone: string, withZoneName: boolean, withDate = false): string {
   return new Intl.DateTimeFormat(undefined, {
     timeZone: zone,
     hour: 'numeric',

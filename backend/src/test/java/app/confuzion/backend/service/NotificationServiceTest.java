@@ -75,7 +75,7 @@ class NotificationServiceTest {
 	 */
 	private static NotificationResponse notification(long id) {
 		return new NotificationResponse(id, Type.EVENT_CANCELLED, UUID.randomUUID(),
-				new NotificationPayload("Walk", null, null, null, null, null, null, null), Instant.now(), false);
+				new NotificationPayload("Walk", null, null, null, null, null, null, null, null), Instant.now(), false);
 	}
 
 	/**
@@ -129,19 +129,20 @@ class NotificationServiceTest {
 
 	/**
 	 * Tests that an event that isn't due gets no reminders, and a due one gets one
-	 * with only its title and start.
+	 * with only its title, start and time zone.
 	 */
 	@Test
 	void testRemindWritesOnlyForADueEvent() {
 		var startsAt = Instant.parse("2027-01-02T15:00:00Z");
 		when(repository.lockDueEvent(eq(1L), any())).thenReturn(Optional.empty());
-		when(repository.lockDueEvent(eq(2L), any())).thenReturn(Optional.of(new DueEvent("Walk", startsAt)));
+		when(repository.lockDueEvent(eq(2L), any()))
+				.thenReturn(Optional.of(new DueEvent("Walk", startsAt, "America/Chicago")));
 		when(repository.insertReminders(eq(2L), any())).thenReturn(3);
 
 		assertThat(service.remind(1)).isZero();
 		assertThat(service.remind(2)).isEqualTo(3);
 
 		verify(repository).insertReminders(2L,
-				new NotificationPayload("Walk", null, startsAt, null, null, null, null, null));
+				new NotificationPayload("Walk", null, startsAt, "America/Chicago", null, null, null, null, null));
 	}
 }

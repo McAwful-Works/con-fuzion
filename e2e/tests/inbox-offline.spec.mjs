@@ -68,18 +68,20 @@ test('61. a held spot counts as taken, and the Inbox drops Review offer once itâ
   await expect(who.getByText(/^\d+ going$/)).toHaveCount(0);
 
   await openInbox(c);
+  const entry = c.page.getByRole('listitem');
+  await expect(entry).toContainText('Accept before');
   await c.page.getByRole('link', { name: 'Review offer' }).click();
   await panel(c).getByRole('button', { name: 'Accept spot' }).click();
   await expect(panel(c).getByText('Joined', { exact: true })).toBeVisible();
 
   // Back through the app, which still has what it loaded before, and again from a fresh load.
   await bell(c).click();
-  const entry = c.page.getByRole('listitem');
   await expect(entry.getByRole('link', { name: 'View event' })).toBeVisible();
   await expect(entry.getByRole('link', { name: 'Review offer' })).toHaveCount(0);
   await c.page.reload();
   await expect(entry.getByRole('link', { name: 'View event' })).toBeVisible();
   await expect(entry.getByRole('link', { name: 'Review offer' })).toHaveCount(0);
+  await expect(entry).not.toContainText('Accept before');
 });
 
 test('62. the Inbox names a new friend, and a cancelled meetup isnâ€™t counted as upcoming', async ({
