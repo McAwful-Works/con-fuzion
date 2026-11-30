@@ -544,8 +544,10 @@ Context · Decision · Consequences · Trigger to revisit
       `NOT hidden_by_moderation`, the active-RSVP arm included); attendees keep their RSVPs but can't open, join or
       leave it. While it's hidden, attendees get no `EVENT_CHANGED` or reminder, and nobody is offered a spot (a freed
       spot just frees up, as after the start in D-014 rule 2). A cancel, by the host or a moderator, still sends
-      attendees `EVENT_CANCELLED`, so they know the plan is off. The host gets `EVENT_HIDDEN` and sees the reason as `EventResponse.hiddenReason`
-      (null for everyone else and for visible events); they can still edit or cancel it, and it stays hidden.
+      attendees `EVENT_CANCELLED`, so they know the plan is off. The host gets `EVENT_HIDDEN` and sees the reason as `EventResponse.hiddenReason`;
+      they can still edit or cancel it, and it stays hidden. **A moderator reviewing the event** (rule 8) gets
+      `hiddenReason` too, so a screen can offer hide or unhide (owner, 2026-11-30): only from `GET /api/events/{eventId}`,
+      with MODERATOR or ADMIN in effect. It's null for everyone else and for visible events.
       `Event.moderationReason` is read-only in JPA, so a host's edit never writes it back. Hiding a hidden event is a
       204 that changes nothing. **Unhiding** clears both columns and notifies nobody.
   11. **A moderator's cancel** works like the host's (`DELETE /api/events/{id}`): cancelling a cancelled or ended event

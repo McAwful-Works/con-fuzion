@@ -240,8 +240,8 @@ public class EventService {
 
 	/**
 	 * Returns an event the caller can see. A moderator also sees an event under
-	 * moderation (hidden or reported), with its location, so they can review it
-	 * (D-015 rule 8).
+	 * moderation (hidden or reported), with its location, and why it's hidden if it
+	 * is, so they can review it (D-015 rules 8 and 10).
 	 *
 	 * @param viewer    the signed-in user's ID
 	 * @param eventId   the event's public ID
@@ -595,7 +595,7 @@ public class EventService {
 	 * @param viewer    the viewer's user ID
 	 * @param events    the events, which the viewer may see
 	 * @param reviewing whether a moderator is reviewing the one event under
-	 *                  moderation, and so sees its location
+	 *                  moderation, and so sees its location and why it's hidden
 	 * @return the responses, in the same order
 	 */
 	private List<EventResponse> toResponses(UUID viewer, List<Event> events, boolean reviewing) {
@@ -621,7 +621,8 @@ public class EventService {
 	 * Maps one event to what the viewer may see. Only the host gets the audience,
 	 * and a {@link LocationVisibility#CONFIRMED} location is withheld from everyone
 	 * but the host, confirmed attendees (D-013) and a moderator reviewing it (D-015
-	 * rule 8). Everyone else gets their own reasons for seeing it instead (D-017).
+	 * rule 8). Only the host and that moderator get the reason it's hidden (rule
+	 * 10). Everyone but the host gets their own reasons for seeing it (D-017).
 	 *
 	 * @param viewer    the viewer's user ID
 	 * @param event     the {@link Event}
@@ -647,7 +648,7 @@ public class EventService {
 				event.getCapacity() == null ? null : Math.max(event.getCapacity() - event.getConfirmedCount(), 0),
 				event.getConfirmWindowMinutes(), event.getStatus(), isHost, myStatus,
 				isHost ? audiences.getOrDefault(event.getId(), List.of()) : null, isHost ? null : reasons,
-				isHost ? event.getModerationReason() : null);
+				isHost || reviewing ? event.getModerationReason() : null);
 	}
 
 	/**
