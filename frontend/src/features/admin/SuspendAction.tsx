@@ -37,7 +37,7 @@ export function SuspendAction({ userId, name, suspended = false }: Props) {
     // A name can be one long word, and it's on the button and in the report's narrow column.
     <div className="space-y-3 wrap-anywhere">
       {/* Side by side where there's room, until one opens its form. */}
-      <div className="flex flex-wrap items-start gap-3 *:flex-1 *:basis-40 *:has-[form]:basis-full">
+      <div className="flex flex-wrap items-start gap-3 *:flex-1 *:basis-36 *:has-[form]:basis-full">
         <ModAction
           label={`Suspend ${name}`}
           confirm="Suspend"
