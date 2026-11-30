@@ -16,6 +16,7 @@ const REPORT = '/admin/reports/{reportId}' satisfies ContractPath;
 const RESOLVE = '/admin/reports/{reportId}/resolve' satisfies ContractPath;
 const USERS = '/admin/users' satisfies ContractPath;
 const SUSPEND = '/admin/users/{userId}/suspend' satisfies ContractPath;
+const UNSUSPEND = '/admin/users/{userId}/unsuspend' satisfies ContractPath;
 const ROLES = '/admin/users/{userId}/roles' satisfies ContractPath;
 const BANS = '/admin/bans' satisfies ContractPath;
 const BAN = '/admin/bans/{discordId}' satisfies ContractPath;
@@ -88,7 +89,8 @@ export function useEventAction(eventId: string, action: EventAction) {
         body:
           reason === undefined ? undefined : ({ reason } satisfies Schemas['ModerationRequest']),
       }),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['events'] }),
+    // Not returned, as for a ban: the action is done, however long the event takes to load again.
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ['events'] }),
     throwOnError: isNotThere,
   });
 }
@@ -119,6 +121,17 @@ export function useSuspend(userId: string) {
     mutationFn: (body: Schemas['SuspendRequest']) =>
       api<void>(fillPath(SUSPEND, { userId }), { method: 'POST', body }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: usersKey }),
+    throwOnError: isNotThere,
+  });
+}
+
+/** Lifts a suspension. It signs nobody in: they can sign in again themselves. */
+export function useUnsuspend(userId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () => api<void>(fillPath(UNSUSPEND, { userId }), { method: 'POST' }),
+    // Not returned, as for a ban.
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: usersKey }),
     throwOnError: isNotThere,
   });
 }

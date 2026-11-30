@@ -1,5 +1,5 @@
 import { Check, Lock } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { Link, useLocation, useParams } from 'react-router';
 import {
   REASON_MAX,
@@ -10,6 +10,7 @@ import {
   type Report,
   type Resolution,
 } from '../../api/admin';
+import { useEvent } from '../../api/events';
 import { ErrorState } from '../../components/ErrorState';
 import { Skeleton } from '../../components/Skeleton';
 import { useDesktop } from '../../components/shell/useDesktop';
@@ -34,13 +35,29 @@ function EventActions({ eventId }: { eventId: string }) {
   const hide = useEventAction(eventId, 'hide');
   const unhide = useEventAction(eventId, 'unhide');
   const cancel = useEventAction(eventId, 'cancel');
+  const event = useEvent(eventId);
+  const doneRef = useRef<HTMLParagraphElement>(null);
+  // Until it's known how the event stands, everything is offered: the server does nothing for an
+  // action that no longer applies. That includes an event this moderator can't open, as when the only
+  // report of it is their own (D-015).
+  const state = event.isSuccess ? event.data : undefined;
+  const cancelled = state?.status === 'CANCELLED';
+  const hidden = state && state.hiddenReason !== null;
   const reason = { label: 'Reason (the host reads it)', max: REASON_MAX, required: true };
   // One message for all three, so an earlier "hidden" can't sit beside a later "unhidden".
   const [done, setDone] = useState('');
   const clear = () => setDone('');
+  const gone = () => {
+    // Not in place of an action's own message while it's true: its button goes a moment after it.
+    const ours = cancelled ? 'Event cancelled.' : hidden ? 'Event hidden.' : 'Event unhidden.';
+    setDone((now) => (now === ours ? now : 'That action doesn’t apply to this event now.'));
+    doneRef.current?.focus();
+  };
   const finish = (close: () => void, message: string) => ({
     onSuccess: () => {
       close();
+      // The button may be gone, now that the action is done.
+      doneRef.current?.focus();
       setDone(message);
     },
   });
@@ -55,6 +72,8 @@ function EventActions({ eventId }: { eventId: string }) {
           label="Hide event"
           confirm="Hide"
           mutation={hide}
+          offered={!cancelled && hidden !== true}
+          onGone={gone}
           note={reason}
           onOpen={clear}
           onSubmit={(note, close) => hide.mutate(note, finish(close, 'Event hidden.'))}
@@ -67,6 +86,8 @@ function EventActions({ eventId }: { eventId: string }) {
           label="Unhide event"
           confirm="Unhide"
           mutation={unhide}
+          offered={!cancelled && hidden !== false}
+          onGone={gone}
           onOpen={clear}
           onSubmit={(_, close) => unhide.mutate(undefined, finish(close, 'Event unhidden.'))}
         >
@@ -76,9 +97,13 @@ function EventActions({ eventId }: { eventId: string }) {
           </p>
         </ModAction>
         <ModAction
+          // Beside Unhide, or on its own.
+          className={hidden === false ? 'col-span-full' : ''}
           label="Cancel event"
           confirm="Cancel it"
           mutation={cancel}
+          offered={!cancelled}
+          onGone={gone}
           note={reason}
           onOpen={clear}
           onSubmit={(note, close) => cancel.mutate(note, finish(close, 'Event cancelled.'))}
@@ -90,7 +115,7 @@ function EventActions({ eventId }: { eventId: string }) {
         </ModAction>
       </div>
       {/* Always there, so screen readers announce the text when it arrives. */}
-      <p role="status" className="text-sm font-medium">
+      <p ref={doneRef} tabIndex={-1} role="status" className="text-sm font-medium">
         {done}
       </p>
     </>
@@ -163,8 +188,11 @@ function ReportView({ reportId }: { reportId: string }) {
   // Chosen from the queue: move to the report, which on desktop is further on than the next row.
   const chosen = (location.state as { select?: boolean } | null)?.select === true;
   const loaded = query.data !== undefined;
+  // Beside the queue it's in view, and finding it would move the queue. An effect event, so that crossing
+  // the desktop width doesn't take focus again.
+  const focusHeading = useEffectEvent(() => headingRef.current?.focus({ preventScroll: desktop }));
   useEffect(() => {
-    if (chosen && loaded) headingRef.current?.focus();
+    if (chosen && loaded) focusHeading();
   }, [chosen, loaded, location.key]);
 
   if (query.isPending) {

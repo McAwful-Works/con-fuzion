@@ -257,6 +257,334 @@ test.describe('reports and hidden events', () => {
     expect(await fitsWidth(admin)).toBe(true);
   });
 
+  test('65. a form in the report panel adds no second scrollbar, and every button can be reached', async ({
+    join,
+  }) => {
+    const admin = await joinAdmin(join);
+    const { con, host, guests } = await crowd(join, 1);
+    const title = `Tall report ${host.user.id}`;
+    const id = await createEvent(host, {
+      title,
+      audience: { guilds: [con.name] },
+    });
+    const sent = await apiWrite(guests[0], 'POST', '/reports', {
+      targetType: 'EVENT',
+      targetId: id,
+      reason: 'UNSAFE',
+      note: 'A long note. '.repeat(70),
+    });
+    expect(sent.status()).toBe(204);
+    const { page } = admin;
+    const detail = page.getByRole('article');
+
+    for (const [width, height] of [
+      [1440, 900],
+      [1024, 768],
+    ]) {
+      await page.setViewportSize({ width, height });
+      await page.goto('/admin');
+      await openReport(admin, `Event: ${title}`);
+      await expect(page.getByRole('heading', { level: 2, name: /^Report \d+$/ })).toBeFocused();
+      // A queue longer than the panel, scrolled part of the way down: the hard case for a tall panel.
+      await page.getByRole('region', { name: 'Reports' }).evaluate((queue) => {
+        queue.style.height = '8000px';
+      });
+      await page.evaluate(() => window.scrollTo(0, 1500));
+      await detail.getByRole('button', { name: 'Cancel event' }).click();
+      const form = detail.getByRole('form', { name: 'Cancel event' });
+      await form.getByLabel('Reason (the host reads it)').fill('Not a public space.');
+
+      const scrollers = await page.evaluate(() =>
+        [...document.querySelectorAll('main, main *')]
+          .filter(
+            (el) =>
+              el.tagName !== 'TEXTAREA' &&
+              /auto|scroll/.test(getComputedStyle(el).overflowY) &&
+              el.scrollHeight > el.clientHeight,
+          )
+          .map((el) => el.className),
+      );
+      expect(scrollers).toEqual([]);
+      // Taller than the window, or this would show nothing.
+      expect((await detail.boundingBox()).height).toBeGreaterThan(height);
+
+      // With the mouse wheel, down to the last button and back up to the first link.
+      await page.mouse.move(width - 200, height / 2);
+      const wheelTo = (target, delta) =>
+        expect(async () => {
+          await page.mouse.wheel(0, delta);
+          await expect(target).toBeInViewport({ ratio: 1, timeout: 200 });
+        }).toPass({ timeout: 15_000 });
+      await wheelTo(detail.getByRole('button', { name: 'Resolve report' }), 250);
+      // Without going all the way to the end of the queue.
+      const left = await page.evaluate(
+        () => document.documentElement.scrollHeight - window.innerHeight - window.scrollY,
+      );
+      expect(left).toBeGreaterThan(500);
+      await wheelTo(detail.getByRole('link', { name: 'Back to reports' }), -250);
+
+      // With the keyboard, from the first link to the last button.
+      await detail.getByRole('link', { name: 'Back to reports' }).focus();
+      const last = detail.getByRole('button', { name: 'Resolve report' });
+      for (let i = 0; i < 20; i += 1) {
+        await page.keyboard.press('Tab');
+        // The browser only brings a text box's caret into view, so part of one is enough.
+        const focused = page.locator(':focus');
+        const isText = await focused.evaluate((el) => el.tagName === 'TEXTAREA');
+        await expect(focused).toBeInViewport({ ratio: isText ? 0.1 : 1 });
+        if (await last.evaluate((el) => el === document.activeElement)) break;
+      }
+      await expect(last).toBeFocused();
+      await detail.getByRole('button', { name: 'Never mind' }).click();
+      await expect(detail.getByRole('heading', { name: /^Report \d+$/ })).toBeVisible();
+    }
+  });
+
+  test('67. a tall report opens at its top, with the queue where it was: at its end, from another, and after Back', async ({
+    join,
+  }) => {
+    const admin = await joinAdmin(join);
+    const { con, host, guests } = await crowd(join, 1);
+    const title = `Far down ${host.user.id}`;
+    const id = await createEvent(host, { title, audience: { guilds: [con.name] } });
+    const sent = await apiWrite(guests[0], 'POST', '/reports', {
+      targetType: 'EVENT',
+      targetId: id,
+      reason: 'UNSAFE',
+      note: 'A long note. '.repeat(70),
+    });
+    expect(sent.status()).toBe(204);
+    const { page } = admin;
+    await page.setViewportSize({ width: 1024, height: 768 });
+    await page.goto('/admin');
+    await openReport(admin, `Event: ${title}`);
+    const first = Number(new URL(page.url()).pathname.split('/').pop());
+    const { body: real } = await (await page.request.get(`/api/admin/reports/${first}`)).json();
+
+    // A queue of as many rows as wanted: copies of this report under other IDs, then the report itself.
+    let copies = 40;
+    const longer = { ...real, note: 'A much longer note. '.repeat(45) };
+    const ids = () => [...Array.from({ length: copies }, (_, i) => 900_000 + i), first];
+    await page.route('**/api/admin/reports?status=OPEN&limit=20', (route) =>
+      route.fulfill({
+        json: {
+          responseType: 'REPORT_PAGE',
+          body: { items: ids().map((n) => ({ ...real, id: n })), nextCursor: null },
+        },
+      }),
+    );
+    await page.route(/\/api\/admin\/reports\/9\d{5}$/, (route) =>
+      route.fulfill({
+        json: {
+          responseType: 'REPORT',
+          body: { ...longer, id: Number(route.request().url().split('/').pop()) },
+        },
+      }),
+    );
+    await page.route('**/api/admin/reports?status=DISMISSED&limit=20', (route) =>
+      route.fulfill({
+        json: { responseType: 'REPORT_PAGE', body: { items: [], nextCursor: null } },
+      }),
+    );
+    const scrollY = () => page.evaluate(() => Math.round(window.scrollY));
+    /** How far the page can scroll. */
+    const scrollable = () =>
+      page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight);
+    const entry = (n) =>
+      page.getByRole('table', { name: 'Open reports' }).locator(`a[href="/admin/reports/${n}"]`);
+    const heading = (n) => page.getByRole('heading', { level: 2, name: `Report ${n}` });
+    /** Without Playwright first scrolling the row into view, which would move what's being measured. */
+    const choose = (n) => entry(n).evaluate((link) => link.click());
+    const toEnd = async () => {
+      await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+      await page.waitForTimeout(300);
+      return scrollY();
+    };
+    /** Report `n` has its heading focused and in view, with the page where it was, once its size has settled. */
+    const opens = async (n, at) => {
+      await expect(heading(n)).toBeFocused();
+      await page.waitForTimeout(300);
+      await expect(heading(n)).toBeInViewport({ ratio: 1 });
+      expect(await scrollY()).toBe(at);
+    };
+
+    const backFromEvent = async (y) => {
+      await page.getByRole('link', { name: 'Open event' }).evaluate((link) => link.click());
+      await expect(page.getByRole('heading', { level: 1, name: title })).toBeVisible();
+      await page.goBack();
+      await expect(heading(first)).toBeVisible();
+      await expect.poll(scrollY).toBe(y);
+      await page.waitForTimeout(300);
+      await expect(heading(first)).toBeInViewport({ ratio: 1 });
+      expect(await scrollY()).toBe(y);
+    };
+
+    // The last report, with the page at its end.
+    await page.goto('/admin');
+    await expect(entry(first)).toBeVisible();
+    let at = await toEnd();
+    expect(at).toBeGreaterThan(1000);
+    await choose(first);
+    await opens(first, at);
+    expect((await page.getByRole('article').boundingBox()).height).toBeGreaterThan(768);
+
+    // Open the event and come back, as a normal review step: the report is at its top again, with the page
+    // at the end of the room made for it.
+    at = await toEnd();
+    await backFromEvent(at);
+
+    // From the end of that room, to others: not yet loaded, and loaded.
+    at = await toEnd();
+    await choose(900_039);
+    await opens(900_039, at);
+    at = await toEnd();
+    await choose(first);
+    await opens(first, at);
+
+    // And from well before its end.
+    await page.evaluate(() => window.scrollTo(0, 600));
+    await page.waitForTimeout(300);
+    await backFromEvent(600);
+
+    // Back from another report, chosen at the end of the room and left at the page's top.
+    at = await toEnd();
+    await choose(900_039);
+    await opens(900_039, at);
+    at = await toEnd();
+    await choose(first);
+    await opens(first, at);
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.waitForTimeout(300);
+    await page.goBack();
+    await expect(heading(900_039)).toBeVisible();
+    await page.waitForTimeout(300);
+    await expect(heading(900_039)).toBeInViewport({ ratio: 1 });
+    expect(await scrollY()).toBe(at);
+
+    // Closed, then back at the top with a short list: no room is left over under it.
+    await page.getByRole('link', { name: 'Back to reports' }).evaluate((link) => link.click());
+    await expect(page.getByText('Choose a report to see it here.')).toBeVisible();
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.waitForTimeout(300);
+    await page.getByRole('link', { name: 'Dismissed' }).click();
+    await expect(page.getByText('No dismissed reports.')).toBeVisible();
+    await page.waitForTimeout(300);
+    expect(await scrollable()).toBe(0);
+
+    // A queue shorter than the reports: from further down one, to the other.
+    copies = 2;
+    await page.goto('/admin');
+    await choose(first);
+    await expect(heading(first)).toBeFocused();
+    await page.evaluate(() => window.scrollTo(0, 250));
+    await page.waitForTimeout(300);
+    at = await scrollY();
+    expect(at).toBeGreaterThan(200);
+    for (const n of [900_000, first, 900_000]) {
+      await choose(n);
+      await opens(n, at);
+    }
+  });
+
+  test('66. cancelling a reported event takes its actions away, and keeps the message and the focus', async ({
+    join,
+  }) => {
+    const admin = await joinAdmin(join);
+    const { con, host, guests } = await crowd(join, 1);
+    const title = `Cancelled report ${host.user.id}`;
+    const id = await createEvent(host, { title, audience: { guilds: [con.name] } });
+    const sent = await apiWrite(guests[0], 'POST', '/reports', {
+      targetType: 'EVENT',
+      targetId: id,
+      reason: 'UNSAFE',
+      note: null,
+    });
+    expect(sent.status()).toBe(204);
+    const { page } = admin;
+    const actions = page.getByRole('button', { name: /^(Hide|Unhide|Cancel) event$/ });
+
+    await page.goto('/admin');
+    await openReport(admin, `Event: ${title}`);
+    const detail = page.getByRole('article');
+    await expect(detail.getByRole('button', { name: 'Cancel event' })).toBeVisible();
+    // With the keyboard, so a lost focus would strand it at the top of the page.
+    await detail.getByRole('button', { name: 'Cancel event' }).press('Enter');
+    const form = detail.getByRole('form', { name: 'Cancel event' });
+    await form.getByLabel('Reason (the host reads it)').fill('Not a public space.');
+    await form.getByRole('button', { name: 'Cancel it' }).press('Enter');
+    const message = detail.getByText('Event cancelled.');
+    await expect(actions).toHaveCount(0);
+    await expect(message).toBeVisible();
+    await expect(message).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(detail.getByRole('button', { name: 'Resolve report' })).toBeFocused();
+
+    // And when it's opened again.
+    await page.reload();
+    await expect(detail.getByRole('button', { name: 'Resolve report' })).toBeVisible();
+    await expect(actions).toHaveCount(0);
+  });
+
+  test('68. Hide and Unhide follow the event’s state, for this moderator and for another', async ({
+    join,
+  }) => {
+    const admin = await joinAdmin(join);
+    const first = await joinModerator(join, admin);
+    const second = await joinModerator(join, admin);
+    const { con, host, guests } = await crowd(join, 1);
+    const title = `Hidden report ${host.user.id}`;
+    const reason = 'Not a public space.';
+    const id = await createEvent(host, { title, audience: { guilds: [con.name] } });
+    const sent = await apiWrite(guests[0], 'POST', '/reports', {
+      targetType: 'EVENT',
+      targetId: id,
+      reason: 'UNSAFE',
+      note: null,
+    });
+    expect(sent.status()).toBe(204);
+    const actions = ({ page }) =>
+      page.getByRole('button', { name: /^(Hide|Unhide|Cancel) event$/ });
+    const open = async (moderator) => {
+      await moderator.page.goto('/admin');
+      await openReport(moderator, `Event: ${title}`);
+      return moderator.page.getByRole('article');
+    };
+    /** With the keyboard, so a focus that's lost would strand it at the top of the page. */
+    const press = async (moderator, verb, note) => {
+      const detail = moderator.page.getByRole('article');
+      await detail.getByRole('button', { name: `${verb} event`, exact: true }).press('Enter');
+      const form = detail.getByRole('form', { name: `${verb} event` });
+      if (note) await form.getByLabel('Reason (the host reads it)').fill(note);
+      await form.getByRole('button', { name: verb, exact: true }).press('Enter');
+    };
+    /** The buttons, in order, and the message with the focus, from which Tab goes on down the panel. */
+    const shows = async (moderator, buttons, message) => {
+      await expect(actions(moderator)).toHaveText(buttons);
+      const done = moderator.page.getByRole('article').getByText(message, { exact: true });
+      await expect(done).toBeFocused();
+      await moderator.page.keyboard.press('Tab');
+      await expect(moderator.page.getByRole('button', { name: 'Resolve report' })).toBeFocused();
+    };
+
+    await open(first);
+    await expect(actions(first)).toHaveText(['Hide event', 'Cancel event']);
+    await press(first, 'Hide', reason);
+    await shows(first, ['Unhide event', 'Cancel event'], 'Event hidden.');
+    await first.page.reload();
+    await expect(actions(first)).toHaveText(['Unhide event', 'Cancel event']);
+
+    // Another moderator who has done nothing to it is offered Unhide, and not Hide.
+    await open(second);
+    await expect(actions(second)).toHaveText(['Unhide event', 'Cancel event']);
+    await press(second, 'Unhide');
+    await shows(second, ['Hide event', 'Cancel event'], 'Event unhidden.');
+    expect(await eventStatus(guests[0], id)).toBe(200);
+
+    // And the first one sees that, once their page is loaded again.
+    await first.page.reload();
+    await expect(actions(first)).toHaveText(['Hide event', 'Cancel event']);
+  });
+
   test('50. users and the audit log are tables on desktop and cards on a phone', async ({
     join,
   }) => {
@@ -308,9 +636,16 @@ test.describe('suspensions and bans', () => {
     await expectSignedOut(user);
     await expectSignInRefused(user);
 
-    // The admin area has no button for lifting a suspension yet, so this is the moderator's API call.
-    const lifted = await apiWrite(moderator, 'POST', `/admin/users/${id}/unsuspend`);
-    expect(lifted.status()).toBe(204);
+    await card.getByRole('button', { name: `Unsuspend ${user.name}` }).click();
+    await card.getByRole('button', { name: 'Unsuspend', exact: true }).click();
+    const message = card.getByText(`${user.name} is no longer suspended.`);
+    await expect(message).toBeVisible();
+    // The button goes with the suspension, and focus stays here rather than going with it.
+    await expect(card.getByRole('button', { name: `Unsuspend ${user.name}` })).toHaveCount(0);
+    await expect(card).not.toContainText('Suspended until');
+    await expect(message).toBeFocused();
+    // Nobody is signed in by it.
+    await expectSignedOut(user);
     await signInAgain(user);
     expect(await userId(user)).toBe(id);
   });
