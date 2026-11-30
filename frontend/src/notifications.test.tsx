@@ -3,6 +3,7 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { components } from './api/schema';
 import { formatUnread } from './api/notifications';
+import { createQueryClient } from './api/queryClient';
 import { describeNotification } from './features/notifications/describe';
 import { envelope, errorEnvelope, jsonResponse, me, mockApi, renderApp } from './test-utils';
 import type { RecordedCall } from './test-utils';
@@ -11,8 +12,16 @@ type Schemas = components['schemas'];
 type Notification = Schemas['NotificationResponse'];
 type Event = Schemas['EventResponse'];
 
-/** Long enough for a mocked answer to have landed. */
-const settle = () => act(() => new Promise<void>((resolve) => setTimeout(resolve, 20)));
+/** Renders the inbox and says when a query it asks for besides itself has been answered. */
+function renderInbox() {
+  const client = createQueryClient();
+  const router = renderApp('/inbox', client);
+  const answered = (key: string[], status: 'success' | 'error') =>
+    waitFor(() => expect(client.getQueryState(key)?.status).toBe(status));
+  return { router, answered };
+}
+const PLANS = ['events', 'list', 'plans'];
+const FRIENDS = ['social', 'friends'];
 
 const EVENT_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const now = Date.now();
@@ -308,18 +317,21 @@ describe('the inbox', () => {
       return undefined;
     });
 
-  const planPage = (...events: object[]) => envelope('EVENT_PAGE', { events, nextCursor: null });
+  /** A page of plans that the server sent at `sentAt`. */
+  const planPageAt = (sentAt: number, ...events: object[]) => {
+    const response = envelope('EVENT_PAGE', { events, nextCursor: null });
+    response.headers.set('Date', new Date(sentAt).toUTCString());
+    return response;
+  };
+  const planPage = (...events: object[]) => planPageAt(Date.now(), ...events);
   const reviewLink = () => screen.queryByRole('link', { name: 'Review offer' });
 
   it('offers Review offer on an open offer, which opens the event', async () => {
-    const calls = withOffer(() => planPage(plan('OFFERED')));
-    const router = renderApp('/inbox');
+    withOffer(() => planPage(plan('OFFERED')));
+    const { router, answered } = renderInbox();
 
-    const link = await screen.findByRole('link', { name: 'Review offer' });
-    await waitFor(() => expect(calls.some((c) => c.path.includes('attending'))).toBe(true));
-    await settle();
-    expect(reviewLink()).toBeInTheDocument();
-    fireEvent.click(link);
+    await answered(PLANS, 'success');
+    fireEvent.click(screen.getByRole('link', { name: 'Review offer' }));
 
     await waitFor(() => expect(router.state.location.pathname).toBe(`/events/${EVENT_ID}`));
   });
@@ -337,17 +349,20 @@ describe('the inbox', () => {
     expect(reviewLink()).toBeNull();
   });
 
-  it('keeps Review offer when your plans can’t be loaded', async () => {
-    const calls = withOffer(() => jsonResponse(errorEnvelope, 500));
-    renderApp('/inbox');
+  it.each<[string, 'success' | 'error', () => Response]>([
+    ['can’t be loaded', 'error', () => jsonResponse(errorEnvelope, 500)],
+    // The service worker answers a slow or failed request from its saved copy, with its old date.
+    ['are a copy saved before the offer', 'success', () => planPageAt(now - 3_600_000)],
+    ['don’t say when they were sent', 'success', () => envelope('EVENT_PAGE', { events: [] })],
+  ])('keeps Review offer when your plans %s', async (_, status, plans) => {
+    withOffer(plans);
+    const { answered } = renderInbox();
 
-    await screen.findByRole('link', { name: 'Review offer' });
-    await waitFor(() => expect(calls.some((c) => c.path.includes('attending'))).toBe(true));
-    await settle();
+    await answered(PLANS, status);
     expect(reviewLink()).toBeInTheDocument();
   });
 
-  it('keeps Review offer until a fresh copy of your plans arrives, not trusting an older one', async () => {
+  it('keeps Review offer until plans newer than the offer arrive, not trusting older ones', async () => {
     // My plans is loaded first, without the offer: it hadn't been made yet.
     let loads = 0;
     let release = () => {};
@@ -360,7 +375,8 @@ describe('the inbox', () => {
         if (path.startsWith('/api/events?scope=attending')) {
           loads += 1;
           if (loads > 1) await new Promise<void>((resolve) => (release = resolve));
-          return planPage();
+          // The first copy was sent before the offer was made.
+          return planPageAt(loads > 1 ? Date.now() : now - 3_600_000);
         }
         if (path.startsWith('/api/notifications')) return page([offerNote(5, 600_000)], 1);
         throw new Error(`Unmocked request: ${init?.method ?? 'GET'} ${path}`);
@@ -384,7 +400,7 @@ describe('the inbox', () => {
 
     expect(await screen.findByRole('link', { name: 'View event' })).toBeInTheDocument();
     expect(reviewLink()).toBeNull();
-    await settle();
+    await act(async () => {});
     expect(calls.some((c) => c.path.startsWith('/api/events'))).toBe(false);
   });
 
@@ -418,15 +434,14 @@ describe('the inbox', () => {
     expect(text.querySelector('b')).toBeNull();
   });
 
-  it.each<[string, () => Response]>([
-    ['they aren’t in your friends list', () => envelope('PERSON_LIST', { people: [] })],
-    ['your friends can’t be loaded', () => jsonResponse(errorEnvelope, 500)],
-  ])('names nobody when %s', async (_, friends) => {
-    const calls = withFriends(friends);
-    renderApp('/inbox');
+  it.each<[string, 'success' | 'error', () => Response]>([
+    ['they aren’t in your friends list', 'success', () => envelope('PERSON_LIST', { people: [] })],
+    ['your friends can’t be loaded', 'error', () => jsonResponse(errorEnvelope, 500)],
+  ])('names nobody when %s', async (_, status, friends) => {
+    withFriends(friends);
+    const { answered } = renderInbox();
 
-    await waitFor(() => expect(calls.some((c) => c.path === '/api/friends')).toBe(true));
-    await settle();
+    await answered(FRIENDS, status);
     expect(screen.getByRole('listitem')).toHaveTextContent(
       'A friend invite you sent was accepted.',
     );
@@ -437,7 +452,7 @@ describe('the inbox', () => {
     renderApp('/inbox');
 
     await screen.findByText(/was cancelled/);
-    await settle();
+    await act(async () => {});
     expect(calls.some((c) => c.path === '/api/friends')).toBe(false);
   });
 

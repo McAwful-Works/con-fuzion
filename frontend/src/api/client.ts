@@ -118,6 +118,16 @@ export async function api<T>(path: string, options: ApiOptions = {}): Promise<T>
   return readBody<T>(await send(path, options));
 }
 
+/**
+ * A GET that also says when the server sent the answer, from its `Date` header (`NaN` without one). A
+ * copy the service worker saved keeps its old date.
+ */
+export async function apiDated<T>(path: string): Promise<{ body: T; sentAt: number }> {
+  const response = await send(path, {});
+  const sentAt = Date.parse(response.headers.get('Date') ?? '');
+  return { body: await readBody<T>(response), sentAt };
+}
+
 /** The result of a conditional GET: the body and its ETag, or "nothing changed" (a 304). */
 export type Conditional<T> =
   { notModified: true } | { notModified: false; body: T; etag: string | null };

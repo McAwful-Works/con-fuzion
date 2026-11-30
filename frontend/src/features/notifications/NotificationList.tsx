@@ -2,7 +2,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState, type MouseEvent } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { ApiError } from '../../api/client';
-import { eventQuery, usePlans } from '../../api/events';
+import { eventQuery, useDatedPlans } from '../../api/events';
 import { useMarkRead, useNotifications, type Notification } from '../../api/notifications';
 import { useFriends } from '../../api/social';
 import { CardList } from '../../components/CardList';
@@ -181,13 +181,15 @@ export function NotificationList() {
   // An offer's deadline and the turn of the day depend on the time, so a slow clock is enough.
   const now = useNow(30_000);
   // An offer inside its deadline may have been answered or lost: then it isn't an open offer in your
-  // plans. Until they're loaded afresh (a list loaded earlier may be older than the offer), or if
-  // that fails, the deadline alone decides.
-  const plans = usePlans(items.some((n) => beforeDeadline(n, now)));
-  const freshPlans = plans.isFetchedAfterMount && !plans.isError ? plans.data : undefined;
-  const offerOpen = (n: Notification) =>
-    beforeDeadline(n, now) &&
-    (freshPlans?.some((event) => event.id === n.eventId && isOpenOffer(event)) ?? true);
+  // plans. Only a copy the server sent after the offer was made can say so. Without one (still loading,
+  // failed, or an older saved copy), the deadline alone decides.
+  const plans = useDatedPlans(items.some((n) => beforeDeadline(n, now)));
+  const answered = (n: Notification) =>
+    !plans.isError &&
+    plans.data !== undefined &&
+    plans.data.sentAt >= Date.parse(n.createdAt) &&
+    !plans.data.events.some((event) => event.id === n.eventId && isOpenOffer(event));
+  const offerOpen = (n: Notification) => beforeDeadline(n, now) && !answered(n);
   // The payload has only the new friend's ID; the name is in your friends list (D-014 rule 8).
   const friends = useFriends(items.some((n) => n.type === 'FRIEND_ACCEPTED'));
   const friendName = ({ type, payload }: Notification) =>

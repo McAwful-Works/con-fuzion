@@ -99,9 +99,8 @@ export function mockApi(handler: (call: RecordedCall) => Response | undefined) {
   return calls;
 }
 
-export function renderApp(path: string) {
+export function renderApp(path: string, queryClient = createQueryClient()) {
   const router = createMemoryRouter(routes, { initialEntries: [path] });
-  const queryClient = createQueryClient();
   queryClient.setDefaultOptions({ queries: { retry: false }, mutations: { retry: false } });
   render(
     <QueryClientProvider client={queryClient}>
