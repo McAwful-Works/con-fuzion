@@ -483,6 +483,44 @@ class SecurityConfigIntegrationTest {
 	}
 
 	/**
+	 * Tests that a session whose user's row is gone is a 401 from both
+	 * {@code /api/me} operations and ends that user's sessions in Valkey, and no
+	 * one else's, so the cookie can't be used again and the same client can sign in
+	 * (#171).
+	 */
+	@Test
+	void sessionOfAMissingUserIs401AndEnds() throws Exception {
+		DISCORD.reset("100000000000000076", "bystander", false);
+		var bystander = login().session();
+		var gone = "100000000000000075";
+		DISCORD.reset(gone, "gone", false);
+		for (var method : List.of("GET", "PATCH")) {
+			var session = login().session();
+			var otherDevice = login().session();
+			var csrf = cookie(send("GET", "/api/me", null, null), "XSRF-TOKEN");
+			jdbcTemplate.update("DELETE FROM app_user WHERE discord_id = ?", Long.parseLong(gone));
+
+			var response = method.equals("GET") ? send(method, "/api/me", session, null)
+					: send(method, "/api/me", session + "; XSRF-TOKEN=" + csrf, "{\"pushEnabled\":true}",
+							"X-XSRF-TOKEN", csrf);
+
+			assertError(response, 401, "UNAUTHORIZED");
+			// The browser is told to drop the cookie, and no new session takes its place.
+			assertThat(response.headers().allValues("Set-Cookie"))
+					.anyMatch(header -> header.startsWith("SESSION=;") && header.contains("Max-Age=0"));
+			assertThat(cookie(response, "SESSION")).isNull();
+			assertThat(sessionRepository.findById(sessionId(session))).isNull();
+			assertThat(sessionRepository.findById(sessionId(otherDevice))).isNull();
+			assertThat(send("GET", "/api/me/guilds", session, null).statusCode()).isEqualTo(401);
+
+			var again = login(session);
+			assertThat(again.location()).isEqualTo("/onboarding");
+			assertThat(send("GET", "/api/me", again.session(), null).statusCode()).isEqualTo(200);
+		}
+		assertThat(send("GET", "/api/me", bystander, null).statusCode()).isEqualTo(200);
+	}
+
+	/**
 	 * Tests that a session hash that lost its required fields is treated as no
 	 * session: the request is an ordinary 401, the damaged hash and its expiry key
 	 * are deleted, and the same client can sign in again (#44).
