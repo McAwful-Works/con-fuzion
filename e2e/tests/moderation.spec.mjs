@@ -381,7 +381,15 @@ test.describe('reports and hidden events', () => {
         },
       }),
     );
+    await page.route('**/api/admin/reports?status=DISMISSED&limit=20', (route) =>
+      route.fulfill({
+        json: { responseType: 'REPORT_PAGE', body: { items: [], nextCursor: null } },
+      }),
+    );
     const scrollY = () => page.evaluate(() => Math.round(window.scrollY));
+    /** How far the page can scroll. */
+    const scrollable = () =>
+      page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight);
     const entry = (n) =>
       page.getByRole('table', { name: 'Open reports' }).locator(`a[href="/admin/reports/${n}"]`);
     const heading = (n) => page.getByRole('heading', { level: 2, name: `Report ${n}` });
@@ -437,6 +445,30 @@ test.describe('reports and hidden events', () => {
     await page.evaluate(() => window.scrollTo(0, 600));
     await page.waitForTimeout(300);
     await backFromEvent(600);
+
+    // Back from another report, chosen at the end of the room and left at the page's top.
+    at = await toEnd();
+    await choose(900_039);
+    await opens(900_039, at);
+    at = await toEnd();
+    await choose(first);
+    await opens(first, at);
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.waitForTimeout(300);
+    await page.goBack();
+    await expect(heading(900_039)).toBeVisible();
+    await page.waitForTimeout(300);
+    expect(await scrollY()).toBe(at);
+
+    // Closed, then back at the top with a short list: no room is left over under it.
+    await page.getByRole('link', { name: 'Back to reports' }).evaluate((link) => link.click());
+    await expect(page.getByText('Choose a report to see it here.')).toBeVisible();
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.waitForTimeout(300);
+    await page.getByRole('link', { name: 'Dismissed' }).click();
+    await expect(page.getByText('No dismissed reports.')).toBeVisible();
+    await page.waitForTimeout(300);
+    expect(await scrollable()).toBe(0);
 
     // A queue shorter than the reports: from further down one, to the other.
     copies = 2;

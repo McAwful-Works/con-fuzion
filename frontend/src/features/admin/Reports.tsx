@@ -34,6 +34,8 @@ function usePanelInView(desktop: boolean, reportId: string | undefined) {
       const height = panel.offsetHeight;
       top = Math.min(GAP, Math.max(top, window.innerHeight - GAP - height));
       panel.style.top = `${top}px`;
+      // Showing its top, further up than it started: it needs no room below that any more.
+      if (top === GAP) start = Math.min(start, offset());
       // Room for all of the panel, and none taken away that's in view: either would move the page.
       const below = document.documentElement.scrollHeight - window.innerHeight - window.scrollY;
       const inView = grid.offsetHeight - Math.max(0, below);
@@ -53,11 +55,10 @@ function usePanelInView(desktop: boolean, reportId: string | undefined) {
       last = window.scrollY;
       place();
     };
-    const fresh = grid.style.minHeight === '';
     begin();
     // Room for the page to go back to where it was, which may be past its natural end. What isn't needed
     // goes in the first frame.
-    if (fresh) grid.style.minHeight = `${grid.offsetHeight + panel.offsetHeight}px`;
+    grid.style.minHeight = `${grid.offsetHeight + panel.offsetHeight}px`;
     // A frame's callbacks come after its scroll events, so the restoration's has been seen by then.
     const frame = requestAnimationFrame(() => {
       settled = true;

@@ -494,6 +494,50 @@ describe('a report', () => {
       expect(screen.getByText(GONE)).toHaveFocus();
     });
 
+    it('finds the focus again when the button that had it goes while the window is in the background', async () => {
+      let current: unknown = on;
+      await openEventReport(() => envelope('EVENT', current));
+      await waitFor(() => expect(actions()).toHaveLength(2));
+      const hide = screen.getByRole('button', { name: 'Hide event' });
+      hide.focus();
+      // Another window in front: the button is told it's blurred, and is still where focus returns to.
+      fireEvent.blur(hide);
+      expect(hide).toHaveFocus();
+      current = hiddenEvent;
+      fireEvent(window, new Event('visibilitychange'));
+
+      await waitFor(() => expect(hide).not.toBeInTheDocument());
+      expect(screen.getByText(GONE)).toHaveFocus();
+    });
+
+    it('keeps its own message when focus is back on the button as it goes', async () => {
+      signedIn(moderator, ({ method, path }) => {
+        if (method !== 'GET') return noContent();
+        if (path === '/api/admin/reports/12') return envelope('REPORT', eventReport);
+        return path === EVENT ? envelope('EVENT', on) : undefined;
+      });
+      const answerNow = globalThis.fetch;
+      let load: (() => void) | undefined;
+      let reads = 0;
+      vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) =>
+        String(input) === EVENT && (reads += 1) > 1
+          ? new Promise<Response>((resolve) => {
+              load = () => resolve(envelope('EVENT', hiddenEvent));
+            })
+          : answerNow(input, init),
+      );
+      await openAdmin('/admin/reports/12');
+      await waitFor(() => expect(actions()).toHaveLength(2));
+      await act('Hide event', 'Hide', { label: /Reason/, text: 'Not a public space' });
+      expect(await screen.findByText('Event hidden.')).toHaveFocus();
+      const hide = screen.getByRole('button', { name: 'Hide event' });
+      hide.focus();
+      load!();
+
+      await waitFor(() => expect(hide).not.toBeInTheDocument());
+      expect(screen.getByText('Event hidden.')).toHaveFocus();
+    });
+
     it('moves no focus when a button goes that doesn’t have it', async () => {
       let current: unknown = on;
       await openEventReport(() => envelope('EVENT', current));
