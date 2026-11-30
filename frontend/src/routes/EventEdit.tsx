@@ -18,7 +18,8 @@ export function EventEdit() {
   if (event.error instanceof ApiError && [400, 404].includes(event.error.status)) {
     return <EventNotFound />;
   }
-  if (event.isError) return <ErrorState error={event.error} onRetry={() => void event.refetch()} />;
+  // A refetch that fails keeps the data, and the form with what was typed in it.
+  if (!event.data) return <ErrorState error={event.error} onRetry={() => void event.refetch()} />;
 
   const data = event.data;
   const back = `/events/${data.id}`;
@@ -39,6 +40,8 @@ export function EventEdit() {
 
   return (
     <EventForm
+      // Keyed by event, so one event’s values never carry over to another.
+      key={data.id}
       event={data}
       defaultTimeZone={data.timeZone}
       submitLabel="Save changes"
