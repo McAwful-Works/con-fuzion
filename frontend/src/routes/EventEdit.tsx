@@ -9,6 +9,11 @@ import { EventNotFound } from './EventDetail';
 
 export function EventEdit() {
   const { eventId = '' } = useParams();
+  // Keyed by event, so one’s values, save or error never carry over to another.
+  return <EditPage key={eventId} eventId={eventId} />;
+}
+
+function EditPage({ eventId }: { eventId: string }) {
   // After a save: back to the event, so Back from there doesn't return to this form.
   const leave = useGoBack(`/events/${eventId}`);
   const event = useEvent(eventId);
@@ -40,8 +45,6 @@ export function EventEdit() {
 
   return (
     <EventForm
-      // Keyed by event, so one event’s values never carry over to another.
-      key={data.id}
       event={data}
       defaultTimeZone={data.timeZone}
       submitLabel="Save changes"
