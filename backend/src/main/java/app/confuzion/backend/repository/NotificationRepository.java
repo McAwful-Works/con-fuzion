@@ -34,7 +34,8 @@ import tools.jackson.databind.json.JsonMapper;
 /**
  * Native SQL for notifications (plan B8, D-014). Every trigger writes its
  * notification through {@link #insert}, or {@link #insertForActiveRsvps} for an
- * event's whole audience, in the same transaction as the change it reports.
+ * event's whole audience, or {@link #insertRemoved} for someone the host
+ * removed, in the same transaction as the change it reports.
  *
  * @author mcawful
  */
@@ -148,6 +149,27 @@ public class NotificationRepository {
 						WHERE u.mfa_enabled AND u.id <> :exclude AND EXISTS (SELECT 1 FROM user_role ur WHERE ur.user_id = u.id)""")
 				.param("type", type.name()).param("exclude", exclude)
 				.param("payload", jsonMapper.writeValueAsString(payload)).update();
+	}
+
+	/**
+	 * Tells someone that the host removed them from an event ({@code RSVP_REMOVED},
+	 * D-014 rule 8), when the event is published and hasn't ended (D-012), hidden
+	 * by moderators or not. It's always inbox only, whatever the user's push
+	 * setting and subscriptions are (rule 12). Call it under the event row lock,
+	 * only when the removal ended an active RSVP: the status, the end and the title
+	 * are then the ones the lock holds still.
+	 *
+	 * @param userId  the person who was removed
+	 * @param eventId the event's internal ID
+	 */
+	public void insertRemoved(UUID userId, long eventId) {
+		jdbc.sql("""
+				INSERT INTO notification (user_id, type, event_id, payload, push_status)
+				SELECT :userId, 'RSVP_REMOVED', e.id, jsonb_build_object('eventTitle', e.title), 'NONE'
+				FROM event e
+				WHERE e.id = :eventId AND e.status = 'PUBLISHED'
+					AND coalesce(e.ends_at, e.starts_at + interval '3 hours') > statement_timestamp()""")
+				.param("userId", userId).param("eventId", eventId).update();
 	}
 
 	/**

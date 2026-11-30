@@ -64,6 +64,8 @@ export function describeNotification(
       return `${title} was hidden by the moderators. Only you and the moderators can see it now.${
         reason ? ` Reason: ${reason}` : ''
       }`;
+    case 'RSVP_REMOVED':
+      return `You’re no longer on the list for ${title}.`;
     case 'REPORT_REVIEWED':
       return 'The moderators reviewed a report you sent. Thank you for telling us.';
     case 'REPORT_RECEIVED':

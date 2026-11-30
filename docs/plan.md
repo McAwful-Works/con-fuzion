@@ -223,6 +223,7 @@ Triggers:
 - event changed or cancelled
 - reminder 1 hour before
 - friend invite accepted
+- removed by the host (inbox only, D-014)
 
 Each change inserts a `notification` row in the same transaction. A `@Scheduled` sender pushes rows with a pending `push_status` via VAPID Web Push (keys in AWS Secrets Manager) and deletes dead subscriptions (404/410). A single per-user push toggle; no preference matrix.
 

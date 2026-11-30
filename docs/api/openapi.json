@@ -3549,7 +3549,7 @@
     },
     "/api/events/{eventId}/rsvps/{userId}" : {
       "delete" : {
-        "description" : "Takes away their spot or place in the waitlist, or their open offer, and they can't rejoin. They aren't notified. A freed spot goes to the next person in the waitlist, as for leaving. Removing someone who isn't signed up is also a 204, and writes nothing: they can still join. 404 unless the user is the host.",
+        "description" : "Takes away their spot or place in the waitlist, or their open offer, and they can't rejoin. They get an RSVP_REMOVED notification, in the inbox only and with no reason, if the event is published and hasn't ended. A freed spot goes to the next person in the waitlist, as for leaving. Removing someone who isn't signed up is also a 204, and writes nothing: they can still join. 404 unless the user is the host.",
         "operationId" : "removeAttendee",
         "parameters" : [ {
           "description" : "The event's public ID",
@@ -5976,7 +5976,7 @@
           },
           "type" : {
             "type" : "string",
-            "enum" : [ "SPOT_OFFERED", "SPOT_CONFIRMED", "EVENT_CHANGED", "EVENT_CANCELLED", "EVENT_REMINDER", "FRIEND_ACCEPTED", "REPORT_RECEIVED", "REPORT_REVIEWED", "EVENT_HIDDEN" ]
+            "enum" : [ "SPOT_OFFERED", "SPOT_CONFIRMED", "EVENT_CHANGED", "EVENT_CANCELLED", "EVENT_REMINDER", "FRIEND_ACCEPTED", "REPORT_RECEIVED", "REPORT_REVIEWED", "EVENT_HIDDEN", "RSVP_REMOVED" ]
           }
         },
         "required" : [ "createdAt", "eventId", "id", "payload", "read", "type" ]

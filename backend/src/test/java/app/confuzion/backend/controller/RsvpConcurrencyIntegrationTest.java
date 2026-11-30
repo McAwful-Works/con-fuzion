@@ -27,6 +27,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.NoSuchElementException;
 import java.util.UUID;
 import java.util.concurrent.Callable;
@@ -541,6 +542,100 @@ class RsvpConcurrencyIntegrationTest {
 	}
 
 	/**
+	 * Tests that several removals of one person at once end one RSVP, free one spot
+	 * and write one inbox entry.
+	 */
+	@Test
+	void testRemovalsAtOnceWriteOneEntry() throws Exception {
+		var event = event(5);
+		var guest = guests(1).getFirst();
+		rsvpService.join(guest, event.publicId());
+
+		parallel(Collections.nCopies(8, (Callable<UUID>) () -> {
+			rsvpService.remove(host, event.publicId(), guest);
+			return guest;
+		}));
+
+		assertThat(fixtures.rsvpStatus(event.id(), guest)).isEqualTo("REMOVED");
+		assertThat(fixtures.confirmedCount(event.id())).isEqualTo(1);
+		assertThat(removals(guest)).containsExactly("Seeded");
+	}
+
+	/**
+	 * Tests that a removal waiting for the event row reads the event as the lock
+	 * leaves it: the new title after a rename, and no entry after a cancel, or an
+	 * end that passed, that committed while it waited.
+	 */
+	@Test
+	void testARemovalReadsTheEventUnderItsLock() throws Exception {
+		var changes = Map.of("title = 'Renamed'", List.of("Renamed"), "status = 'CANCELLED'", List.<String>of(),
+				"starts_at = now() - interval '4 hours'", List.<String>of());
+		for (var change : changes.entrySet()) {
+			var event = event(5);
+			var guest = guests(1).getFirst();
+			rsvpService.join(guest, event.publicId());
+			var locked = new CountDownLatch(1);
+			var release = new CountDownLatch(1);
+
+			try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+				var edit = executor.submit(() -> transactionTemplate.executeWithoutResult(tx -> {
+					jdbcTemplate.update("UPDATE event SET " + change.getKey() + " WHERE id = ?", event.id());
+					locked.countDown();
+					await(release);
+				}));
+				await(locked);
+				var removal = executor.submit(() -> rsvpService.remove(host, event.publicId(), guest));
+				awaitLockWaiters("FROM event WHERE", 1);
+				assertThat(removal.isDone()).isFalse();
+				release.countDown();
+				edit.get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
+				removal.get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
+			}
+
+			assertThat(fixtures.rsvpStatus(event.id(), guest)).as(change.getKey()).isEqualTo("REMOVED");
+			assertThat(removals(guest)).as(change.getKey()).isEqualTo(change.getValue());
+		}
+	}
+
+	/**
+	 * Tests a block racing a removal, either way round: one that starts while the
+	 * removal is in flight deletes its entry, and a removal that waits for a block
+	 * ends nothing and writes none. The event started 2 hours ago, past the block's
+	 * margin for joins, so only the guest's RSVP makes the block lock it.
+	 */
+	@Test
+	void testABlockRacingARemovalLeavesNoEntry() throws Exception {
+		for (var blockFirst : List.of(true, false)) {
+			var event = event(5);
+			var guest = guests(1).getFirst();
+			rsvpService.join(guest, event.publicId());
+			jdbcTemplate.update("UPDATE event SET starts_at = now() - interval '2 hours' WHERE id = ?", event.id());
+			Runnable block = () -> blockService.block(guest, host);
+			Runnable remove = () -> rsvpService.remove(host, event.publicId(), guest);
+			var locked = new CountDownLatch(1);
+			var release = new CountDownLatch(1);
+
+			try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+				var first = executor.submit(() -> transactionTemplate.executeWithoutResult(tx -> {
+					(blockFirst ? block : remove).run();
+					locked.countDown();
+					await(release);
+				}));
+				await(locked);
+				var second = executor.submit(blockFirst ? remove : block);
+				awaitLockWaiters("FROM event", 1);
+				assertThat(second.isDone()).isFalse();
+				release.countDown();
+				first.get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
+				second.get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
+			}
+
+			assertThat(fixtures.rsvpStatus(event.id(), guest)).isEqualTo(blockFirst ? "LEFT" : "REMOVED");
+			assertThat(removals(guest)).as("block first: " + blockFirst).isEmpty();
+		}
+	}
+
+	/**
 	 * Tests that an unlimited event confirms every parallel join and never has a
 	 * waitlist (D-013 rule 3).
 	 */
@@ -594,18 +689,41 @@ class RsvpConcurrencyIntegrationTest {
 	}
 
 	/**
+	 * Returns the titles in a person's {@code RSVP_REMOVED} entries.
+	 *
+	 * @param userId the person
+	 * @return the titles
+	 */
+	private List<String> removals(UUID userId) {
+		return jdbcTemplate.queryForList(
+				"SELECT payload ->> 'eventTitle' FROM notification " + "WHERE user_id = ? AND type = 'RSVP_REMOVED'",
+				String.class, userId);
+	}
+
+	/**
 	 * Waits until this many other database sessions are waiting for a lock taken by
-	 * a statement on {@code app_user} (a join's, a ban's or a create's), so an
-	 * unrelated waiter can't end the wait early.
+	 * a statement on {@code app_user} (a join's, a ban's or a create's).
 	 *
 	 * @param waiters the number of waiters
 	 */
 	private void awaitLockWaiters(int waiters) throws InterruptedException {
+		awaitLockWaiters("FROM app_user WHERE", waiters);
+	}
+
+	/**
+	 * Waits until this many other database sessions are waiting for a lock taken by
+	 * a statement that contains some text, so an unrelated waiter can't end the
+	 * wait early.
+	 *
+	 * @param sql     the text
+	 * @param waiters the number of waiters
+	 */
+	private void awaitLockWaiters(String sql, int waiters) throws InterruptedException {
 		var deadline = Instant.now().plusSeconds(TIMEOUT_SECONDS);
 		while (jdbcTemplate.queryForObject("""
 				SELECT count(*) FROM pg_stat_activity
 				WHERE datname = current_database() AND wait_event_type = 'Lock'
-					AND query ILIKE '%FROM app_user WHERE%'""", Long.class) < waiters) {
+					AND query ILIKE '%' || ? || '%'""", Long.class, sql) < waiters) {
 			assertThat(Instant.now()).as("lock waiters").isBefore(deadline);
 			Thread.sleep(10);
 		}

@@ -438,6 +438,8 @@ public class PushSender {
 		case REPORT_RECEIVED -> "A new report is waiting in the moderation queue.";
 		case REPORT_REVIEWED -> "We reviewed your report. Thank you for helping keep meetups safe.";
 		case EVENT_HIDDEN -> title + " was hidden by the moderators. Open the app to see why.";
+		// Never pushed: it's always written as inbox only (D-014 rule 12).
+		case RSVP_REMOVED -> "You're no longer on the list for " + title + ".";
 		};
 	}
 

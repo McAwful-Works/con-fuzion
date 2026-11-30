@@ -429,10 +429,12 @@ class SchemaMigrationIntegrationTest {
 				DataIntegrityViolationException.class);
 		assertRejected(() -> jdbcTemplate.update(insert, host, "FRIEND_ACCEPTED", eventId, "{}", "NONE"),
 				DataIntegrityViolationException.class);
+		assertRejected(() -> jdbcTemplate.update(insert, guest, "RSVP_REMOVED", null, "{}", "NONE"),
+				DataIntegrityViolationException.class);
 		assertRejected(() -> jdbcTemplate.update(insert, guest, "SPOT_OFFERED", eventId, "[]", "NONE"),
 				DataIntegrityViolationException.class);
 		for (var type : List.of("SPOT_OFFERED", "SPOT_CONFIRMED", "EVENT_CHANGED", "EVENT_CANCELLED", "EVENT_REMINDER",
-				"EVENT_HIDDEN"))
+				"EVENT_HIDDEN", "RSVP_REMOVED"))
 			jdbcTemplate.update(insert, guest, type, eventId, "{}", "PENDING");
 		jdbcTemplate.update(insert, guest, "EVENT_REMINDER", otherEventId, "{}", "SENT");
 		jdbcTemplate.update(insert, host, "FRIEND_ACCEPTED", null, "{}", "FAILED");
@@ -440,7 +442,7 @@ class SchemaMigrationIntegrationTest {
 		jdbcTemplate.update("DELETE FROM event WHERE id = ?", otherEventId);
 		assertThat(
 				jdbcTemplate.queryForObject("SELECT count(*) FROM notification WHERE user_id = ?", Long.class, guest))
-				.isEqualTo(6);
+				.isEqualTo(7);
 		jdbcTemplate.update("DELETE FROM app_user WHERE id = ?", guest);
 		assertThat(jdbcTemplate.queryForList("SELECT user_id FROM notification WHERE user_id IN (?, ?)", UUID.class,
 				host, guest)).containsExactly(host);

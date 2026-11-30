@@ -353,7 +353,8 @@ class ModerationControllerIntegrationTest {
 						List.of(new EventRequest.AudienceEntry(AudienceType.USER, null, null, attendee))));
 		assertThat(fixtures.rsvpStatus(event.id(), waitlisted)).isEqualTo("WAITLISTED");
 		assertThat(notifications(waitlisted)).isEmpty();
-		assertThat(notifications(attendee)).isEmpty();
+		assertThat(notifications(attendee)).as("the removal, and no change")
+				.containsExactly("RSVP_REMOVED " + event.id() + " {\"eventTitle\": \"Seeded\"}");
 
 		assertThat(status(unhide(event).with(as(fixtures.user("Moderator"), "ROLE_MODERATOR")))).isEqualTo(204);
 		assertThat(fixtures.rsvpStatus(event.id(), waitlisted)).isEqualTo("OFFERED");

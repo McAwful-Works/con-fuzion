@@ -336,8 +336,8 @@ Context · Decision · Consequences · Trigger to revisit
     back of the queue. Either way the next person is offered the spot.
   - **Capacity raises send offers,** and several offers can be open at once.
   - **Notification triggers:** offered a spot; confirmed; an event's start, end or location changed; an event was
-    cancelled; a reminder 1 hour before, to the host and confirmed attendees; a friend invite was accepted. Nothing
-    is sent when the host removes someone.
+    cancelled; a reminder 1 hour before, to the host and confirmed attendees; a friend invite was accepted; the host
+    removed the person (in the Inbox only; added by the amendment of 2026-11-30 below).
   - **The lock-screen text** shows the event title and what happened, never the location or anyone's name.
   - **A block deletes the notifications** between the two people. **One push on/off setting** per user (the existing
     `pushEnabled`). **No inbox purge** in M4.
@@ -365,8 +365,8 @@ Context · Decision · Consequences · Trigger to revisit
      statement's time, so an offer the expiry job hasn't reached yet can't be accepted late, and one inside its
      deadline can be accepted even if the event has started since. Accepting sends no notification.
   5. **Declining is `DELETE /api/events/{eventId}/rsvp`** while offered: the RSVP ends as `LEFT`, and the spot goes to
-     the next person (rule 2). Host removal of an offered person ends it as `REMOVED`, with no notification. A block
-     between the host and an offered person ends it as `LEFT` (D-013 rule 11).
+     the next person (rule 2). Host removal of an offered person ends it as `REMOVED`, and they get `RSVP_REMOVED`
+     (rule 8). A block between the host and an offered person ends it as `LEFT` (D-013 rule 11), with no notification.
   6. **Offers count as taken spots** everywhere a count is used: `/spots` `confirmed` and `spotsLeft`, and the
      `CAPACITY_BELOW_CONFIRMED` check on a capacity cut. Waitlist positions count only `WAITLISTED` people, so being
      offered a spot takes the person out of the queue.
@@ -383,13 +383,20 @@ Context · Decision · Consequences · Trigger to revisit
      | `EVENT_CANCELLED` | every active RSVP but the host's | `eventTitle` |
      | `EVENT_REMINDER` | the host and every confirmed attendee, about an hour before the start, at most once each | `eventTitle`, `startsAt`, `timeZone` |
      | `FRIEND_ACCEPTED` | the inviter | `friendId` (the new friend's user ID; the inbox may look the name up in `/api/friends`, a push never shows it) |
+     | `RSVP_REMOVED` (#201) | the person the host removes, when that ended a confirmed, waitlisted or offered RSVP, and the event is published and hasn't ended | `eventTitle` |
 
      `timeZone` (added by #175, 2026-11-30) is the event's IANA zone when the notification was made, so the inbox shows
      `startsAt` as the event page does. It isn't a location or a name, so it's safe here. Rows from before have none,
      and the inbox shows those in the device's zone.
 
      `eventTitle` is the title when the notification was made. Every type but `FRIEND_ACCEPTED` has an `eventId`.
-     Joining, leaving, accepting and host removal send nothing.
+     Joining, leaving and accepting send nothing.
+
+     **`RSVP_REMOVED`** is written in the removal's transaction, and whether the event is published and hasn't ended
+     (D-012) is read under the event row lock. A repeated removal, or one of someone with no RSVP or with an offer past
+     its deadline, writes nothing. It's also sent while moderators have the event hidden (D-015 rule 10), as
+     `EVENT_CANCELLED` is, and says nothing about the hiding. Only a host's removal sends it: leaving, declining, a
+     block, a ban and an expired offer don't.
   9. **A block deletes**, in the block's transaction, the notifications each of the two got about the other's events
      (through `event.host_id`), and each one's `FRIEND_ACCEPTED` whose `friendId` is the other.
   10. **The inbox** (`GET /api/notifications`) is the caller's own notifications, newest first (highest `id`), with an
@@ -402,7 +409,8 @@ Context · Decision · Consequences · Trigger to revisit
       does nothing.
   12. **`pushEnabled` decides `push_status` when a notification is written:** `PENDING` when push is on and the user
       has at least one subscription, `NONE` (inbox only) otherwise. Turning push off keeps the subscriptions, and
-      subscribing doesn't turn it on: the client sends both calls.
+      subscribing doesn't turn it on: the client sends both calls. `RSVP_REMOVED` is always `NONE`, whatever the person's
+      setting and subscriptions are.
   13. **Push subscriptions:**
       - The endpoint must be `https` on a known push service host: `fcm.googleapis.com`,
         `updates.push.services.mozilla.com`, `web.push.apple.com` or `*.notify.windows.com`, then a path. Anything else
@@ -445,7 +453,7 @@ Context · Decision · Consequences · Trigger to revisit
     event row lock first. The expiry job finds due offers through `rsvp_offer_expiry_idx`, locks each event with
     `SKIP LOCKED` so several tasks share the work, and re-checks the offer under the lock.
   - **Every trigger writes through `NotificationRepository.insert`,** in the same transaction as the change it reports
-    (plan B8). It sets `push_status` (rule 12).
+    (plan B8). It sets `push_status` (rule 12). `RSVP_REMOVED` goes through `insertRemoved`, which always sets `NONE`.
   - **#67's sender** re-checks the endpoint's host with `java.net.URI.getHost()` against rule 13's list before each
     send and doesn't follow redirects, so the allowlist holds even if the request pattern is loosened later. A
     `PENDING` row whose user has turned push off, or has no subscription left, by send time ends as `FAILED`. #67
@@ -461,8 +469,8 @@ Context · Decision · Consequences · Trigger to revisit
   four push services.
 - **Amended (owner, 2026-11-30, #177): a person the host removes is told, in the Inbox only.** They could otherwise
   travel to a meetup they're no longer in. The entry is neutral: the event's title, no reason, no name and no push.
-  Until #201 builds it, rules 5 and 8 still describe what happens, and #201 updates them as built. It accepts that the
-  person learns of the removal at once.
+  Rules 5, 8 and 12 describe it (#201). It accepts that the person learns of the removal at once, and that a hidden
+  event's title can appear in the entry, as it already can in `EVENT_CANCELLED`.
 - **Revisit:** if the inbox gets slow without a purge (a measured p95), add a retention limit. If a supported browser
   uses a push host outside the list, add it in a contract PR.
 

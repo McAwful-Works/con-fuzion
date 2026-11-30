@@ -96,6 +96,9 @@ describe('describeNotification', () => {
     expect(
       at(note(6, { type: 'FRIEND_ACCEPTED', eventId: null, payload: { friendId: 'x' } })),
     ).toBe('A friend invite you sent was accepted.');
+    expect(at(note(7, { type: 'RSVP_REMOVED', payload: { eventTitle: 'Walk' } }))).toBe(
+      'You’re no longer on the list for “Walk”.',
+    );
   });
 
   it('names the friend who accepted, when given the name', () => {
@@ -298,6 +301,31 @@ describe('the inbox', () => {
 
     // Not a 404, so it goes on: the event page says what it has to say.
     await waitFor(() => expect(router.state.location.pathname).toBe(`/events/${EVENT_ID}`));
+  });
+
+  it.each([
+    ['opens', 500, `/events/${EVENT_ID}`],
+    ['says when it can no longer open', 404, '/inbox'],
+  ])('%s the event a removal was about', async (_name, code, path) => {
+    signedIn((call) => {
+      if (call.method === 'POST') return new Response(null, { status: 204 });
+      if (call.path === `/api/events/${EVENT_ID}`) return jsonResponse(errorEnvelope, code);
+      if (call.path.startsWith('/api/notifications'))
+        return page([note(5, { type: 'RSVP_REMOVED' })], 1);
+      return undefined;
+    });
+    const router = renderApp('/inbox');
+
+    const text = await screen.findByText(/You’re no longer on the list for “Cosplay photo walk”\./);
+    const entry = text.closest('li')!;
+    const icon = entry.querySelector('svg')!;
+    expect(icon).toHaveAttribute('aria-hidden', 'true');
+    expect(icon.parentElement).toHaveClass('bg-surface-sunken', 'text-ink-muted');
+    fireEvent.click(within(entry).getByRole('link', { name: 'View event' }));
+
+    if (code === 404)
+      expect(await screen.findByText('This event is no longer available.')).toBeVisible();
+    await waitFor(() => expect(router.state.location.pathname).toBe(path));
   });
 
   it('says "no longer available" when the event now returns 404, and stays here', async () => {

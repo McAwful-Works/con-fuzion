@@ -42,6 +42,7 @@ import app.confuzion.backend.model.record.MyStatus;
 import app.confuzion.backend.model.record.RsvpResponse;
 import app.confuzion.backend.model.record.SpotsResponse;
 import app.confuzion.backend.repository.EventRepository;
+import app.confuzion.backend.repository.NotificationRepository;
 import app.confuzion.backend.repository.RsvpRepository;
 import app.confuzion.backend.repository.RsvpRepository.Counts;
 import app.confuzion.backend.repository.RsvpRepository.Mine;
@@ -94,6 +95,11 @@ public class RsvpService {
 	private final RsvpRepository rsvpRepository;
 
 	/**
+	 * The {@link NotificationRepository}, to tell someone the host removed them.
+	 */
+	private final NotificationRepository notificationRepository;
+
+	/**
 	 * Runs the short claim transaction, after the read-only checks.
 	 */
 	private final TransactionTemplate transactionTemplate;
@@ -117,18 +123,21 @@ public class RsvpService {
 	/**
 	 * Creates the service.
 	 *
-	 * @param eventRepository     the {@link EventRepository}
-	 * @param rsvpRepository      the {@link RsvpRepository}
-	 * @param transactionTemplate the {@link TransactionTemplate}
-	 * @param proxyManager        the {@link ProxyManager} for rate-limit buckets
-	 * @param joinsPerSecond      how many join attempts a user may make in a
-	 *                            second; tests raise it
+	 * @param eventRepository        the {@link EventRepository}
+	 * @param rsvpRepository         the {@link RsvpRepository}
+	 * @param notificationRepository the {@link NotificationRepository}
+	 * @param transactionTemplate    the {@link TransactionTemplate}
+	 * @param proxyManager           the {@link ProxyManager} for rate-limit buckets
+	 * @param joinsPerSecond         how many join attempts a user may make in a
+	 *                               second; tests raise it
 	 */
 	public RsvpService(EventRepository eventRepository, RsvpRepository rsvpRepository,
-			TransactionTemplate transactionTemplate, ProxyManager<String> proxyManager,
+			NotificationRepository notificationRepository, TransactionTemplate transactionTemplate,
+			ProxyManager<String> proxyManager,
 			@Value("${con-fuzion.rate-limiter.join.capacity:1}") int joinsPerSecond) {
 		this.eventRepository = eventRepository;
 		this.rsvpRepository = rsvpRepository;
+		this.notificationRepository = notificationRepository;
 		this.transactionTemplate = transactionTemplate;
 		this.proxyManager = proxyManager;
 		this.joinBucket = BucketConfiguration.builder().addLimit(Bandwidth.builder().capacity(joinsPerSecond)
@@ -242,8 +251,9 @@ public class RsvpService {
 
 	/**
 	 * Removes someone from an event the caller hosts. They can't rejoin. A freed
-	 * spot goes to the next person in line. Removing someone without an active RSVP
-	 * writes nothing.
+	 * spot goes to the next person in line. The person gets an inbox entry, with no
+	 * reason and no push, while the event is published and hasn't ended (D-014 rule
+	 * 8). Removing someone without an active RSVP writes nothing.
 	 *
 	 * @param hostId  the signed-in user's ID
 	 * @param eventId the event's public ID
@@ -256,7 +266,8 @@ public class RsvpService {
 		var event = hosted(hostId, eventId);
 		if (userId.equals(hostId))
 			throw new ConflictException(Conflict.HOST_CANNOT_LEAVE);
-		end(event.getId(), userId, "REMOVED");
+		if (end(event.getId(), userId, "REMOVED"))
+			notificationRepository.insertRemoved(userId, event.getId());
 	}
 
 	/**
@@ -311,12 +322,14 @@ public class RsvpService {
 	 * @param eventId the event's internal ID
 	 * @param userId  the user whose RSVP ends
 	 * @param status  {@code LEFT} or {@code REMOVED}
+	 * @return whether there was an active RSVP to end
 	 */
-	private void end(long eventId, UUID userId, String status) {
+	private boolean end(long eventId, UUID userId, String status) {
 		rsvpRepository.lock(eventId);
-		if (rsvpRepository.end(eventId, userId, status)
-				.filter(held -> held == MyStatus.CONFIRMED || held == MyStatus.OFFERED).isPresent())
+		var ended = rsvpRepository.end(eventId, userId, status);
+		if (ended.filter(held -> held == MyStatus.CONFIRMED || held == MyStatus.OFFERED).isPresent())
 			rsvpRepository.freeSpot(eventId);
+		return ended.isPresent();
 	}
 
 	/**

@@ -198,7 +198,8 @@ public class RsvpController {
 	@DeleteMapping("/rsvps/{userId}")
 	@ResponseStatus(HttpStatus.NO_CONTENT)
 	@Operation(summary = "Remove someone from an event the user hosts", description = "Takes away their spot or place "
-			+ "in the waitlist, or their open offer, and they can't rejoin. They aren't notified. A freed spot goes "
+			+ "in the waitlist, or their open offer, and they can't rejoin. They get an RSVP_REMOVED notification, in the inbox "
+			+ "only and with no reason, if the event is published and hasn't ended. A freed spot goes "
 			+ "to the next person in the waitlist, as for leaving. Removing someone who isn't signed up is also a 204, and writes nothing: they can still join. "
 			+ "404 unless the user is the host.")
 	@ApiResponse(responseCode = "204", description = "Removed, or wasn't signed up.")
