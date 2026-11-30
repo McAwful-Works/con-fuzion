@@ -45,8 +45,7 @@ public record NotificationResponse(
 		@Schema(requiredMode = RequiredMode.REQUIRED) Instant createdAt,
 		@Schema(requiredMode = RequiredMode.REQUIRED) boolean read) {
 	/**
-	 * What a notification is about (D-014, D-015). Nothing is sent when the host
-	 * removes someone.
+	 * What a notification is about (D-014, D-015).
 	 *
 	 * @author mcawful
 	 */
@@ -99,6 +98,12 @@ public record NotificationResponse(
 		 * Moderators hid an event the recipient hosts, with their reason. Attendees
 		 * aren't told (D-015).
 		 */
-		EVENT_HIDDEN
+		EVENT_HIDDEN,
+
+		/**
+		 * The host removed the recipient from an event. Inbox only, never pushed, and
+		 * it gives no reason (D-014).
+		 */
+		RSVP_REMOVED
 	}
 }

@@ -47,6 +47,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.context.WebApplicationContext;
 
 import com.jayway.jsonpath.JsonPath;
@@ -56,6 +57,7 @@ import app.confuzion.backend.controller.EventFixtures.SeededEvent;
 import app.confuzion.backend.model.record.NotificationPayload;
 import app.confuzion.backend.model.record.NotificationResponse.Type;
 import app.confuzion.backend.repository.NotificationRepository;
+import app.confuzion.backend.service.RsvpService;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -91,6 +93,18 @@ class NotificationControllerIntegrationTest {
 	 */
 	@Autowired
 	private NotificationRepository notificationRepository;
+
+	/**
+	 * The {@link RsvpService}, for a removal that rolls back.
+	 */
+	@Autowired
+	private RsvpService rsvpService;
+
+	/**
+	 * The {@link TransactionTemplate}, to roll a removal back.
+	 */
+	@Autowired
+	private TransactionTemplate transactionTemplate;
 
 	/**
 	 * The {@link MockMvc}, with the security filter chain.
@@ -334,6 +348,198 @@ class NotificationControllerIntegrationTest {
 	}
 
 	/**
+	 * Tests that someone the host removes gets one {@code RSVP_REMOVED}, with the
+	 * title only, whether they were confirmed, waitlisted or offered a spot; that
+	 * it's inbox only even with push on and a subscription; and that the host, the
+	 * other guests and a repeated removal get nothing.
+	 */
+	@Test
+	void testRemovalTellsThePersonInTheInboxOnly() throws Exception {
+		var host = fixtures.user("Host");
+		for (var active : List.of("CONFIRMED", "WAITLISTED", "OFFERED")) {
+			var event = removalEvent(host);
+			var removed = fixtures.user("Removed");
+			var other = fixtures.user("Other");
+			rsvp(event, removed, active, active.equals("OFFERED") ? "now() + interval '10 minutes'" : null);
+			rsvp(event, other, "CONFIRMED", null);
+			pushOn(removed, true);
+
+			assertThat(status(remove(host, event, removed))).as(active).isEqualTo(204);
+			assertThat(status(remove(host, event, removed))).as(active).isEqualTo(204);
+
+			assertThat(rows(removed)).as(active).containsExactly(Map.of("type", "RSVP_REMOVED", "event_id", event.id(),
+					"payload", "{\"eventTitle\": \"Seeded\"}", "push_status", "NONE"));
+			assertThat(rows(other)).as(active).isEmpty();
+			assertThat(rows(host)).as(active).isEmpty();
+			var item = JsonPath.<Map<String, Object>>read(body(get("/api/notifications").with(login(removed)), 200),
+					"$.body.items[0]");
+			assertThat(item).as(active).containsEntry("type", "RSVP_REMOVED")
+					.containsEntry("eventId", event.publicId().toString())
+					.containsEntry("payload", Map.of("eventTitle", "Seeded"));
+		}
+	}
+
+	/**
+	 * Tests that a removal that ends no active RSVP tells nobody: someone with no
+	 * RSVP, someone who left, and an offer past its deadline; and that nothing is
+	 * sent when the caller isn't the host.
+	 */
+	@Test
+	void testRemovalThatEndsNothingTellsNobody() throws Exception {
+		var host = fixtures.user("Host");
+		var event = removalEvent(host);
+		var none = fixtures.user("None");
+		var left = fixtures.user("Left");
+		var late = fixtures.user("Late");
+		var guest = fixtures.user("Guest");
+		rsvp(event, left, "LEFT", null);
+		rsvp(event, late, "OFFERED", "now() - interval '1 minute'");
+		rsvp(event, guest, "CONFIRMED", null);
+
+		for (var person : List.of(none, left, late))
+			assertThat(status(remove(host, event, person))).isEqualTo(204);
+		assertThat(status(remove(left, event, guest))).isEqualTo(404);
+
+		for (var person : List.of(host, none, left, late, guest))
+			assertThat(rows(person)).isEmpty();
+	}
+
+	/**
+	 * Tests that a removal tells the person only while the event is published and
+	 * hasn't ended (D-012): not once it's cancelled, nor from its end, or from 3
+	 * hours after its start when it has none. The RSVP ends all the same.
+	 */
+	@Test
+	void testRemovalFromAnEventThatIsOverTellsNobody() throws Exception {
+		var host = fixtures.user("Host");
+		var cases = new HashMap<String, Boolean>();
+		cases.put("status = 'CANCELLED'", false);
+		cases.put("starts_at = now() - interval '2 hours', ends_at = now() - interval '1 minute'", false);
+		cases.put("starts_at = now() - interval '181 minutes'", false);
+		cases.put("starts_at = now() - interval '179 minutes'", true);
+		cases.put("starts_at = now() - interval '5 hours', ends_at = now() + interval '1 minute'", true);
+
+		for (var entry : cases.entrySet()) {
+			var event = removalEvent(host);
+			var guest = fixtures.user("Guest");
+			rsvp(event, guest, "CONFIRMED", null);
+			jdbcTemplate.update("UPDATE event SET " + entry.getKey() + " WHERE id = ?", event.id());
+
+			assertThat(status(remove(host, event, guest))).as(entry.getKey()).isEqualTo(204);
+
+			assertThat(fixtures.rsvpStatus(event.id(), guest)).as(entry.getKey()).isEqualTo("REMOVED");
+			assertThat(rows(guest)).as(entry.getKey()).hasSize(entry.getValue() ? 1 : 0);
+		}
+	}
+
+	/**
+	 * Tests that a removal while moderators have the event hidden tells the person,
+	 * with nothing about the hiding, and that they can't open the event.
+	 */
+	@Test
+	void testRemovalFromAHiddenEventSaysNothingOfTheHiding() throws Exception {
+		var host = fixtures.user("Host");
+		var event = removalEvent(host);
+		var guest = fixtures.user("Guest");
+		rsvp(event, guest, "CONFIRMED", null);
+		jdbcTemplate.update("UPDATE event SET hidden_by_moderation = true, moderation_reason = 'Unsafe' WHERE id = ?",
+				event.id());
+
+		assertThat(status(remove(host, event, guest))).isEqualTo(204);
+
+		assertThat(rows(guest)).hasSize(1);
+		assertThat(rows(guest).getFirst()).containsEntry("type", "RSVP_REMOVED").containsEntry("payload",
+				"{\"eventTitle\": \"Seeded\"}");
+		assertThat(status(get("/api/events/" + event.publicId()).with(login(guest)))).isEqualTo(404);
+	}
+
+	/**
+	 * Tests that a removal that rolls back leaves no entry.
+	 */
+	@Test
+	void testARemovalThatRollsBackTellsNobody() {
+		var host = fixtures.user("Host");
+		var event = removalEvent(host);
+		var guest = fixtures.user("Guest");
+		rsvp(event, guest, "CONFIRMED", null);
+
+		transactionTemplate.executeWithoutResult(tx -> {
+			rsvpService.remove(host, event.publicId(), guest);
+			assertThat(rows(guest)).hasSize(1);
+			tx.setRollbackOnly();
+		});
+
+		assertThat(fixtures.rsvpStatus(event.id(), guest)).isEqualTo("CONFIRMED");
+		assertThat(rows(guest)).isEmpty();
+	}
+
+	/**
+	 * Tests that leaving, declining an offer and a block tell the person nothing;
+	 * that removing someone in a block with the host tells them nothing either; and
+	 * that the person who gets a removed person's spot gets their own notification
+	 * only.
+	 */
+	@Test
+	void testOtherEndsTellNobodyAndTheFreedSpotIsOffered() throws Exception {
+		var host = fixtures.user("Host");
+		var event = removalEvent(host);
+		var leaver = fixtures.user("Leaver");
+		var decliner = fixtures.user("Decliner");
+		var blocked = fixtures.user("Blocked");
+		rsvp(event, leaver, "CONFIRMED", null);
+		rsvp(event, decliner, "OFFERED", "now() + interval '10 minutes'");
+		rsvp(event, blocked, "CONFIRMED", null);
+
+		for (var user : List.of(leaver, decliner))
+			assertThat(status(delete("/api/events/" + event.publicId() + "/rsvp").with(login(user)).with(csrf())))
+					.isEqualTo(204);
+		assertThat(status(put("/api/blocks/" + blocked).with(login(host)).with(csrf()))).isEqualTo(204);
+		assertThat(status(remove(host, event, blocked))).isEqualTo(204);
+
+		for (var user : List.of(leaver, decliner, blocked)) {
+			assertThat(fixtures.rsvpStatus(event.id(), user)).isEqualTo("LEFT");
+			assertThat(rows(user)).isEmpty();
+		}
+
+		var full = fixtures.rsvpEvent(host, 2, "now() + interval '1 day'", "NULL");
+		var removed = fixtures.user("Removed");
+		var next = fixtures.user("Next");
+		rsvp(full, removed, "CONFIRMED", null);
+		rsvp(full, next, "WAITLISTED", null);
+		jdbcTemplate.update("UPDATE event SET confirmed_count = 2 WHERE id = ?", full.id());
+
+		assertThat(status(remove(host, full, removed))).isEqualTo(204);
+
+		assertThat(summary(removed)).containsExactly("RSVP_REMOVED:" + full.id());
+		assertThat(summary(next)).containsExactly("SPOT_OFFERED:" + full.id());
+	}
+
+	/**
+	 * Tests that a block, whoever blocks, deletes the entry about a removal (D-014
+	 * rule 9), and keeps the one about a third person's event.
+	 */
+	@Test
+	void testABlockDeletesTheRemoval() throws Exception {
+		var third = fixtures.user("Third");
+		for (var hostBlocks : List.of(true, false)) {
+			var host = fixtures.user("Host");
+			var guest = fixtures.user("Guest");
+			var event = removalEvent(host);
+			var thirdEvent = removalEvent(third);
+			rsvp(event, guest, "CONFIRMED", null);
+			rsvp(thirdEvent, guest, "CONFIRMED", null);
+			assertThat(status(remove(host, event, guest))).isEqualTo(204);
+			assertThat(status(remove(third, thirdEvent, guest))).isEqualTo(204);
+			assertThat(rows(guest)).hasSize(2);
+
+			assertThat(status(put("/api/blocks/" + (hostBlocks ? guest : host)).with(login(hostBlocks ? host : guest))
+					.with(csrf()))).isEqualTo(204);
+
+			assertThat(summary(guest)).containsExactly("RSVP_REMOVED:" + thirdEvent.id());
+		}
+	}
+
+	/**
 	 * Tests that accepting a friend invite notifies the inviter, with the new
 	 * friend's ID and no name or event, and nobody else.
 	 */
@@ -424,6 +630,31 @@ class NotificationControllerIntegrationTest {
 		assertThat(rows(b)).isEmpty();
 		assertThat(status(put("/api/blocks/" + b).with(login(a)).with(csrf()))).isEqualTo(204);
 		assertThat(status(put("/api/blocks/" + b).with(login(a)).with(csrf()))).isEqualTo(204);
+	}
+
+	/**
+	 * Seeds an unlimited event starting tomorrow, with a count high enough for
+	 * every RSVP a test ends on it.
+	 *
+	 * @param host the host
+	 * @return the event
+	 */
+	private SeededEvent removalEvent(UUID host) {
+		var event = fixtures.rsvpEvent(host, null, "now() + interval '1 day'", "NULL");
+		jdbcTemplate.update("UPDATE event SET confirmed_count = 5 WHERE id = ?", event.id());
+		return event;
+	}
+
+	/**
+	 * Builds a removal.
+	 *
+	 * @param caller the caller, the host or not
+	 * @param event  the event
+	 * @param userId the person to remove
+	 * @return the request
+	 */
+	private static MockHttpServletRequestBuilder remove(UUID caller, SeededEvent event, UUID userId) {
+		return delete("/api/events/" + event.publicId() + "/rsvps/" + userId).with(login(caller)).with(csrf());
 	}
 
 	/**

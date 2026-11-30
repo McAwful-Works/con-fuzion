@@ -59,6 +59,7 @@ import app.confuzion.backend.TestcontainersConfiguration;
 import app.confuzion.backend.controller.EventFixtures.SeededEvent;
 import app.confuzion.backend.exception.RateLimitException;
 import app.confuzion.backend.repository.EventRepository;
+import app.confuzion.backend.repository.NotificationRepository;
 import app.confuzion.backend.repository.RsvpRepository;
 import app.confuzion.backend.service.RsvpService;
 import io.github.bucket4j.distributed.proxy.ProxyManager;
@@ -431,6 +432,7 @@ class RsvpControllerIntegrationTest {
 	void testJoinIsRateLimited() {
 		var limited = new RsvpService(webApplicationContext.getBean(EventRepository.class),
 				webApplicationContext.getBean(RsvpRepository.class),
+				webApplicationContext.getBean(NotificationRepository.class),
 				webApplicationContext.getBean(TransactionTemplate.class), proxyManager(), 1);
 		var event = event(5);
 		var guest = guest(event);

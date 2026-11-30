@@ -390,9 +390,9 @@ class OpenApiConfigIntegrationTest {
 	void notificationSchemas() {
 		Map<String, Map<String, Object>> item = document.read("$.components.schemas.NotificationResponse.properties");
 		assertThat(item).containsOnlyKeys("id", "type", "eventId", "payload", "createdAt", "read");
-		assertThat(item.get("type").get("enum"))
-				.isEqualTo(List.of("SPOT_OFFERED", "SPOT_CONFIRMED", "EVENT_CHANGED", "EVENT_CANCELLED",
-						"EVENT_REMINDER", "FRIEND_ACCEPTED", "REPORT_RECEIVED", "REPORT_REVIEWED", "EVENT_HIDDEN"));
+		assertThat(item.get("type").get("enum")).isEqualTo(
+				List.of("SPOT_OFFERED", "SPOT_CONFIRMED", "EVENT_CHANGED", "EVENT_CANCELLED", "EVENT_REMINDER",
+						"FRIEND_ACCEPTED", "REPORT_RECEIVED", "REPORT_REVIEWED", "EVENT_HIDDEN", "RSVP_REMOVED"));
 		assertThat((List<String>) item.get("eventId").get("type")).contains("null");
 
 		Map<String, Map<String, Object>> payload = document.read("$.components.schemas.NotificationPayload.properties");

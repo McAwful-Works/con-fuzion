@@ -545,7 +545,7 @@ export interface paths {
         post?: never;
         /**
          * Remove someone from an event the user hosts
-         * @description Takes away their spot or place in the waitlist, or their open offer, and they can't rejoin. They aren't notified. A freed spot goes to the next person in the waitlist, as for leaving. Removing someone who isn't signed up is also a 204, and writes nothing: they can still join. 404 unless the user is the host.
+         * @description Takes away their spot or place in the waitlist, or their open offer, and they can't rejoin. They get an RSVP_REMOVED notification, in the inbox only and with no reason, if the event is published and hasn't ended. A freed spot goes to the next person in the waitlist, as for leaving. Removing someone who isn't signed up is also a 204, and writes nothing: they can still join. 404 unless the user is the host.
          */
         delete: operations["removeAttendee"];
         options?: never;
@@ -1254,7 +1254,7 @@ export interface components {
             payload: components["schemas"]["NotificationPayload"];
             read: boolean;
             /** @enum {string} */
-            type: "SPOT_OFFERED" | "SPOT_CONFIRMED" | "EVENT_CHANGED" | "EVENT_CANCELLED" | "EVENT_REMINDER" | "FRIEND_ACCEPTED" | "REPORT_RECEIVED" | "REPORT_REVIEWED" | "EVENT_HIDDEN";
+            type: "SPOT_OFFERED" | "SPOT_CONFIRMED" | "EVENT_CHANGED" | "EVENT_CANCELLED" | "EVENT_REMINDER" | "FRIEND_ACCEPTED" | "REPORT_RECEIVED" | "REPORT_REVIEWED" | "EVENT_HIDDEN" | "RSVP_REMOVED";
         };
         PersonListResponse: {
             people: components["schemas"]["PersonResponse"][];

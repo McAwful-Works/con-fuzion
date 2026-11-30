@@ -116,6 +116,7 @@ class PushSenderTest {
 		assertThat(PushSender.text(Type.EVENT_CHANGED, changed(List.of(Change.START, Change.END, Change.LOCATION))))
 				.isEqualTo("Photo walk has a new start time, end time and location.");
 		assertThat(PushSender.text(Type.EVENT_CHANGED, changed(List.of()))).isEqualTo("Photo walk was updated.");
+		assertThat(PushSender.text(Type.RSVP_REMOVED, title)).isEqualTo("You're no longer on the list for Photo walk.");
 		var friend = UUID.randomUUID();
 		assertThat(PushSender.text(Type.FRIEND_ACCEPTED,
 				new NotificationPayload(null, null, null, null, null, friend, null, null, null)))

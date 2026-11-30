@@ -8,6 +8,7 @@ import {
   Pencil,
   ShieldCheck,
   Timer,
+  UserMinus,
   Users,
   type LucideIcon,
 } from 'lucide-react';
@@ -24,6 +25,7 @@ const LOOKS: Record<Notification['type'], { icon: LucideIcon; tile: string }> = 
   FRIEND_ACCEPTED: { icon: Users, tile: 'bg-hosting text-hosting-ink' },
   EVENT_CANCELLED: { icon: CircleX, tile: QUIET },
   EVENT_HIDDEN: { icon: EyeOff, tile: QUIET },
+  RSVP_REMOVED: { icon: UserMinus, tile: QUIET },
   REPORT_REVIEWED: { icon: ShieldCheck, tile: QUIET },
   REPORT_RECEIVED: { icon: Flag, tile: 'bg-waiting text-waiting-ink' },
 };

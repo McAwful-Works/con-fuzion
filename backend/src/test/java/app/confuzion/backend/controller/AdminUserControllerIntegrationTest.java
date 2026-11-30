@@ -294,6 +294,8 @@ class AdminUserControllerIntegrationTest {
 		assertThat(fixtures.confirmedCount(offered.id())).isEqualTo(2);
 		assertThat(fixtures.rsvpStatus(queued.id(), banned)).isEqualTo("LEFT");
 		assertThat(fixtures.confirmedCount(queued.id())).isEqualTo(2);
+		assertThat(jdbcTemplate.queryForList("SELECT type FROM notification WHERE user_id = ?", String.class, banned))
+				.as("a ban tells them nothing").isEmpty();
 		assertThat(fixtures.rsvpStatus(past.id(), banned)).as("history").isEqualTo("CONFIRMED");
 		assertThatThrownBy(() -> rsvpService.join(banned, open.publicId())).isInstanceOf(NoSuchElementException.class);
 		assertThat(fixtures.rsvpStatus(open.id(), banned)).isNull();

@@ -487,6 +487,25 @@ class PushSenderIntegrationTest {
 	}
 
 	/**
+	 * Tests that the entry for someone the host removed is never pushed, with push
+	 * on and a subscription (D-014 rule 12).
+	 */
+	@Test
+	void testARemovalIsNeverPushed() {
+		var user = user(true);
+		var endpoint = subscribe(user, "https://fcm.googleapis.com/fcm/send/", new TestBrowser());
+		var event = event(user);
+		notificationRepository.insertRemoved(user, event.id());
+		var row = jdbcTemplate.queryForObject("SELECT id FROM notification WHERE user_id = ? AND type = 'RSVP_REMOVED'",
+				Long.class, user);
+
+		sender().run();
+
+		assertThat(stub.receivedBy(endpoint)).isEmpty();
+		assertThat(pushStatus(row)).isEqualTo("NONE");
+	}
+
+	/**
 	 * Tests that with no VAPID keys push is off: nothing is sent and rows stay
 	 * {@code PENDING}.
 	 */

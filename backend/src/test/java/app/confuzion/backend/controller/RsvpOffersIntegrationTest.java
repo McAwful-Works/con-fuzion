@@ -234,11 +234,11 @@ class RsvpOffersIntegrationTest {
 		assertThat(fixtures.confirmedCount(event.id())).isEqualTo(2);
 		assertConflict(post(path(event) + "/rsvp/accept").with(login(offered)).with(csrf()), "NO_OFFER");
 
-		// Removing an offered person ends it as REMOVED, sends them nothing, and frees
-		// the spot: nobody is waiting, so the count goes down.
+		// Removing an offered person ends it as REMOVED, tells them (D-014 rule 8),
+		// and frees the spot: nobody is waiting, so the count goes down.
 		assertThat(status(delete(path(event) + "/rsvps/" + next).with(login(host)).with(csrf()))).isEqualTo(204);
 		assertThat(fixtures.rsvpStatus(event.id(), next)).isEqualTo("REMOVED");
-		assertThat(notifications(next)).containsExactly("SPOT_OFFERED");
+		assertThat(notifications(next)).containsExactly("SPOT_OFFERED", "RSVP_REMOVED");
 		assertThat(fixtures.confirmedCount(event.id())).isEqualTo(1);
 	}
 
@@ -298,6 +298,7 @@ class RsvpOffersIntegrationTest {
 		offerExpiryJob.run();
 
 		assertThat(fixtures.rsvpStatus(event.id(), late)).isEqualTo("EXPIRED");
+		assertThat(notifications(late)).containsExactly("SPOT_OFFERED");
 		assertThat(offerExpiresAt(event, late)).isNull();
 		assertThat(fixtures.rsvpStatus(event.id(), second)).isEqualTo("OFFERED");
 		assertThat(notifications(second)).containsExactly("SPOT_OFFERED");

@@ -48,6 +48,7 @@ import app.confuzion.backend.model.entity.Event;
 import app.confuzion.backend.model.record.MyStatus;
 import app.confuzion.backend.model.record.RsvpResponse;
 import app.confuzion.backend.repository.EventRepository;
+import app.confuzion.backend.repository.NotificationRepository;
 import app.confuzion.backend.repository.RsvpRepository;
 import app.confuzion.backend.repository.RsvpRepository.Counts;
 import app.confuzion.backend.repository.RsvpRepository.LockedEvent;
@@ -71,6 +72,11 @@ class RsvpServiceTest {
 	 * The mocked {@link RsvpRepository}.
 	 */
 	private final RsvpRepository rsvpRepository = mock(RsvpRepository.class);
+
+	/**
+	 * The mocked {@link NotificationRepository}.
+	 */
+	private final NotificationRepository notificationRepository = mock(NotificationRepository.class);
 
 	/**
 	 * The mocked rate-limit {@link ProxyManager}.
@@ -117,8 +123,8 @@ class RsvpServiceTest {
 		when(rsvpRepository.findMine(7L, userId)).thenReturn(Optional.empty())
 				.thenReturn(Optional.of(new Mine(MyStatus.WAITLISTED, 3, null))).thenReturn(Optional.empty());
 		when(bucket.tryConsume(1)).thenReturn(false);
-		var service = new RsvpService(eventRepository, rsvpRepository, mock(TransactionTemplate.class), proxyManager,
-				1);
+		var service = new RsvpService(eventRepository, rsvpRepository, notificationRepository,
+				mock(TransactionTemplate.class), proxyManager, 1);
 
 		assertThat(service.join(userId, event.getPublicId()))
 				.isEqualTo(new RsvpResponse(RsvpResponse.Status.WAITLISTED, 3, null));
@@ -140,8 +146,8 @@ class RsvpServiceTest {
 		when(rsvpRepository.findMine(7L, confirmed)).thenReturn(Optional.of(new Mine(MyStatus.CONFIRMED, null, null)));
 		when(rsvpRepository.findMine(7L, other)).thenReturn(Optional.empty());
 		when(rsvpRepository.findCounts(7L)).thenReturn(new Counts(null, 12, 0));
-		var service = new RsvpService(eventRepository, rsvpRepository, mock(TransactionTemplate.class), proxyManager,
-				1);
+		var service = new RsvpService(eventRepository, rsvpRepository, notificationRepository,
+				mock(TransactionTemplate.class), proxyManager, 1);
 
 		var mine = service.getSpots(confirmed, event.getPublicId(), false);
 		var theirs = service.getSpots(other, event.getPublicId(), false);
@@ -173,7 +179,8 @@ class RsvpServiceTest {
 
 		when(bucket.tryConsume(1)).thenReturn(true);
 
-		var service = new RsvpService(eventRepository, rsvpRepository, transactionTemplate, proxyManager, 1);
+		var service = new RsvpService(eventRepository, rsvpRepository, notificationRepository, transactionTemplate,
+				proxyManager, 1);
 
 		assertThatThrownBy(() -> service.join(userId, event.getPublicId())).isInstanceOf(NoSuchElementException.class);
 		verify(rsvpRepository, never()).insert(anyLong(), any(), any(), anyBoolean());
@@ -196,7 +203,8 @@ class RsvpServiceTest {
 		when(rsvpRepository.findMine(7L, userId)).thenReturn(Optional.empty());
 		when(rsvpRepository.lock(7L)).thenReturn(new LockedEvent(hostId, "PUBLISHED", true, 5, 1));
 		when(bucket.tryConsume(1)).thenReturn(true);
-		var service = new RsvpService(eventRepository, rsvpRepository, transactionTemplate, proxyManager, 1);
+		var service = new RsvpService(eventRepository, rsvpRepository, notificationRepository, transactionTemplate,
+				proxyManager, 1);
 
 		assertThatThrownBy(() -> service.join(userId, event.getPublicId())).isInstanceOf(NoSuchElementException.class);
 		assertThatThrownBy(() -> service.accept(userId, event.getPublicId()))
