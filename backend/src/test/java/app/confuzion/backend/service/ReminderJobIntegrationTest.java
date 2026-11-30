@@ -100,7 +100,8 @@ class ReminderJobIntegrationTest {
 			assertThat(count(user, event)).isZero();
 		assertThat(jdbcTemplate.queryForObject(
 				"SELECT payload::text FROM notification WHERE user_id = ? AND event_id = ?", String.class, host, event))
-				.contains("\"eventTitle\": \"Reminder walk\"").contains("startsAt").doesNotContain("Hall A");
+				.contains("\"eventTitle\": \"Reminder walk\"").contains("startsAt").contains("\"timeZone\": \"UTC\"")
+				.doesNotContain("Hall A");
 		assertThat(pushStatus(confirmed, event)).isEqualTo("PENDING");
 		assertThat(pushStatus(quiet, event)).isEqualTo("NONE");
 	}

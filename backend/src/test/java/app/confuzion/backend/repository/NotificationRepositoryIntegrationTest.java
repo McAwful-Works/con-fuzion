@@ -38,6 +38,7 @@ import org.springframework.transaction.annotation.Transactional;
 import app.confuzion.backend.TestcontainersConfiguration;
 import app.confuzion.backend.model.record.NotificationPayload;
 import app.confuzion.backend.model.record.NotificationPayload.Change;
+import app.confuzion.backend.model.record.NotificationResponse;
 import app.confuzion.backend.model.record.NotificationResponse.Type;
 
 /**
@@ -76,7 +77,7 @@ class NotificationRepositoryIntegrationTest {
 		var expiresAt = Instant.now().plus(Duration.ofMinutes(30)).truncatedTo(ChronoUnit.MILLIS);
 
 		var id = notificationRepository.insert(userId, Type.SPOT_OFFERED, eventId,
-				new NotificationPayload("Photo walk", expiresAt, null, null, null, null, null, null));
+				new NotificationPayload("Photo walk", expiresAt, null, null, null, null, null, null, null));
 
 		assertThat(jdbcTemplate.queryForMap("SELECT user_id, type, event_id, payload::text AS payload, "
 				+ "read_at IS NULL AS unread, push_status, created_at IS NOT NULL AS has_created_at "
@@ -99,7 +100,7 @@ class NotificationRepositoryIntegrationTest {
 		subscribe(off, "https://fcm.googleapis.com/fcm/send/off");
 		subscribe(on, "https://fcm.googleapis.com/fcm/send/on");
 		var eventId = insertEvent(on);
-		var payload = new NotificationPayload("Photo walk", null, null, null, null, null, null, null);
+		var payload = new NotificationPayload("Photo walk", null, null, null, null, null, null, null, null);
 
 		var ids = List.of(notificationRepository.insert(off, Type.EVENT_CANCELLED, eventId, payload),
 				notificationRepository.insert(noSubscription, Type.EVENT_CANCELLED, eventId, payload),
@@ -118,7 +119,7 @@ class NotificationRepositoryIntegrationTest {
 		var friend = insertUser(81384788765712385L, false);
 
 		var id = notificationRepository.insert(inviter, Type.FRIEND_ACCEPTED, null,
-				new NotificationPayload(null, null, null, null, friend, null, null, null));
+				new NotificationPayload(null, null, null, null, null, friend, null, null, null));
 
 		assertThat(jdbcTemplate.queryForMap("SELECT event_id, payload::text AS payload FROM notification WHERE id = ?",
 				id)).containsEntry("event_id", null).containsEntry("payload", "{\"friendId\": \"" + friend + "\"}");
@@ -133,18 +134,40 @@ class NotificationRepositoryIntegrationTest {
 		var userId = insertUser(81384788765712384L, false);
 		var eventId = insertEvent(userId);
 		var startsAt = Instant.parse("2027-01-02T15:00:00Z");
-		var payload = new NotificationPayload("Photo walk", null, startsAt, List.of(Change.START, Change.LOCATION),
-				null, null, null, null);
+		var payload = new NotificationPayload("Photo walk", null, startsAt, "America/Chicago",
+				List.of(Change.START, Change.LOCATION), null, null, null, null);
 
 		var first = notificationRepository.insert(userId, Type.EVENT_CHANGED, eventId, payload);
 		var second = notificationRepository.insert(userId, Type.EVENT_REMINDER, eventId,
-				new NotificationPayload("Photo walk", null, startsAt, null, null, null, null, null));
+				new NotificationPayload("Photo walk", null, startsAt, "America/Chicago", null, null, null, null, null));
 
 		assertThat(second).isGreaterThan(first);
 		assertThat(
 				jdbcTemplate.queryForObject("SELECT payload::text FROM notification WHERE id = ?", String.class, first))
 				.isEqualTo("{\"changes\": [\"START\", \"LOCATION\"], \"startsAt\": \"2027-01-02T15:00:00Z\", "
-						+ "\"eventTitle\": \"Photo walk\"}");
+						+ "\"timeZone\": \"America/Chicago\", \"eventTitle\": \"Photo walk\"}");
+	}
+
+	/**
+	 * Tests that a row written before payloads had a time zone still reads, with no
+	 * zone, and that a newer one reads back with its own.
+	 */
+	@Test
+	void findPageReadsARowWithoutATimeZone() {
+		var userId = insertUser(81384788765712384L, false);
+		var eventId = insertEvent(userId);
+		var startsAt = Instant.parse("2027-01-02T15:00:00Z");
+		jdbcTemplate.update(
+				"INSERT INTO notification (user_id, type, event_id, payload, push_status) "
+						+ "VALUES (?, 'EVENT_REMINDER', ?, CAST(? AS jsonb), 'NONE')",
+				userId, eventId, "{\"eventTitle\": \"Photo walk\", \"startsAt\": \"2027-01-02T15:00:00Z\"}");
+		var newer = new NotificationPayload("Photo walk", null, startsAt, "America/Chicago", List.of(Change.START),
+				null, null, null, null);
+		notificationRepository.insert(userId, Type.EVENT_CHANGED, eventId, newer);
+
+		assertThat(notificationRepository.findPage(userId, null, 10)).extracting(NotificationResponse::payload)
+				.containsExactly(newer,
+						new NotificationPayload("Photo walk", null, startsAt, null, null, null, null, null, null));
 	}
 
 	/**

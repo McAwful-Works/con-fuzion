@@ -90,7 +90,7 @@ function Entry({ n, now, offer, friendName }: EntryProps) {
       <div className="min-w-0 flex-1 space-y-1">
         <p className="font-semibold break-words">
           {!n.read && <span className="sr-only">New: </span>}
-          {describeNotification(n, now, friendName)}
+          {describeNotification(n, now, offer, friendName)}
         </p>
         {gone ? (
           <p role="status" className="text-sm font-medium">
