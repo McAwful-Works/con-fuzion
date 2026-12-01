@@ -89,5 +89,5 @@ terraform -chdir=infra/<root> plan
 ```
 Put the plan's summary and notable resources in the PR, **with account IDs, ARNs and any sensitive value removed**.
 
-`plan` needs AWS access, which sessions don't have, and the plan workflow only arrives with #107. Until then, run
-`fmt` and `validate`, say in the PR that `plan` wasn't run, and ask the owner to run it and share the summary.
+`plan` needs AWS access, which sessions don't have (the owner signs out when done: `docs/runbooks/aws-setup.md`,
+section 4), and the plan workflow only arrives with #107. Until then, run `fmt` and `validate`, say in the PR that `plan` wasn't run, and ask the owner to run it and share the summary.

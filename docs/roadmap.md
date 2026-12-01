@@ -72,6 +72,8 @@ this file is a one-glance summary. Issues for M2–M7 are written as each milest
 | | "You" is the page's name everywhere | done | #203 → #205 |
 | **M6** AWS deploy | Container image: multi-stage `Dockerfile`, non-root, image build and Trivy scan in CI | done | #102 → #108 |
 | | Terraform bootstrap (state, GitHub OIDC roles), then the account baseline (CloudTrail, GuardDuty, alarms, budget) (split in two) | done | #103 → #109, #110 |
+| | The bootstrap runbook before its first apply, and the budget's gross cost (`security`) | done | #209 → #211 |
+| | The hooks cover AWS, Terraform and the GitHub API (`security`) | done | #210 → #212 |
 | | Network, Aurora, Valkey and the secret containers (waits on the owner applying `infra/bootstrap`) | todo | #104 |
 | | ECS, the ALB, CloudFront, WAF, certificates and alarms | todo | #105 |
 | | Client IP behind CloudFront, Valkey TLS and logging for AWS | todo | #106 |
