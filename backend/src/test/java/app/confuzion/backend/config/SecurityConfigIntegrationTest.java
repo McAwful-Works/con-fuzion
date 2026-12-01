@@ -538,8 +538,8 @@ class SecurityConfigIntegrationTest {
 
 	/**
 	 * Tests that a sign-in that has the {@code guilds} scope works however Discord
-	 * lists it: in another order, with more scopes, or not at all (the requested
-	 * ones were granted).
+	 * lists it: in another order, with more scopes, or not at all (the guild call
+	 * decides).
 	 */
 	@Test
 	void signInWithGuildsScopeWorksHoweverItIsListed() throws Exception {
