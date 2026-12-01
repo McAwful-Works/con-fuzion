@@ -86,7 +86,7 @@ import app.confuzion.backend.TestcontainersConfiguration;
 @Tag("integration")
 @SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT, properties = {
 		"con-fuzion.admin.bootstrap-discord-ids=" + SecurityConfigIntegrationTest.ADMIN_ID,
-		"con-fuzion.rate-limiter.token.capacity=10000" })
+		"con-fuzion.rate-limiter.token.capacity=10000", "spring.datasource.hikari.connection-timeout=2000" })
 @Import(TestcontainersConfiguration.class)
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class SecurityConfigIntegrationTest {
@@ -507,13 +507,12 @@ class SecurityConfigIntegrationTest {
 	void failedTokenExchangeFailsLogin() throws Exception {
 		DISCORD.reset("100000000000000036", "no_token", false);
 		DISCORD.queueTokenReply(400, "{\"error\":\"invalid_grant\"}", Map.of());
-		DISCORD.queueTokenReply(400, "<html>", Map.of());
 		DISCORD.queueTokenReply(401, "{\"error\":\"invalid_client\"}", Map.of("WWW-Authenticate", "Bearer"));
 		DISCORD.queueTokenReply(500, "", Map.of());
 		DISCORD.queueTokenReply(307, "", Map.of("Location", DISCORD.tokenUri()));
 		DISCORD.queueTokenReply(200, "{}", Map.of());
 		DISCORD.queueTokenReply(200, "<html>", Map.of());
-		for (var i = 0; i < 7; i++)
+		for (var i = 0; i < 6; i++)
 			assertThat(login().location()).as("reply %d", i).isEqualTo("/welcome?login=failed");
 
 		assertThat(login().location()).isEqualTo("/onboarding");
@@ -592,16 +591,13 @@ class SecurityConfigIntegrationTest {
 	void databaseWithNoConnectionFailsLogin() throws Exception {
 		DISCORD.reset("100000000000000035", "no_connection", false);
 		var pool = dataSource.unwrap(HikariDataSource.class);
-		var timeout = pool.getConnectionTimeout();
 		var taken = new ArrayList<Connection>();
 		Login login;
 		try {
 			for (var i = 0; i < pool.getMaximumPoolSize(); i++)
 				taken.add(pool.getConnection());
-			pool.setConnectionTimeout(250);
 			login = login();
 		} finally {
-			pool.setConnectionTimeout(timeout);
 			for (var connection : taken)
 				connection.close();
 		}

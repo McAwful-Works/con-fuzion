@@ -151,6 +151,8 @@ public final class DiscordStub implements AutoCloseable {
 		user = "{\"id\":\"" + discordId + "\",\"username\":\"" + username + "\",\"global_name\":null,"
 				+ "\"avatar\":null,\"discriminator\":\"0\",\"mfa_enabled\":" + mfaEnabled + ",\"locale\":\"en-US\"}";
 		setGuilds(guilds);
+		tokenReplies.clear();
+		unansweredTokens.set(0);
 		userReplies.clear();
 		guildReplies.clear();
 		guildCalls.set(0);
