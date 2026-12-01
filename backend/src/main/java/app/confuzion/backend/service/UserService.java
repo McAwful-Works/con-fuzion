@@ -230,7 +230,10 @@ public class UserService {
 	}
 
 	/**
-	 * Sets whether the user is discoverable in one of their servers.
+	 * Sets whether the user is discoverable in one of their servers. The user's row
+	 * is locked first, as a sign-in's upsert does, so the two run one after the
+	 * other: they can't deadlock on the servers, and a server that the sign-in
+	 * drops is a not-found.
 	 *
 	 * @param userId       the signed-in user's ID
 	 * @param guildId      the server ID from the path, already matching the
@@ -242,6 +245,7 @@ public class UserService {
 	 */
 	@Transactional
 	public GuildResponse updateGuild(UUID userId, String guildId, boolean discoverable) {
+		userRoleRepository.lockUser(userId);
 		var guild = userGuildRepository.findById(new UserGuild.Key(userId, parseSnowflake(guildId))).orElseThrow();
 		guild.setDiscoverable(discoverable);
 		return toGuildResponse(guild);
@@ -249,7 +253,8 @@ public class UserService {
 
 	/**
 	 * Sets whether the user is discoverable in several of their servers, all or
-	 * nothing: if any server isn't one of the user's, nothing changes.
+	 * nothing: if any server isn't one of the user's, nothing changes. The user's
+	 * row is locked first, as in {@link #updateGuild}.
 	 *
 	 * @param userId  the signed-in user's ID
 	 * @param request the validated {@link UpdateGuildsRequest}, whose IDs are
@@ -260,12 +265,11 @@ public class UserService {
 	 */
 	@Transactional
 	public GuildListResponse updateGuilds(UUID userId, UpdateGuildsRequest request) {
+		userRoleRepository.lockUser(userId);
 		var changes = new HashMap<UserGuild.Key, Boolean>();
 		for (var update : request.guilds())
 			changes.put(new UserGuild.Key(userId, parseSnowflake(update.guildId())), update.discoverable());
-		// In the order a sign-in updates them, so the two can't deadlock.
-		var guilds = userGuildRepository.findByUserIdOrderByGuildNameAscGuildIdAsc(userId).stream()
-				.filter(guild -> changes.containsKey(new UserGuild.Key(userId, guild.getGuildId()))).toList();
+		var guilds = userGuildRepository.findAllById(changes.keySet());
 		if (guilds.size() != changes.size())
 			throw new NoSuchElementException();
 		for (var guild : guilds)

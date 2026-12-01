@@ -736,9 +736,13 @@ class RsvpConcurrencyIntegrationTest {
 						rsvpService.leave(guest, event.publicId());
 				}));
 		}
-		for (var i = 0; i < 4; i++)
+		// What the expiry job does for each event, but it logs a failure and goes on.
+		for (var event : started)
 			tasks.add(() -> {
-				offerExpiryJob.run();
+				transactionTemplate.executeWithoutResult(tx -> {
+					if (rsvpRepository.tryLock(event.id()))
+						rsvpRepository.expireDue(event.id(), null);
+				});
 				return host;
 			});
 		Collections.shuffle(tasks);
@@ -749,8 +753,9 @@ class RsvpConcurrencyIntegrationTest {
 		all.add(upcoming);
 		for (var event : all) {
 			assertThat(jdbcTemplate.queryForList(
-					"SELECT user_id FROM rsvp WHERE event_id = ? AND status IN ('CONFIRMED', 'WAITLISTED')", UUID.class,
-					event.id())).doesNotContainAnyElementsOf(blocked).doesNotContainAnyElementsOf(banned);
+					"SELECT user_id FROM rsvp WHERE event_id = ? AND (status IN ('CONFIRMED', 'WAITLISTED') "
+							+ "OR (status = 'OFFERED' AND offer_expires_at > now()))",
+					UUID.class, event.id())).doesNotContainAnyElementsOf(blocked).doesNotContainAnyElementsOf(banned);
 			assertThat(jdbcTemplate.queryForList(
 					"SELECT user_id FROM event_audience WHERE event_id = ? AND type = 'USER'", UUID.class, event.id()))
 					.doesNotContainAnyElementsOf(blocked);

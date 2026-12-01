@@ -30,8 +30,9 @@ import org.springframework.transaction.support.TransactionTemplate;
 /**
  * Runs two operations so that they overlap in a known order: the first has done
  * its work but not committed when the second starts, and commits once the
- * second waits for it, or has finished without waiting. It doesn't assert that
- * the second waited, so a test of a lock asserts what the race leaves behind.
+ * second waits for it, or has finished without waiting. Writes that JPA defers
+ * to the commit happen only then. It doesn't assert that the second waited, so
+ * a test of a lock asserts what the race leaves behind.
  *
  * @param jdbc        the {@link JdbcTemplate}, to see who waits for whom
  * @param transaction the {@link TransactionTemplate} that holds the first
@@ -64,11 +65,14 @@ public record Race(JdbcTemplate jdbc, TransactionTemplate transaction) {
 				await(release);
 			}));
 			try {
-				while (!worked.await(10, TimeUnit.MILLISECONDS))
+				var deadline = Instant.now().plusSeconds(TIMEOUT_SECONDS);
+				while (!worked.await(10, TimeUnit.MILLISECONDS)) {
 					if (firstDone.isDone())
 						firstDone.get();
+					if (Instant.now().isAfter(deadline))
+						throw new IllegalStateException("The first operation didn't finish its work");
+				}
 				var secondDone = executor.submit(second);
-				var deadline = Instant.now().plusSeconds(TIMEOUT_SECONDS);
 				while (!secondDone.isDone() && !isWaitedFor(firstPid[0])) {
 					if (Instant.now().isAfter(deadline))
 						throw new IllegalStateException("The second operation neither waited nor finished");
@@ -83,7 +87,8 @@ public record Race(JdbcTemplate jdbc, TransactionTemplate transaction) {
 					return e.getCause();
 				}
 			} finally {
-				release.countDown();
+				// Interrupts whatever is stuck, so a failure can't hang the suite.
+				executor.shutdownNow();
 			}
 		}
 	}
