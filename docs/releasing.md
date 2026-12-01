@@ -48,7 +48,7 @@ Con-Fuzion uses **trunk-based development with release tags** (decision D-009). 
 |---|---|---|
 | Protect main | default branch | PR required (0 approvals, threads resolved), squash only, required checks `conventional-commit` + `gitleaks`, CodeQL with no high-or-worse alerts, no force-push, no deletion |
 | Protect release branches | `release/*` | Same rules as `main` |
-| Protect release tags | `v*` tags | Only repository admins can create tags. Nobody can move or delete them |
+| Protect release tags | `v*` tags | Only repository admins can create, move or delete tags. The owner's login is one, so the `guard-bash` hook is what stops sessions |
 
 Repository settings: squash merge only, PR title and body as the squash commit message, and head branches are
 deleted after merge.

@@ -92,7 +92,7 @@ The `Dockerfile` at the root builds the one deployable image.
 ## Hooks (`.claude/settings.json`)
 These run automatically. Don't work around them; if one is wrong, say so.
 - `guard-writes`: blocks secret files and image assets, and asks before dependency-file edits.
-- `guard-bash`: blocks commit/push on `main`, pushes to `release/*`, tags and releases, force-push, `gh pr merge`, `terraform apply/destroy`, and printing `.env` files. Asks before adding packages.
+- `guard-bash` (Bash, PowerShell, Monitor and the Terminal panel): blocks commit/push on `main`, pushes to `release/*`, tags and releases, force-push, merges, `aws`, every Terraform command but `fmt`, `validate`, `plan`, `init`, `providers` and `version`, `gh api` writes to what the owner controls, GraphQL mutations, and printing `.env` files. Asks before adding packages. It reads the command line only, so it's best effort. Its tests: `node --test .claude/hooks/guard-bash.test.mjs`.
 - `format`: Prettier on edited frontend files, once `frontend/node_modules` exists. Java is formatted by Spotless at Stop.
 - `license-check`: flags Java files that are missing the MIT header or `@author`.
 - `stop-checks`: runs Spotless and unit tests (backend) and lint and tests (frontend) when code changed.
