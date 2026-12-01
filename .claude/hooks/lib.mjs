@@ -53,8 +53,8 @@ export const ITEM_END = '\uE001';
  * Parses a Bash (or PowerShell, `ps`) command line into the simple commands it runs, in order, including those inside
  * `$(…)`, backticks and process substitutions. Text that isn't run (quoted words, comments, heredoc bodies) is no command.
  * Each command has `words`, `quoted` (per word), `reads` (`<` targets), `input` (heredoc or here-string text), `from` (the
- * command piped into it), `call` (PowerShell's `&`) and `paren` or `block` (PowerShell: a `(` or `{` ends it). `{ mark }`
- * entries are the edges of a Bash subshell.
+ * command piped into it), `call` (PowerShell's `&`) `block` (a PowerShell `{` ends it) and `owner` (the command whose PowerShell
+ * parentheses it is in). `{ mark }` entries are the edges of a Bash subshell `(` or substitution `$(`.
  */
 export function parseCommands(source, ps = false) {
 	let text = source.replace(/\r\n?/g, '\n');
@@ -72,8 +72,8 @@ export function parseCommands(source, ps = false) {
 		fn();
 		[text, i] = saved;
 	};
-	const sub = (fn) => {
-		if (!ps) out.push({ mark: '(' });
+	const sub = (fn, mark = '$(') => {
+		if (!ps) out.push({ mark });
 		fn();
 		if (!ps) out.push({ mark: ')' });
 	};
@@ -83,8 +83,13 @@ export function parseCommands(source, ps = false) {
 			const math = !ps && text[i + 2] === '(' ? 1 : 0;
 			i += 2;
 			arith += math;
+			const start = out.length;
 			sub(() => list(')'));
 			arith -= math;
+			const made = out.slice(start).filter((c) => !c.mark);
+			if (made.length === 1 && made[0].words.join() === 'cat' && made[0].input) {
+				return made[0].literal ? literal(made[0].input.trimEnd()) : made[0].input.trimEnd();
+			}
 			return '$()';
 		}
 		if (text[i + 1] === '{') {
@@ -147,6 +152,7 @@ export function parseCommands(source, ps = false) {
 				body += `${line}\n`;
 			}
 			d.cmd.input += body;
+			d.cmd.literal = d.quoted;
 			if (!d.quoted) within(body, () => expand());
 		}
 	}
@@ -159,11 +165,14 @@ export function parseCommands(source, ps = false) {
 		return true;
 	}
 
+	const PATTERN = /[\s(]*(?:'[^']*'|"(?:\\.|[^"\\])*"|\\.|[^)'"\\])*\)/y;
+	const ESAC = /(?:\s|#[^\n]*\n)*esac\b/y;
 	const LEADING = ['if', 'elif', 'then', 'else', 'do', 'while', 'until', '!', '{', 'time'];
 	/** Parses up to `close`. With `elements`, it's an array literal: the words are collected there and nothing is run. */
 	function list(close, elements) {
 		const fresh = (from = null, call = false) => ({ words: [], quoted: [], reads: [], input: '', from, call });
 		let cases = 0;
+		let pattern = false; // a case pattern is next
 		const verb = () => cmd.words.find((w) => !LEADING.includes(w));
 		let cmd = fresh();
 		let word = null;
@@ -179,7 +188,8 @@ export function parseCommands(source, ps = false) {
 				else if (!redirect) {
 					cmd.words.push(word);
 					cmd.quoted.push(wasQuoted);
-					if (!ps && !wasQuoted && verb() === word && /^(case|esac)$/.test(word)) cases = Math.max(0, cases + (word === 'case' ? 1 : -1));
+					if (!ps && !elements && !wasQuoted && verb() === word && /^(case|esac)$/.test(word)) cases = Math.max(0, cases + (word === 'case' ? 1 : -1));
+					if (cases && !wasQuoted && word === 'in' && verb() === 'case' && cmd.words.filter((w) => !LEADING.includes(w)).length === 3) pattern = true;
 				}
 				redirect = '';
 			}
@@ -196,6 +206,17 @@ export function parseCommands(source, ps = false) {
 			cmd = fresh(sep === '|' ? last : empty && sep === '\n' ? cmd.from : null, ps && sep === '&');
 		};
 		while (i < text.length) {
+			if (pattern) {
+				pattern = false;
+				ESAC.lastIndex = PATTERN.lastIndex = i;
+				if (!ESAC.test(text) && PATTERN.test(text)) {
+					const inner = text.slice(i, PATTERN.lastIndex);
+					i = PATTERN.lastIndex;
+					within(inner, () => expand());
+				}
+				end();
+				continue;
+			}
 			const c = text[i];
 			const two = text.slice(i, i + 2);
 			if (!ps && '()|&<>'.includes(c) && word !== ']]' && verb() === '[[' && !cmd.words.includes(']]')) {
@@ -251,6 +272,8 @@ export function parseCommands(source, ps = false) {
 				const double = text[i + 1] === c;
 				i += double || two === '|&' ? 2 : 1;
 				end(double ? '' : c);
+				pattern = cases > 0 && (two === ';;' || two === ';&');
+				if (pattern && text[i] === '&') i++;
 			} else if (!ps && c === '(' && /^\w+\+?=$/.test(word ?? '')) {
 				const items = [];
 				i++;
@@ -258,19 +281,17 @@ export function parseCommands(source, ps = false) {
 				add(items.map((w) => w + ITEM_END).join(''));
 			} else if (c === '(') {
 				const math = !ps && two === '((' && word === null && !cmd.words.length ? 1 : 0;
-				if (ps) cmd.paren = true;
+				const owner = ps ? cmd : null;
 				end();
 				i++;
 				arith += math;
-				sub(() => list(')'));
+				const start = out.length;
+				sub(() => list(')'), '(');
 				arith -= math;
+				if (owner?.words.length) for (const inner of out.slice(start)) inner.owner ??= owner;
 			} else if (c === ')') {
 				i++;
 				endWord();
-				if (cases && cmd.words.length) {
-					cmd = fresh(); // a case pattern
-					continue;
-				}
 				end();
 				if (close === ')') return;
 			} else if (ps && (c === '{' || c === '}') && !word?.includes('/')) {

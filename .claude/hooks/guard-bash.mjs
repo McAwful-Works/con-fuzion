@@ -13,6 +13,7 @@ const command = (input.tool_input && input.tool_input.command) || '';
 if (!command.trim()) process.exit(0);
 
 let question = null; // asked only if nothing is denied
+const deadline = Date.now() + 5000; // the hook has 10 seconds, and then the command isn't stopped
 const branchCache = new Map();
 /** Current branch of the repo containing `dir` ('' if unknown). */
 function branchAt(dir) {
@@ -132,6 +133,7 @@ function scan(cmd, startDir, depth = 0) {
 	let dir = startDir;
 	for (const tokens of segments(cmd)) {
 		const first = prog(tokens[0]);
+		if (question && Date.now() > deadline) decide('ask', question);
 
 		// Nested command lines: bash -c "...", powershell -Command "...", cmd /c "...", or a quoted string that starts
 		// with a guarded tool. Other quoted text (commit messages, echo) is not rescanned, to avoid false positives.
@@ -179,13 +181,15 @@ function scan(cmd, startDir, depth = 0) {
 
 // ---- Second pass: the commands the shell would run, as parseCommands reads them ----
 
+const PS = input.tool_name === 'PowerShell';
 const session = toNativePath(input.cwd || projectRoot(input));
 const deny = (reason) => decide('deny', `guard-bash: ${reason}`);
 
-// Runs before anyone has approved the command, in a folder that the command names: no fetching, and only plain names as refs.
+// Runs before anyone has approved the command, in a folder that the command names, so it must not run anything there: no
+// fetching, no file system monitor, and nothing from the command but plain names.
 function git(dir, ...args) {
 	try {
-		return execFileSync('git', args, { cwd: dir, env: { ...process.env, GIT_NO_LAZY_FETCH: '1' }, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+		return execFileSync('git', ['-c', 'core.fsmonitor=false', ...args], { cwd: dir, env: { ...process.env, GIT_NO_LAZY_FETCH: '1' }, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
 	} catch {
 		return null;
 	}
@@ -223,9 +227,10 @@ function switchTarget(repo, sub, args) {
 	if (names.length !== 1 || (args.includes('--') && args.indexOf('--') < args.indexOf(names[0]))) return null;
 	if (names[0] === '-' || names[0] === '@{-1}') return repo.previous;
 	const name = names[0].replace(args.some((a) => a === '-t' || a.startsWith('--track')) ? /^origin\// : /^(refs\/)?heads\//, '');
-	const known = /^[\w./-]+$/.test(name) && ['heads', 'remotes/origin'].some((r) => git(repo.dir, 'rev-parse', '--verify', '--quiet', `refs/${r}/${name}`) !== null);
+	if (!/^[\w./][\w./-]*(?:[~^]\d*)*$/.test(name) || name === 'HEAD') return null;
+	const known = ['heads', 'remotes/origin'].some((r) => git(repo.dir, 'rev-parse', '--verify', '--quiet', `refs/${r}/${name}`) !== null);
 	if (isMain(name) || known) return name;
-	const commit = sub === 'checkout' && /^[\w./-]+$/.test(name) && git(repo.dir, 'rev-parse', '--verify', '--quiet', name) !== null;
+	const commit = sub === 'checkout' && git(repo.dir, 'rev-parse', '--verify', '--quiet', '--end-of-options', name) !== null;
 	return commit ? '' : null;
 }
 
@@ -246,8 +251,11 @@ const ASSIGNMENT = /^([A-Za-z_]\w*)\+?=([\s\S]*)$/;
 const SHELLS = ['bash', 'sh', 'zsh', 'dash', 'ksh'];
 
 const vars = new Map();
-const lists = new Set(); // the ones that hold several words: arrays and loop variables
-function setVar(name, value) {
+const lists = new Set(); // arrays
+const loops = new Map(); // loop variables, with their values
+function setVar(name, value, append = false) {
+	if (append) value = `${vars.get(name) ?? ''}${lists.has(name) ? ITEM_END : ''}${value}`;
+	loops.delete(name);
 	if (value.length > 10_000) return;
 	vars.set(name, value.replaceAll(ITEM_END, ' ').trim());
 	if (value.includes(ITEM_END)) lists.add(name);
@@ -259,47 +267,70 @@ const knownVars = (w) => w.replace(/\$(?:env:)?(?:(\w+)|\{(?:env:)?(\w+)(?:\[[@*
 
 function walk(cmds, startDir, ps, depth) {
 	const at = { dir: startDir, stack: [], ps, depth, prev: null };
+	// named: a command here named a .env file. sub: a substitution in the command that comes next did.
+	let level = { named: false, sub: false };
 	const scopes = [];
-	let env = false; // a substitution just before named a .env file
 	for (const cmd of cmds) {
-		if (cmd.mark === '(') {
-			scopes.push([at.dir, env]);
-			env = false;
+		if (cmd.mark && cmd.mark !== ')') {
+			scopes.push([at.dir, level, cmd.mark]);
+			level = { named: false, sub: false };
 		} else if (cmd.mark) {
-			const [dir, before] = scopes.pop();
+			const [dir, outer, mark] = scopes.pop();
 			at.dir = dir;
-			env ||= before;
+			if (mark === '$(') outer.sub ||= level.named;
+			level = outer;
 		} else {
-			const raw = cmd.words;
-			cmd.words = raw.flatMap((w, i) => {
-				const value = knownVars(w);
-				return value !== w && (isList(w) || (!cmd.quoted[i] && /^\$[\w{:}]+$/.test(w) && !ps)) ? value.split(/\s+/) : [value];
-			});
-			cmd.reads = cmd.reads.map(knownVars);
-			cmd.envSub = env;
-			const { prev } = at;
-			if (ps && prev?.paren && prev.words.length && !/^[$.]/.test(prev.words[0]) && !SILENT.includes(prog(prev.words[0])) &&
-				![...KEYWORDS, 'foreach', 'switch', 'join-path'].includes(prog(prev.words[0])) && cmd.words.some(namesEnv)) denyEnv();
-			// A list variable where the program goes may stand for any of its values.
-			const at0 = raw.findIndex((w) => !KEYWORDS.includes(w));
-			const program = isList(raw[at0]) ? (vars.get(listName(raw[at0])) ?? '').split(/\s+/) : [];
-			for (const p of program) run([p, ...cmd.words.slice(at0 + program.length)], cmd, at);
-			run(cmd.words, cmd, at);
-			env = (scopes.length > 0 && env) || cmd.words.some(namesEnv);
+			const [rawWords, rawReads] = [cmd.words, cmd.reads];
+			cmd.envSub = level.sub;
+			for (const values of variants([...rawWords, ...rawReads])) {
+				for (const [name, value] of values) vars.set(name, value);
+				cmd.words = rawWords.flatMap((w, i) => {
+					const value = knownVars(w);
+					return value !== w && (isList(w) || (!cmd.quoted[i] && /^\$[\w{:}]+$/.test(w) && !ps)) ? value.split(/\s+/) : [value];
+				});
+				cmd.reads = rawReads.map(knownVars);
+				checkParens(cmd);
+				run(cmd.words, cmd, at);
+				level.named ||= naming(cmd.words).length > 0 || (cmd.envSub && cmd.words.some((w) => w.includes('$()')));
+			}
+			level.sub = false;
 			at.prev = cmd;
 		}
 	}
 }
 
-/** Checks one command, then whatever it runs in turn. The hook has 10 seconds, so past the deadline it asks instead. */
-const deadline = Date.now() + 5000;
+/** A command that uses loop variables is checked once for each value. Main comes last, since a loop that gets there may stay. */
+function variants(words) {
+	let all = [[]];
+	for (const [name, values] of loops) {
+		const used = new RegExp(`\\$\\{?${name}\\b`);
+		if (words.some((w) => used.test(w))) all = all.flatMap((v) => values.map((value) => [...v, [name, value]]));
+		if (all.length > 200) throw new Error('too many values');
+	}
+	return all;
+}
+const loop = (name, values) => {
+	setVar(name, values.join(' '));
+	if (/^\w+$/.test(name) && values.length) loops.set(name, [...values.filter((v) => !isMain(v)), ...values.filter(isMain)]);
+};
+
+/** PowerShell: what is in a command's parentheses is its input, as in gc (Get-Item .env). */
+function checkParens(cmd) {
+	const name = cmd.owner?.words[0] ?? '';
+	const command = /^[\w.\\/:][\w.\\/:-]*$/.test(name) && !name.startsWith('.') && ![...SILENT, ...KEYWORDS, 'function', 'filter', 'foreach', 'switch'].includes(prog(name));
+	if (command && naming(cmd.words).length) denyEnv();
+}
+
+/** Checks one command, then whatever it runs in turn. */
 function run(w, cmd, at) {
 	if (Date.now() > deadline) throw new Error('too slow');
 	if (cmd.reads.some(namesEnv)) denyEnv();
 	const opener = prog(w[0] ?? '');
 	if (OPENS_INPUT.includes(opener) || (at.ps && ['cat', 'type'].includes(opener))) {
-		for (let c = cmd.from; c; c = c.from) if (c.words.some(namesEnv)) denyEnv();
+		for (let c = cmd.from; c; c = c.from) if (naming(c.words).length) denyEnv();
 	}
+	if (['done', 'mapfile', 'readarray'].includes(opener) && cmd.envSub && cmd.reads.includes('<()')) denyEnv();
+	const tainted = (value) => (cmd.envSub ? value.replaceAll('$()', '.env') : value);
 	const nested = (text, ps) => at.depth < 8 && walk(parseCommands(text, ps), at.dir, ps, at.depth + 1);
 
 	// PowerShell: `$x = …`, `[type]$x = …`, `$a.b = …` and `key = …` in a hashtable run what follows, and a lone word before a
@@ -308,14 +339,17 @@ function run(w, cmd, at) {
 	if (eq > 1 || (eq === 1 && !/^\$[\w:]+$/.test(w[0]))) {
 		if (eq === 1 || /^[$[@]/.test(w[0])) return cmd.quoted[eq + 1] ? undefined : run(w.slice(eq + 1), { ...cmd, quoted: [], block: false }, at);
 	}
+	const joined = at.ps && w.length > 1 && !cmd.quoted[0] ? /^(?:[$[].*?[\]\w]|\w+)=(.+)$/s.exec(w[0]) : null;
+	if (joined && !/^\$[\w:]+=/.test(w[0])) return run([joined[1], ...w.slice(1)], { ...cmd, quoted: [], block: false }, at);
 	if (at.ps && cmd.block && w.length === 1 && !KEYWORDS.includes(w[0].toLowerCase()) && !cmd.call) return;
 	// PowerShell: `$x = …` runs what follows, and a quoted word is a value unless `&` or `.` calls it.
 	if (at.ps && /^\$[\w:]+=?/.test(w[0] ?? '')) {
 		const m = /^\$(?:\w+:)?(\w+)(?:[-+]?=(.*))?$/s.exec(w[0]);
+		if (m && w[1]?.toLowerCase() === 'in') return loop(m[1], w.slice(2).some(namesEnv) ? ['.env'] : w.slice(2));
 		const apart = /^[-+]?=$/.test(w[1] ?? '');
 		if (m && (apart || m[2] !== undefined)) {
 			const rest = apart ? w.slice(2) : [m[2], ...w.slice(1)].filter(Boolean);
-			setVar(m[1], rest.join(' '));
+			setVar(m[1], naming(rest).length && rest[0].toLowerCase() !== 'test-path' ? '.env' : rest.join(' '));
 			if (apart ? !cmd.quoted[2] : rest.length > 1) run(rest, { ...cmd, quoted: [] }, at);
 			return;
 		}
@@ -324,7 +358,7 @@ function run(w, cmd, at) {
 
 	for (;;) {
 		const m = !at.ps && ASSIGNMENT.exec(w[0] ?? '');
-		if (m) setVar(m[1], m[2]);
+		if (m) setVar(m[1], tainted(m[2]), /^\w+\+=/.test(w[0]));
 		else if (w[0] === 'function') w = w.slice(1);
 		else if (!KEYWORDS.includes((w[0] ?? '').toLowerCase())) break;
 		w = w.slice(1);
@@ -332,18 +366,14 @@ function run(w, cmd, at) {
 	if (!w.length) return;
 	// `$(which x) …` runs x, and `for v in …` gives v those values.
 	const { prev } = at;
-	if (w[0] === '$()' && prev && /^(which|where|command|type)$/.test(prog(prev.words[0] ?? ''))) return run([prev.words.at(-1), ...w.slice(1)], { ...cmd, quoted: [] }, at);
-	if (w[0] === 'for' && w[2] === 'in') {
-		setVar(w[1], w.slice(3).join(' '));
-		lists.add(w[1]);
-		return;
-	}
+	if (/^(\$\(\)|\.(source|path|definition))$/i.test(w[0]) && prev && /^(which|where|command|type|get-command|gcm)$/.test(prog(prev.words[0] ?? ''))) return run([prev.words.at(-1), ...w.slice(1)], { ...cmd, quoted: [] }, at);
+	if (w[0] === 'for' && w[2] === 'in') return loop(w[1], w.slice(3).map(tainted));
 	const first = prog(w[0]);
 	const args = w.slice(1);
 	checkEnvFile(first, args, cmd);
 
 	if (['export', 'declare', 'local', 'readonly', 'typeset'].includes(first)) {
-		for (const m of args.map((a) => ASSIGNMENT.exec(a))) if (m) setVar(m[1], m[2]);
+		for (const m of args.map((a) => ASSIGNMENT.exec(a))) if (m) setVar(m[1], tainted(m[2]));
 	} else if (['cd', 'chdir', 'sl', 'set-location', 'pushd', 'push-location'].includes(first)) {
 		const colon = args.map((a) => /^-(?:literal)?path:(.+)$/i.exec(a)?.[1]).find(Boolean);
 		const target = colon ?? args.find((a) => !/^(-.*|\/d)$/i.test(a)) ?? (args.includes('-') ? '-' : '~');
@@ -370,8 +400,9 @@ function run(w, cmd, at) {
 		args.forEach((a, i) => {
 			if (!/^-(exec|execdir|ok|okdir|x|X)$/.test(a)) return;
 			const stop = args.findIndex((b, j) => j > i && (b === ';' || b === '+'));
-			const found = args.slice(0, i).some(namesEnv) ? '.env' : '{}';
-			run(args.slice(i + 1, stop < 0 ? undefined : stop).map((b) => b.replaceAll('{}', found)), { ...cmd, quoted: [] }, at);
+			const found = naming(args.slice(0, i)).length ? '.env' : '{}';
+			const what = args.slice(i + 1, stop < 0 ? undefined : stop);
+			run((what.some((b) => b.includes('{}')) ? what : [...what, '{}']).map((b) => b.replaceAll('{}', found)), { ...cmd, quoted: [] }, at);
 		});
 	} else if (Object.hasOwn(WRAPPERS, first)) {
 		if (first === 'command' && /^-[vV]/.test(args[0] ?? '')) return; // only looks it up
@@ -412,11 +443,14 @@ function checkProgram(first, w, at, cmd) {
 		const repo = repoAt(dir);
 		checkGit(sub, rest, repo.branch);
 		// Git takes a shortened long option, and --branches means --all.
-		if (sub === 'push' && rest.some((a) => /^--(ta|fol|al|mi|br)/.test(a))) deny('pushing tags or every branch is blocked. Push your own branch.');
+		if (sub === 'push' && rest.some((a) => /^--(ta|fol|al|m|br)/.test(a))) deny('pushing tags or every branch is blocked. Push your own branch.');
 		if (sub === 'worktree' && rest[0] === 'add') {
 			const b = rest.findIndex((a) => a === '-b' || a === '-B');
 			const [place, start] = rest.filter((a, i) => i > 0 && !a.startsWith('-') && !['-b', '-B', '--reason'].includes(rest[i - 1]));
-			if (place) worktrees.set(path.resolve(dir, toNativePath(place)), { dir, branch: b > 0 ? rest[b + 1] : (start ?? path.basename(place)), previous: '' });
+			const detached = rest.some((a) => a === '--detach' || a === '-d');
+			const branch = b > 0 ? rest[b + 1] : detached ? '' : (start ?? path.basename(place ?? ''));
+			const made = path.resolve(dir, toNativePath(place ?? ''));
+			if (place && !canRead(made)) worktrees.set(made, { dir, branch, previous: '' });
 		}
 		const target = ['switch', 'checkout'].includes(sub) ? switchTarget(repo, sub, rest) : null;
 		if (target !== null) [repo.previous, repo.branch] = [repo.branch, target];
@@ -428,7 +462,7 @@ function checkProgram(first, w, at, cmd) {
 		if (sub === 'release' && verb && !['list', 'ls', 'view', 'download', 'verify', 'verify-asset', 'help'].includes(verb)) {
 			deny('releases are cut by the owner (docs/releasing.md).');
 		}
-		if (sub === 'api') checkGhApi(rest, cmd, at.prev);
+		if (sub === 'api') checkGhApi(rest, cmd);
 	}
 	if (first === 'terraform' || first === 'tofu') {
 		const s = firstWord(w, 1, []);
@@ -446,7 +480,7 @@ function checkProgram(first, w, at, cmd) {
 // What `gh api` may not write to: tags and refs, releases, rulesets, environments, deployments, branch protection, merges.
 const OWNED = /^(refs?|tags?|(immutable-)?releases|rulesets|environments|(pending_)?deployments|deployment_protection_rule|protection|merges?|merge-upstream|rename)$/;
 
-function checkGhApi(args, cmd, prev) {
+function checkGhApi(args, cmd) {
 	let method;
 	let endpoint;
 	let input = false;
@@ -467,9 +501,7 @@ function checkGhApi(args, cmd, prev) {
 	}
 	const [route] = (endpoint ?? '').replace(/^https?:\/\/[^/]+/i, '').replace(/^\/+/, '').split(/[?#]/);
 	if (/(^|\/)graphql\/*$/i.test(route)) {
-		// A query may also come from a heredoc: query=@- or query="$(cat <<'EOF' … )".
-		const heredoc = { '@-': cmd.input, '$()': prog(prev?.words[0] ?? '') === 'cat' && prev.words.length === 1 ? prev.input : '' };
-		const queries = fields.filter((f) => f.startsWith('query=')).map((f) => (Object.hasOwn(heredoc, f.slice(6)) ? heredoc[f.slice(6)] : f.slice(6)).replaceAll(LITERAL_DOLLAR, ''));
+		const queries = fields.filter((f) => f.startsWith('query=')).map((f) => (f === 'query=@-' ? cmd.input || fed(cmd) : f.slice(6)));
 		if (input || queries.some((q) => !isQuery(q))) {
 			deny('GraphQL through gh api is for queries only, written out in the command (query=\'{ … }\') so that they can be read here.');
 		}
@@ -487,11 +519,11 @@ function checkGhApi(args, cmd, prev) {
 	const isVar = (p) => p?.startsWith('$');
 	const [a, b, c, d] = parts;
 	const oneVarRepo = isVar(b) && !isVar(c); // `repos/$R/issues`, where $R is owner/repo
-	const hidden = parts.length < 3 ? parts.every(isVar) : a === 'repos' && (parts.length === 3 ? isVar(b) && isVar(c) : !oneVarRepo && isVar(d));
+	const hidden = parts.every(isVar) ? true : a === 'repos' && (parts.length === 3 ? isVar(b) && isVar(c) : !oneVarRepo && isVar(d));
 	const tail = parts.some((p, i) => isVar(p) && (parts[i - 1] === 'git' || parts[i - 2] === 'branches'));
 	if (hidden || tail || parts.some((p) => p === '..' || p === '.')) deny('write out the path of a gh api write, so that it can be read here.');
 	// The names of files and labels are only names.
-	const named = parts.findIndex((p, i) => i > 2 && (p === 'contents' || p === 'labels'));
+	const named = parts.findIndex((p, i) => /^(contents|labels)$/.test(p) && (i === 3 || (i === 2 && oneVarRepo) || (p === 'labels' && i === 5 && parts[3] === 'issues')));
 	if (parts.slice(0, named < 0 ? undefined : named).some((p) => OWNED.test(p))) {
 		deny('writing tags, refs, releases, rulesets, environments, deployments, branch protection or merges through gh api is the owner\'s job. Reading is fine.');
 	}
@@ -519,7 +551,7 @@ const denyEnv = () => deny('reading .env files is not allowed. Ask the user for 
 function envName(b) {
 	if (/\s/.test(b) || /^([$!]|(process|import\.meta|meta)\.env$)/i.test(b)) return false;
 	if (isSecretEnvFile(b)) return true;
-	if (!/^(\.|\*.*env)/i.test(b) || !/[*?[{]/.test(b)) return false;
+	if (!(PS ? /^(\.|\*.*env)/i : /^\./).test(b) || !/[*?[{]/.test(b)) return false;
 	const glob = new RegExp(`^${b.replace(/[.+^$()|\\\]}]/g, '\\$&').replace(/\[[^\]]*\\\]|\?/g, '.').replace(/\[/g, '\\[').replace(/\{.*|\*/g, '.*')}$`, 'i');
 	return ['.env', '.env.local', '.env.production'].some((n) => glob.test(n));
 }
@@ -528,16 +560,24 @@ function namesEnv(word) {
 	if (/^(--?exclude|:(!|\^|\(exclude\)))/i.test(word)) return false;
 	return word.split(/[:=,@]/).some((part) => envName(path.win32.basename(part)));
 }
-/** True for code that opens a real .env file: a string literal that is an argument or an element. */
-const codeNamesEnv = (code) => /open|read|load|path|slurp|file|cat/i.test(code) && [...code.matchAll(/[(,=[+/]\s*[frbu]{0,2}['"`]<?\s*(?:[^'"`\s]*[\\/])?([\w.-]*\.env[\w.-]*)['"`]/gi)].some((m) => envName(m[1]));
+/** The words that name a real .env file, without those that exclude one. */
+const naming = (words) => words.filter((w, i) => {
+	const before = words[i - 1] ?? '';
+	const not = /^-i?(name|path)$/.test(before) && /^(!|-not)$/.test(words[i - 2] ?? '');
+	return !not && !/^--(exclude|ignore)$/.test(before) && !(before === '-x' && words[0] === 'zip') && !(before === '-I' && words[0] === 'tree') && namesEnv(w);
+});
+/** True for code that opens a real .env file: a string literal that is an argument or a path's end, in code that reads. */
+const READS_FILES = /\b(open\w*|read\w*|load\w*|createReadStream|slurp|cat|Path|File)\b/;
+const codeNamesEnv = (code) => READS_FILES.test(code) && [...code.matchAll(/(?:(?<!\.(?:replace|replaceAll|includes|endsWith|startsWith|split|endswith|startswith|indexOf|push|append|count|find)\s*)\(|(?<![=!<>])=|[,+/])\s*[frbu]{0,2}['"`]<?\s*(?:[^'"`\s]*[\\/])?([\w.-]*\.env[\w.-]*)['"`]/gi)].some((m) => envName(m[1]));
 
 function checkEnvFile(first, args, cmd) {
-	const excluded = (i) => /^--(exclude|ignore)$/.test(args[i - 1] ?? '') || (first === 'zip' && args[i - 1] === '-x') || (first === 'tree' && args[i - 1] === '-I');
-	let names = args.filter((a, i) => !excluded(i) && (namesEnv(a) || (cmd.envSub && a.includes('$()'))));
+	const named = naming([first, ...args]);
+	let names = args.filter((a) => named.includes(a) || (cmd.envSub && a.includes('$()')));
+	if (first === 'copy-item') names = names.filter((a) => a !== args.at(-1) || args.length < 2); // the last one is written
 	const script = SHELLS.includes(first) ? args.findIndex((a) => /^-\w*c\w*$/.test(a)) : -1;
 	if (script >= 0) {
 		names = args.slice(script + 2).filter(namesEnv);
-	} else if (SILENT.includes(first) || /^[-$]/.test(first)) {
+	} else if (SILENT.includes(first) || first.startsWith('-') || (PS && first.startsWith('$'))) {
 		names = [];
 	} else if (first === 'git') {
 		const s = firstWord(args, 0, ['-C', '-c', '--git-dir', '--work-tree']);
@@ -562,9 +602,8 @@ function checkEnvFile(first, args, cmd) {
 
 scan(command, input.cwd || projectRoot(input));
 try {
-	const ps = input.tool_name === 'PowerShell';
-	if (ps && /::\s*(Read|Open)|StreamReader/i.test(command) && codeNamesEnv(command)) denyEnv();
-	walk(parseCommands(command, ps), session, ps, 0);
+	if (PS && /::\s*(Read|Open)|StreamReader/i.test(command) && codeNamesEnv(command)) denyEnv();
+	walk(parseCommands(command, PS), session, PS, 0);
 } catch {
 	question ??= 'guard-bash could not read this command. Approve it only if you know what it does.';
 }

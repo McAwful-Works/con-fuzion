@@ -81,6 +81,7 @@ table('the AWS CLI', 'deny', { reason: /owner/ }, [
 	"gh issue create --body \"$(cat <<'EOF'\nit's text\nEOF\n)\" && aws s3 ls", "# it's a comment\naws s3 ls", '2>/dev/null aws s3 ls', 'echo $((1<<2))\naws s3 ls',
 	'python -m awscli s3 ls', 'uvx awscli s3 ls', 'docker run --rm amazon/aws-cli s3 ls', 'aws \\\n  s3 ls', 'FOO=1 \\\n  aws s3 ls', 'git status\r\naws s3 ls',
 	'npm install left-pad && aws s3 ls', 'function f { aws s3 ls; }; f', '$(which aws) s3 ls', '"$(command -v aws)" s3 ls', 'for c in aws; do $c s3 ls; done', 'for c in gh aws; do "$c" s3 ls; done',
+	'A=(aws); A+=(s3 ls); "${A[@]}"', "C=aws; C+=' s3 ls'; $C", 'A=(case x); aws s3 ls', 'case $x in a|b) aws s3 ls;; esac', 'case $x in $(aws s3 ls)) :;; esac', 'case $x in a) :;& b) aws s3 ls;; esac', 'x="$(cat <<\'E\'\naws s3 ls\nE\n)"; eval "$x"',
 	'A=(aws s3 ls); "${A[@]}"', 'A=($(aws s3 ls))', 'case $x in\na) aws s3 ls;;\nesac', 'case $x in a) (aws s3 ls);; esac', 'case $x in a) :;; esac; aws s3 ls', 'x=$(case $y in a) echo 1;; esac); aws s3 ls',
 	'if true; then case $x in a) :;; b) aws s3 ls;; esac; fi', '[[ a == b ]] || aws s3 ls', '[[ a ]]&&aws s3 ls', '[[ $x =~ ^(a|b)$ ]] && aws s3 ls', 'if [[ -f x ]]; then aws s3 ls; fi', 'find . -exec ls {} + -exec aws s3 ls \\;',
 ]);
@@ -91,7 +92,7 @@ table('the AWS CLI in PowerShell', 'deny', { ps: true, reason: /owner/ }, [
 	'Start-Process -FilePath aws -ArgumentList "s3"', 'Start-Process -NoNewWindow -Wait aws', 'Invoke-Expression "aws s3 ls"', "iex 'aws s3 ls'", "$c = 'aws s3 ls'; iex $c",
 	'pwsh -Command "aws s3 ls"', 'pwsh -c { aws s3 ls }', `pwsh -EncodedCommand ${Buffer.from('aws s3 ls', 'utf16le').toString('base64')}`, 'bash -c "aws s3 ls"', 'cmd /c aws s3 ls',
 	"cmd /c '\"C:\\Program Files\\Amazon\\AWSCLIV2\\aws.exe\" s3 ls'", 'git status; aws s3 ls', 'git status && aws s3 ls', "$x = @'\nit's text\n'@\naws s3 ls", '<# a comment #> aws s3 ls',
-	'[string]$x = aws s3 ls', '$h.Id = aws s3 ls', "$h['k'] = aws s3 ls", '$a, $b = aws s3 ls', '[pscustomobject]@{ Id = aws sts get-caller-identity }', '$x += aws s3 ls', 'switch ($x) { a { aws s3 ls } }',
+	'[string]$x=aws s3 ls', '$h.Id=aws s3 ls', '@{Id=aws sts get-caller-identity}', '& (Get-Command aws).Source s3 ls', 'foreach ($t in aws s3 ls) { $t }', '[string]$x = aws s3 ls', '$h.Id = aws s3 ls', "$h['k'] = aws s3 ls", '$a, $b = aws s3 ls', '[pscustomobject]@{ Id = aws sts get-caller-identity }', '$x += aws s3 ls', 'switch ($x) { a { aws s3 ls } }',
 	"$exe = 'aws'; & $exe s3 ls", 'aws `\n  s3 ls',
 ]);
 
@@ -102,7 +103,7 @@ table('Terraform beyond the allowlist', 'deny', { reason: /owner/ }, [
 	'terraform taint a.b', 'terraform untaint a.b', 'terraform force-unlock 1', 'terraform test', 'terraform refresh', 'terraform output', 'terraform show', 'terraform console',
 	'terraform workspace new x', 'terraform login', 'terraform get', 'terraform graph', 'terraform.exe state list', 'TF_LOG=1 terraform output', 'cd infra && terraform output',
 	'bash -c "terraform output"', 'echo 1 | terraform console', 'x=$(terraform output -raw a)', 'sudo terraform show', '/usr/bin/terraform output', 'terraform init -migrate-state',
-	'terraform -chdir=infra/bootstrap init -force-copy', 'terraform init -migrate-state -v', 'docker run --rm hashicorp/terraform:1.15 state list', 'docker run --rm -v x:/y hashicorp/terraform output', 'npm i x && terraform output',
+	'terraform -chdir=infra/bootstrap init -force-copy', 'for v in plan output; do terraform $v; done', 'S=(plan output); for s in "${S[@]}"; do terraform -chdir=infra/bootstrap $s; done', 'for v in output plan; do terraform "$v"; done', 'terraform init -migrate-state -v', 'docker run --rm hashicorp/terraform:1.15 state list', 'docker run --rm -v x:/y hashicorp/terraform output', 'npm i x && terraform output',
 ]);
 table('Terraform beyond the allowlist in PowerShell', 'deny', { ps: true, reason: /owner/ }, [
 	'terraform apply', 'terraform output', '$o = terraform output -json', '[string]$o = terraform output', '$h.Id = terraform output -raw x', '& terraform state list', 'terraform `\n  state list', 'if ($?) { terraform show }', 'terraform.exe output',
@@ -131,6 +132,7 @@ table('gh api writes to what only the owner changes', 'deny', { reason: /owner/ 
 	'gh api --jq .x -X DELETE repos/o/r/rulesets/1', 'gh api "repos/o/r/%72eleases" -f tag_name=v1', 'gh api "repos/o/r/releases?x=1" -X POST', 'gh.exe api -X DELETE repos/o/r/rulesets/1',
 	'/usr/bin/gh api -X DELETE repos/o/r/rulesets/1', 'bash -c "gh api -X DELETE repos/o/r/rulesets/1"', 'GH_HOST=x gh api -X DELETE repos/o/r/rulesets/1', 'echo {} | gh api repos/o/r/rulesets --input -',
 	'echo 1 | xargs -I{} gh api -X DELETE repos/o/r/releases/{}', 'U=repos/o/r/releases; gh api "$U" -f tag_name=v1', 'A=(repos/o/r/releases -f tag_name=v1); gh api "${A[@]}"', 
+	'for p in releases rulesets; do gh api repos/o/r/$p -X DELETE; done', 'for m in GET DELETE; do gh api -X $m repos/o/r/rulesets/1; done', 'for t in issues refs; do gh api repos/o/r/git/$t -f ref=x; done', 'gh api repos/o/r/branches/labels/protection -X DELETE',
 	'gh api -X PUT repos/o/r/pulls/5/merge -f merge_method=squash', 'gh api -X DELETE repos/o/r/git/refs/tags/v1/', 'gh api \\\n  -X DELETE \\\n  repos/o/r/rulesets/1', 'M=DELETE; gh api -X $M repos/o/r/rulesets/1', 'gh api -X "$M" repos/o/r/rulesets/1',
 ]);
 table('gh api writes in PowerShell', 'deny', { ps: true, reason: /owner/ }, [
@@ -138,13 +140,13 @@ table('gh api writes in PowerShell', 'deny', { ps: true, reason: /owner/ }, [
 	"$u = 'repos/o/r/releases'; gh api $u -f tag_name=v1",
 ]);
 table('gh api writes to a path that can\'t be read', 'deny', { reason: /path/ }, [
-	'gh api "$URL" -X DELETE', 'gh api "repos/o/r/$WHAT" -X DELETE', 'gh api repos/o/r/git/$T -f ref=refs/tags/v1', 'gh api repos/o/r/branches/main/$P -X PUT', 'gh api $BASE/$X -X DELETE', 'gh api -X PUT repos/o/r/contents/../git/refs',
+	'gh api "$URL" -X DELETE', 'gh api "repos/o/r/$WHAT" -X DELETE', 'gh api repos/o/r/git/$T -f ref=refs/tags/v1', 'gh api repos/o/r/branches/main/$P -X PUT', 'gh api $BASE/$X -X DELETE', 'gh api $BASE/$X/$Y -X DELETE', 'gh api -X PUT repos/o/r/contents/../git/refs',
 ]);
 table('GraphQL that isn\'t plainly a query', 'deny', { reason: /queries only/ }, [
 	"gh api graphql -f query='mutation { x }'", "gh api graphql -f query='mutation($id: ID!) { mergePullRequest(input: {pullRequestId: $id}) { clientMutationId } }' -f id=1",
 	"gh api graphql -f query='query { x } mutation M { y }'", "gh api graphql -f query='# query\nmutation { x }'", "gh api graphql --field query='\n  mutation { x }'", 'gh api graphql --input body.json',
 	'gh api graphql -F query=@q.graphql', 'gh api graphql -f query="$(cat q.graphql)"', 'gh api graphql -f query="$Q"', "Q='mutation { x }'; gh api graphql -f query=\"$Q\"",
-	"gh api /graphql -f query='mutation { x }'", "gh api graphql/ -f query='mutation { x }'", "gh api graphql -F query=@- <<'EOF'\nmutation { x }\nEOF",
+	"gh api /graphql -f query='mutation { x }'", "gh api graphql -f query=\"$(cat m.graphql)\" -f note=\"$(cat <<'E'\n{ a }\nE\n)\"", "cat <<'E' | gh api graphql -F query=@-\nmutation { x }\nE", "gh api graphql/ -f query='mutation { x }'", "gh api graphql -F query=@- <<'EOF'\nmutation { x }\nEOF",
 	"gh api graphql -f query=\"$(cat <<'EOF'\nmutation { x }\nEOF\n)\"", "gh api https://api.github.com/graphql -f query='mutation { x }'", "gh api graphql -f query='fragment F on X { a } mutation { x }'",
 ]);
 table('gh api reads, and writes sessions may make', 'allow', {}, [
@@ -155,6 +157,7 @@ table('gh api reads, and writes sessions may make', 'allow', {}, [
 	'gh api repos/o/r/pulls/1/comments/2/replies -f body=x', "gh api graphql -f query='{ viewer { login } }'", "gh api graphql -f query='query($n: Int!) { repository(owner: \"o\", name: \"r\") { issue(number: $n) { title } } }' -F n=1",
 	"gh api graphql -f query='query { search(query: \"mutation in:title\", type: ISSUE, first: 1) { issueCount } }'", "gh api graphql --paginate -f query='\n  # no mutation here\n  query { viewer { login } }' --jq .data",
 	"Q='query { viewer { login } }'; gh api graphql -f query=\"$Q\"", "gh api graphql -f query=\"$(cat <<'EOF'\nquery($n: Int!) { viewer { login } }\nEOF\n)\"", "gh api graphql -F query=@- <<'EOF'\nquery { viewer { login } }\nEOF",
+	"gh api graphql -f query=\"$(cat <<'E'\nquery { viewer { login } }\nE\n)\" -f owner=\"$(gh repo view --json owner)\"", "cat <<'E' | gh api graphql -F query=@-\n{ viewer { login } }\nE", 'for n in 1 2; do gh api repos/o/r/issues/$n/comments -f body=x; done',
 	'gh api repos/o/r/contents/docs/merge -X PUT -f message=x', 'gh api repos/o/r/labels/tags -X PATCH -f color=x', 'gh api repos/o/r/contents/docs/releasing.md', 'U=repos/o/r/releases; gh api "$U"',
 ]);
 table('gh api reads in PowerShell', 'allow', { ps: true }, [
@@ -179,7 +182,8 @@ table('somewhere else that is on main', 'deny', { reason: /main/ }, [
 	'git checkout -f main && git commit -m x', 'git switch main && cd sub && git commit -m x', 'git switch - && git commit -m x', 'git checkout - && git commit -m x', 'git switch other && git switch main && git commit -m x',
 	'git -C <MAIN> switch other && git -C <MAIN> commit -m x', 'git checkout -b main && git commit -m x', "git commit -m \"it's\" && git switch main && git commit -m \"it's\"", 'git switch main && git merge --ff-only feat/x',
 	'git checkout main && git pull', 'git switch main\ngit commit -m x', 'git switch main && git checkout <SHA> && git checkout - && git commit -m x', 'git --git-dir=<MAIN>/.git commit -m x', 'git --git-dir <BASH-MAIN>/.git commit -m x',
-	'git worktree add ../y main && cd ../y && git commit -m x', 'cd <MAIN> && git merge --ff-only --no-ff origin/main',
+	'for b in other main; do git checkout $b && git commit -m x; done', 'for b in main other; do git checkout $b && git commit -m x; done', 'git switch main && git checkout HEAD~0 && git checkout - && git commit -m x', 'git switch main && git checkout HEAD && git commit -m x',
+	'git worktree add <BASH-MAIN> -b x; cd <BASH-MAIN> && git commit -m x', 'git worktree add ../y main && cd ../y && git commit -m x', 'cd <MAIN> && git merge --ff-only --no-ff origin/main',
 ]);
 table('somewhere else that is on main, in PowerShell', 'deny', { ps: true, reason: /main/ }, [
 	'Set-Location <MAIN>; git commit -m x', 'Set-Location -Path <MAIN>; git commit -m x', 'Set-Location -LiteralPath "<MAIN>"; git commit -m x', 'sl -Path <WIN>; git push', 'cd -Path <WIN>; git commit -m x',
@@ -190,7 +194,8 @@ table('on a branch', 'allow', {}, [
 	'git push --force-with-lease', 'git fetch origin', 'git fetch origin && git merge origin/main', 'git rebase origin/main', 'git pull --ff-only', 'git pull', 'git cherry-pick abc', 'git checkout main -- docs/plan.md',
 	'git checkout origin/main -- docs/plan.md', 'git switch -c feat/y origin/main', 'git switch -c feat/y && git commit -m x', 'git switch main && git pull --ff-only', 'git switch main && git merge --ff-only origin/main',
 	'git switch main && git pull --ff-only && git switch feat/x && git commit -m x', 'git switch main && git pull --ff-only && git switch - && git merge origin/main', 'git switch main && git pull --ff-only && git switch -c feat/z && git commit -m x',
-	'git checkout other && git commit -m x', 'git checkout <SHA> && npm test && git checkout - && git commit -m x', 'git worktree add ../y -b feat/y origin/main && cd ../y/sub && git commit -m x', 'git -C <MAIN> pull --ff-only', 'git -C <BASH-MAIN> log --oneline -3', 'cd <BASH-FEAT> && git commit -m x', '(cd <BASH-MAIN> && git pull --ff-only); git commit -m x',
+	'git checkout other && git commit -m x', 'git checkout <SHA> && npm test && git checkout - && git commit -m x', 'git worktree add ../y -b feat/y origin/main && cd ../y/sub && git commit -m x', 'git worktree add --detach ../y main && cd ../y && git cherry-pick abc',
+	'git checkout heads/--shared-index-path', 'git checkout refs/heads/--show-toplevel', 'git checkout -t origin/--show-toplevel', "git checkout 'x^{commit}'", 'for b in a b; do git branch -d $b; done', 'for b in a b; do git push origin --delete $b; done', 'git -C <MAIN> pull --ff-only', 'git -C <BASH-MAIN> log --oneline -3', 'cd <BASH-FEAT> && git commit -m x', '(cd <BASH-MAIN> && git pull --ff-only); git commit -m x',
 	'pushd <MAIN> && git pull --ff-only && popd && git status', 'git checkout -b feat/y && git commit -m x', 'git checkout -- . && git commit -m x', 'cd /nowhere/at/all && git commit -m x', 'git stash push -u -m x',
 	'git branch -d feat/y', 'git worktree list', 'git log main..HEAD', 'git diff --stat origin/main...HEAD', 'git show origin/main:.claude/hooks/lib.mjs', 'git status', 'git rev-parse HEAD', 'git merge-base main HEAD',
 	'git diff main | head', "git commit -m \"$(cat <<'EOF'\nfix(ci): don't let it pass\n\naws and terraform output are the owner's.\nEOF\n)\"", 'git commit -F - <<\'EOF\'\nfix(ci): the hooks\nEOF',
@@ -213,7 +218,7 @@ table('pushes, tags, releases and merges', 'deny', {}, [
 	'gh release create v1', 'gh release edit v1', 'gh release delete v1', 'gh release upload v1 x', 'gh api repos/o/r/pulls/1/merge', 'gh api repos/o/r/merges', 'echo x && git push origin main', 'bash -c "git push origin main"',
 	'bash -c "gh pr merge 1"', 'echo x | xargs git push origin main', 'cd sub && git push origin main', 'env X=1 git push origin main', '$(git push origin main)', 'git -c x=y push origin main', 'git.exe push origin main',
 	'npm install left-pad && git push origin main', 'bash -lc "gh release create v1"', "echo \"it's\" && gh release create v1 --title \"it's\"", 'gh release -R o/r create v1', 'gh release --repo o/r create v1', 'gh release new v1', 'gh release delete-asset v1 x', 'git push --tag', 'git push --branches',
-	'git push --mirr',
+	'git push --mirr', 'git push --m', 'for s in list new; do gh release $s v1; done',
 ]);
 table('pushes, tags, releases and merges in PowerShell', 'deny', { ps: true }, [
 	'git push origin main', 'git push --force', 'git tag v1.0.0', 'gh pr merge 1', 'gh release create v1', 'if ($?) { git push origin main }', '& git push origin main', 'pwsh -Command "git push origin main"', 'terraform apply',
@@ -235,12 +240,13 @@ table('printing a real .env file', 'deny', { reason: /\.env/ }, [
 	"python - <<'EOF'\nprint(open('backend/.env').read())\nEOF", "node <<'EOF'\nconsole.log(fs.readFileSync('.env.local', 'utf8'))\nEOF", 'gh issue create --title x --body-file .env', 'gh gist create .env', 'gh api repos/o/r/issues/1/comments -F body=@.env',
 	'cat <(sort .env)', 'echo "$(sort .env)"', '(cut -c1- .env)', '[ -f .env ] && sort .env', 'cat .env.example .env', 'npm install x && sort .env', 'sort $(find . -name .env)', 'sort `ls .env`', "python - <<'E'\nprint((Path('backend') / '.env').read_text())\nE", "python - <<'E'\nprint(open(f'{d}/.env').read())\nE",
 	"node -e \"console.log(fs.readFileSync(d + '/.env', 'utf8'))\"", "npx tsx -e \"readFileSync('.env','utf8')\"", 'git log -U3 -- .env', "find . -name .env -exec sh -c 'sort \"$1\"' _ {} \\;", 'find . -name .env -exec sort {} +', 'A=(.env x); sort "${A[@]}"',
-	'for f in .env x; do sort "$f"; done',
+	'for f in .env x; do sort "$f"; done', 'for e in local production; do sort .env.$e; done', 'for f in x .env; do sort "backend/$f"; done', 'for f in $(find . -name .env); do sort "$f"; done', 'F=$(find . -name .env); sort "$F"',
+	'while read -r f; do sort "$f"; done < <(find . -name .env)', 'mapfile -t a < <(find . -name .env); sort "${a[@]}"', 'fd -H .env -x sort', '${PAGER:-less} .env', 'while read f; do sort < $f; done < .env',
 ]);
 table('printing a real .env file in PowerShell', 'deny', { ps: true, reason: /\.env/ }, [
 	'Get-Content .env', 'gc .env', 'cat .env', 'type .\\.env', 'Get-Content -Path .\\backend\\.env', 'Select-String KEY .env', 'gc a.txt,.env', 'Copy-Item .env x', 'Import-Csv .env', 'Format-Hex .env', 'Get-Item .env | Get-Content',
 	'gci .env | % { gc $_ }', "[System.IO.File]::ReadAllText('.env')", "[IO.File]::ReadAllLines(\"$PWD\\.env\")", "$f = '.env'; gc $f", 'gc (Join-Path . .env)', 'if (Test-Path .env) { gc .env }', 'sort.exe .env', 'cmd /c type .env',
-	'Get-Content .env*', 'Get-Content *env', 'gc (Get-Item .env)', 'git diff --no-index NUL .env', 'pwsh -c "gc .env"', 'bash -c "sort .env"', 'ConvertFrom-StringData (gc .env -Raw)', '$x = gc .env',
+	"$p = Join-Path $PWD '.env'; gc $p", 'foreach ($f in gci .env*) { gc $f }', '$f = gci .env; gc $f', 'gc ((Get-Item .env))', 'Get-Content .env*', 'Get-Content *env', 'gc (Get-Item .env)', 'git diff --no-index NUL .env', 'pwsh -c "gc .env"', 'bash -c "sort .env"', 'ConvertFrom-StringData (gc .env -Raw)', '$x = gc .env',
 ]);
 const ENV_FINE = [
 	'cat .env.example', 'cat backend/.env.example', 'cat .env.sample .env.template', 'cp .env.example x', 'ls -la .env', 'ls .env*', 'touch .env', 'rm .env', 'git status .env', 'git check-ignore -v .env', 'git ls-files .env', 'git diff -- .env.example',
@@ -250,11 +256,13 @@ const ENV_FINE = [
 ];
 table('.env files that aren\'t printed, and example files', 'allow', {}, [...ENV_FINE,
 	'[ -f .env ] && echo yes', 'if [ -f .env ]; then echo yes; fi', 'if [[ -d x && -f .env ]]; then echo yes; fi', 'test -f .env', 'echo X=1 > .env.example', "printf '.env\\n' >> .gitignore", 'sort < .env.example', 'find . -name .env', 'wc -l .env',
-	"git grep -n '\\.env' -- docs", "cat > notes.md <<'EOF'\nsort .env\nopen('.env')\nEOF", "python - <<'EOF'\nprint('the `.env` file')\nEOF", 'node -e "console.log(import.meta.env)"', '# cat the file\nls', 'cat .gitignore', 'ls .*', 'tar czf x.tgz --exclude .env .', 'rsync -a --exclude .env a b', 'zip -r x.zip . -x .env',
+	"git grep -n '\\.env' -- docs", "cat > notes.md <<'EOF'\nsort .env\nopen('.env')\nEOF", "python - <<'EOF'\nprint('the `.env` file')\nEOF", 'node -e "console.log(import.meta.env)"', '# cat the file\nls', 'cat .gitignore', 'ls .*', 'ls -la .env; sed -n 1,5p $(git ls-files docs | head -1)', 'rm -f .env; node --test $(ls x)', "rg -n -g '*env*' foo frontend", "git diff -- '*env*'", 'find . -type f ! -name .env -exec grep -l foo {} +', 'find . -type f -not -name .env | xargs grep -l foo',
+	"python - <<'E'\ns = open('docs/x.md').read()\ns = s.replace('.env', 'the file')\nE", "node -e \"const notifications = ['.env']\"", "node -e \"fs.readdirSync('.').filter(f => f === '.env')\"", '(ls .env); sort $(ls x)', 'tar czf x.tgz --exclude .env .', 'rsync -a --exclude .env a b', 'zip -r x.zip . -x .env',
 	"git log -p -S'process.env' -- frontend", 'for f in .env .env.local; do ls -l $f; done', 'find . -name .env -exec ls -l {} +', "node - <<'E'\nconst rows = ['.env', 'x'];\nE", 'find . -type f -exec grep -l foo {} + -o -name .env', 'echo $(ls .env)',
 ]);
 table('.env files that aren\'t printed, in PowerShell', 'allow', { ps: true }, [...ENV_FINE, 'Test-Path .env', 'if (Test-Path .env) { "yes" }', 'Get-ChildItem .env*', 'Remove-Item .env', 'Get-Content .env.example', '$env:FOO = "x"', '$env:PATH',
-	"Get-ChildItem | Where-Object { $_.Name -eq '.env' }", "if ($f -eq '.env') { 'y' }", "Test-Path (Join-Path $PWD '.env')", "$f.EndsWith('.env')"]);
+	"Get-ChildItem | Where-Object { $_.Name -eq '.env' }", "if ($f -eq '.env') { 'y' }", "Test-Path (Join-Path $PWD '.env')", "$f.EndsWith('.env')", 'if (-not (Test-Path .env)) { "no" }', "if ((Test-Path x) -and (Test-Path .env)) { 'y' }", "[IO.File]::Exists('.env')", 'function Foo() { Remove-Item .env }', '[GC]::Collect(); Remove-Item .env',
+	'Copy-Item .env.example .env', '$ok = Test-Path .env; foo $ok']);
 
 // ---- what sessions do every day, with the blocked words in the text ----
 const DAILY = [
@@ -272,7 +280,8 @@ table('everyday commands', 'allow', {}, [...DAILY,
 	"cat > body.md <<'EOF'\n## Verification\naws s3 ls\nterraform output\naws sso login && echo it's done\nterraform state list\ngh api -X DELETE repos/o/r/rulesets/1\nEOF", 'cat > body.md <<EOF\naws s3 ls\nterraform state list\nEOF\nls',
 	"cat > body.md <<-'EOF'\n\taws s3 ls\n\tEOF\nls", "gh pr create --title x --body \"$(cat <<'EOF'\n## What & why\naws s3 ls isn't run.\nterraform output\n- `aws` is denied\nEOF\n)\"", "gh issue comment 1 --body-file - <<'EOF'\naws s3 ls\nEOF",
 	'echo "terraform output" > x', "node - <<'EOF'\nconsole.log('aws s3 ls')\nEOF", "printf '%s\\n' 'aws s3 ls' > x", 'echo \'`aws s3 ls`\'', 'echo "\\`aws s3 ls\\`"', "echo '$(aws s3 ls)'", 'echo "\\$(aws s3 ls)"', 'git commit -m "docs: run \\`aws sso login\\` first"',
-	'M="aws s3 ls"; git commit -m "$M"', 'M="see .env"; ./notify.sh "$M"', 'case "$x" in aws) echo y;; esac', 'case $t in\ngit) echo a;;\naws) echo b;;\nterraform|aws) echo c;;\nesac', 'tools=(aws git terraform); echo ${tools[@]}', '[[ $x =~ ^(aws|terraform)$ ]] && echo y', 'echo [[ ; ls', 'echo $((1 << 2))', 'x="aws"; echo "$x"', 'tf=terraform; echo $tf', 'a=1; echo "${a}"', 'grep -E "^(aws|terraform) " x.md', "grep -E '^aws ' x.md | head", 'awk \'/aws/ {print $1}\' x.md', "sed -n 's/aws/x/p' x.md",
+	'M="aws s3 ls"; git commit -m "$M"', 'M="see .env"; ./notify.sh "$M"', 'case "$x" in aws) echo y;; esac', 'case $t in\ngit) echo a;;\naws) echo b;;\nterraform|aws) echo c;;\nesac', 'tools=(aws git terraform); echo ${tools[@]}', '[[ $x =~ ^(aws|terraform)$ ]] && echo y', 'case $t in\ngit) echo a;;\naws|terraform) echo c;;\nesac', 'case $t in gh|aws|node) echo c;; (aws) echo d;; esac', 'case $t in a) echo a;; *) echo "aws s3";; esac; ls',
+	'for t in aws terraform; do which $t; done', 'for f in a b; do grep -l aws $f; done', 'echo [[ ; ls', 'echo $((1 << 2))', 'x="aws"; echo "$x"', 'tf=terraform; echo $tf', 'a=1; echo "${a}"', 'grep -E "^(aws|terraform) " x.md', "grep -E '^aws ' x.md | head", 'awk \'/aws/ {print $1}\' x.md', "sed -n 's/aws/x/p' x.md",
 	'git log --format="%h %s" | grep -i aws', 'cd "C:/Users/x/y" && ls', 'find . -name "*.md" -exec grep -l aws {} +', 'git branch --list "aws*"', "bash -c 'echo aws'", 'npm run check 2>&1 | tail -20', 'npm run check > out.txt 2>&1', 'npm run check &> out.txt', 'cat out.txt | grep -i "aws\\|terraform"',
 ]);
 table('everyday commands in PowerShell', 'allow', { ps: true }, [...DAILY,
