@@ -390,6 +390,38 @@ class RsvpOffersIntegrationTest {
 	}
 
 	/**
+	 * Tests that making the capacity unlimited confirms no open offer while the
+	 * event is hidden by moderators (D-015 rule 10), or once it has started (D-014
+	 * rule 17): the offer stays as it is, and the person is told nothing.
+	 */
+	@Test
+	void testUnlimitedConfirmsNoOfferWhileHiddenOrOnceStarted() throws Exception {
+		for (var change : List.of("hidden_by_moderation = true, moderation_reason = 'Spam'",
+				"starts_at = now() - interval '1 minute'")) {
+			var event = event(2);
+			var leaver = guest(event);
+			var offered = guest(event);
+			var waitlisted = guest(event);
+			join(leaver, event, "CONFIRMED");
+			join(offered, event, "WAITLISTED");
+			join(waitlisted, event, "WAITLISTED");
+			leave(leaver, event);
+			jdbcTemplate.update("UPDATE event SET " + change + " WHERE id = ?", event.id());
+			var deadline = offerExpiresAt(event, offered);
+
+			assertThat(status(edit(event, null))).as(change).isEqualTo(200);
+
+			assertThat(jdbcTemplate.queryForObject("SELECT capacity IS NULL FROM event WHERE id = ?", Boolean.class,
+					event.id())).as(change).isTrue();
+			assertThat(fixtures.rsvpStatus(event.id(), offered)).as(change).isEqualTo("OFFERED");
+			assertThat(offerExpiresAt(event, offered)).as(change).isEqualTo(deadline);
+			assertThat(fixtures.rsvpStatus(event.id(), waitlisted)).as(change).isEqualTo("WAITLISTED");
+			assertThat(notifications(offered)).as(change).containsExactly("SPOT_OFFERED");
+			assertThat(fixtures.confirmedCount(event.id())).as(change).isEqualTo(2);
+		}
+	}
+
+	/**
 	 * Tests the edges of D-014 rules 2 and 4 around the start: a capacity raise
 	 * within the window confirms the next person at once; an offer made before the
 	 * start can still be accepted after it, inside its deadline; and an offer that

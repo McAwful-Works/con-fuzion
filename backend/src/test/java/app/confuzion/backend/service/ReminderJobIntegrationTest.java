@@ -62,6 +62,12 @@ class ReminderJobIntegrationTest {
 	private ReminderJob reminderJob;
 
 	/**
+	 * The {@link NotificationService}, for an event the job has already found.
+	 */
+	@Autowired
+	private NotificationService notificationService;
+
+	/**
 	 * The {@link JdbcTemplate}.
 	 */
 	@Autowired
@@ -122,6 +128,28 @@ class ReminderJobIntegrationTest {
 		reminderJob.sendDueReminders();
 
 		assertThat(count(host, far) + count(host, started) + count(host, cancelled)).isZero();
+	}
+
+	/**
+	 * Tests that an event that is hidden or cancelled after the job found it, and
+	 * before it's reminded, gets no reminders. The same event without the change
+	 * does.
+	 */
+	@Test
+	void testAnEventHiddenOrCancelledSinceItWasFoundIsNotReminded() {
+		var host = user(false);
+		for (var change : List.of("hidden_by_moderation = true, moderation_reason = 'Spam'", "status = 'CANCELLED'")) {
+			var event = event(host, "now() + interval '30 minutes'", "PUBLISHED");
+			rsvp(event, host, "CONFIRMED");
+			jdbcTemplate.update("UPDATE event SET " + change + " WHERE id = ?", event);
+
+			assertThat(notificationService.remind(event)).as(change).isZero();
+			assertThat(count(host, event)).as(change).isZero();
+
+			jdbcTemplate.update("UPDATE event SET status = 'PUBLISHED', hidden_by_moderation = false, "
+					+ "moderation_reason = NULL WHERE id = ?", event);
+			assertThat(notificationService.remind(event)).isEqualTo(1);
+		}
 	}
 
 	/**

@@ -41,6 +41,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.http.HttpStatus;
+import org.springframework.mock.web.MockHttpSession;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
@@ -69,6 +70,11 @@ class PushControllerTest {
 	 * The caller's ID.
 	 */
 	private static final UUID USER_ID = UUID.fromString(AUTHENTICATION.getName());
+
+	/**
+	 * The caller's session.
+	 */
+	private static final MockHttpSession SESSION = new MockHttpSession();
 
 	/**
 	 * A browser's P-256 public key: 65 bytes of base64url.
@@ -150,7 +156,7 @@ class PushControllerTest {
 	void testSubscribesOnAllowedPushServices(String endpoint) throws Exception {
 		mockMvc.perform(subscribe(subscription(endpoint, P256DH, AUTH))).andExpect(status().isNoContent());
 		mockMvc.perform(subscribe(subscription(endpoint, P256DH + "=", AUTH + "=="))).andExpect(status().isNoContent());
-		verify(pushService).subscribe(USER_ID,
+		verify(pushService).subscribe(USER_ID, SESSION.getId(),
 				new PushSubscriptionRequest(endpoint, new PushSubscriptionRequest.Keys(P256DH, AUTH)));
 	}
 
@@ -189,7 +195,7 @@ class PushControllerTest {
 	@MethodSource("badSubscriptions")
 	void testRejectsBadSubscriptions(String body) throws Exception {
 		assertError(mockMvc, subscribe(body), HttpStatus.BAD_REQUEST);
-		verify(pushService, never()).subscribe(any(), any());
+		verify(pushService, never()).subscribe(any(), any(), any());
 	}
 
 	/**
@@ -216,6 +222,6 @@ class PushControllerTest {
 	 * @return the request
 	 */
 	private static MockHttpServletRequestBuilder subscribe(String body) {
-		return json(post("/api/push/subscriptions"), body).principal(AUTHENTICATION);
+		return json(post("/api/push/subscriptions"), body).principal(AUTHENTICATION).session(SESSION);
 	}
 }

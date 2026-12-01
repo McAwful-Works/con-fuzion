@@ -330,21 +330,26 @@ class NotificationControllerIntegrationTest {
 	}
 
 	/**
-	 * Tests that cancelling an event that has already ended cancels it but tells
-	 * nobody.
+	 * Tests that the host cancelling an event that has already ended changes
+	 * nothing on it and tells nobody (D-015 rule 11), whether it has an end or runs
+	 * the default 3 hours.
 	 */
 	@Test
-	void testCancellingAnEndedEventNotifiesNobody() throws Exception {
+	void testCancellingAnEndedEventChangesNothing() throws Exception {
 		var host = fixtures.user("Host");
-		var event = fixtures.rsvpEvent(host, null, "now() - interval '5 hours'", "NULL");
-		var guest = fixtures.user("Guest");
-		rsvp(event, guest, "CONFIRMED", null);
+		for (var event : List.of(fixtures.event(host, "now() - interval '4 hours'", "NULL"),
+				fixtures.event(host, "now() - interval '1 hour'", "now() - interval '1 minute'"))) {
+			var guest = fixtures.user("Guest");
+			rsvp(event, guest, "CONFIRMED", null);
+			var row = "SELECT * FROM event WHERE id = ?";
+			var before = jdbcTemplate.queryForMap(row, event.id());
 
-		assertThat(status(delete("/api/events/" + event.publicId()).with(login(host)).with(csrf()))).isEqualTo(204);
+			assertThat(status(delete("/api/events/" + event.publicId()).with(login(host)).with(csrf()))).isEqualTo(204);
 
-		assertThat(jdbcTemplate.queryForObject("SELECT status FROM event WHERE id = ?", String.class, event.id()))
-				.isEqualTo("CANCELLED");
-		assertThat(rows(guest)).isEmpty();
+			assertThat(jdbcTemplate.queryForMap(row, event.id())).isEqualTo(before).containsEntry("status",
+					"PUBLISHED");
+			assertThat(rows(guest)).isEmpty();
+		}
 	}
 
 	/**

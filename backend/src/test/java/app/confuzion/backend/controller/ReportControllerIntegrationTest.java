@@ -46,6 +46,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.web.context.WebApplicationContext;
 
 import com.jayway.jsonpath.JsonPath;
@@ -76,6 +77,13 @@ class ReportControllerIntegrationTest {
 	 */
 	@Autowired
 	private JdbcTemplate jdbcTemplate;
+
+	/**
+	 * The {@link PlatformTransactionManager}, for the transactions requests wait
+	 * on.
+	 */
+	@Autowired
+	private PlatformTransactionManager transactionManager;
 
 	/**
 	 * The {@link MockMvc}, with the security filter chain.
@@ -237,6 +245,31 @@ class ReportControllerIntegrationTest {
 				reporter);
 		assertThat(status(report(reporter, "USER", first, "SPAM", null))).isEqualTo(204);
 		assertThat(count(reporter)).isEqualTo(11);
+	}
+
+	/**
+	 * Tests the cap with two reports at once: one that starts while the reporter's
+	 * 10th hasn't committed waits for it, and is then the 11th, a 429 that writes
+	 * nothing.
+	 */
+	@Test
+	void concurrentReportsKeepTheDailyCap() throws Exception {
+		var reporter = fixtures.user("Reporter");
+		for (var i = 0; i < 9; i++)
+			assertThat(status(report(reporter, "USER", fixtures.user("Other"), "SPAM", null))).isEqualTo(204);
+		var tenth = fixtures.user("Tenth");
+		var eleventh = fixtures.user("Eleventh");
+
+		try (var held = new HeldTransaction(transactionManager, jdbcTemplate, () -> {
+			jdbcTemplate.queryForList("SELECT id FROM app_user WHERE id = ? FOR NO KEY UPDATE", reporter);
+			jdbcTemplate.update("INSERT INTO report (reporter_id, target_type, target_id, reason) "
+					+ "VALUES (?, 'USER', ?, 'SPAM')", reporter, tenth);
+		})) {
+			var waiting = held.startWaiting(() -> status(report(reporter, "USER", eleventh, "SPAM", null)), 1);
+			assertThat(held.commitThen(waiting)).isEqualTo(429);
+		}
+
+		assertThat(count(reporter)).isEqualTo(10);
 	}
 
 	/**

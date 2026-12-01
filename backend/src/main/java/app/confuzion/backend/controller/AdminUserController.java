@@ -34,6 +34,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import app.confuzion.backend.model.record.AdminUserListResponse;
 import app.confuzion.backend.model.record.BanRequest;
+import app.confuzion.backend.model.record.CircleRequest;
 import app.confuzion.backend.model.record.GuildResponse;
 import app.confuzion.backend.model.record.ResponseRecord;
 import app.confuzion.backend.model.record.SuspendRequest;
@@ -86,7 +87,7 @@ public class AdminUserController {
 			+ "moderators may see: never servers, friends, circles or RSVPs.")
 	@ApiResponse(responseCode = "200", description = "OK")
 	public ResponseRecord<AdminUserListResponse> findUsers(@Parameter(hidden = true) Authentication authentication,
-			@Parameter(description = "A user ID, a Discord ID, or 2 to 100 characters of a name") @RequestParam @NotBlank @Size(min = 2, max = 100) String q) {
+			@Parameter(description = "A user ID, a Discord ID, or 2 to 100 characters of a name") @RequestParam @NotBlank @Size(min = 2, max = 100) @Pattern(regexp = CircleRequest.NO_NUL) String q) {
 		return new ResponseRecord<>(adminUserService.findUsers(HttpUtil.userId(authentication), q));
 	}
 

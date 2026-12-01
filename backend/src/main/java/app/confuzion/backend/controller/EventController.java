@@ -34,6 +34,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
+import app.confuzion.backend.model.record.CircleRequest;
 import app.confuzion.backend.model.record.EventPageResponse;
 import app.confuzion.backend.model.record.EventRequest;
 import app.confuzion.backend.model.record.EventResponse;
@@ -137,7 +138,7 @@ public class EventController {
 			@Parameter(description = "The previous page's nextCursor. Opaque; a cursor that wasn't issued for this scope is a 400.") @RequestParam(required = false) @Size(max = 200) @Pattern(regexp = "^[A-Za-z0-9_-]+$") String cursor,
 			@Parameter(description = "Events per page, 1 to 50") @RequestParam(defaultValue = "20") @Min(1) @Max(50) int limit,
 			@Parameter(description = "feed only. Text to find, case-insensitively, in the title, tag or description, "
-					+ "never the location; 2 to 100 characters. % and _ match themselves.") @RequestParam(required = false) @Size(min = 2, max = 100) String q,
+					+ "never the location; 2 to 100 characters. % and _ match themselves.") @RequestParam(required = false) @Size(min = 2, max = 100) @Pattern(regexp = CircleRequest.NO_NUL) String q,
 			@Parameter(description = "feed only. A Discord server ID (a snowflake, as a string) where the user is "
 					+ "discoverable: keeps the user's own events whose audience has it, and other events whose visibleBecause "
 					+ "names it. Any other server is a 400.", schema = @Schema(type = "string", pattern = GuildResponse.SNOWFLAKE_PATTERN)) @RequestParam(required = false) @Pattern(regexp = GuildResponse.SNOWFLAKE_PATTERN) String guild,
@@ -206,8 +207,8 @@ public class EventController {
 	@DeleteMapping("/{eventId}")
 	@ResponseStatus(HttpStatus.NO_CONTENT)
 	@Operation(summary = "Cancel an event the user hosts", description = "Sets its status to CANCELLED and keeps it; "
-			+ "it drops out of everyone's feed. Cancelling a cancelled event is also a 204. 404 unless the user is the "
-			+ "host.")
+			+ "it drops out of everyone's feed. Cancelling a cancelled or ended event is also a 204, and "
+			+ "changes nothing. 404 unless the user is the host.")
 	public void cancelEvent(@Parameter(hidden = true) Authentication authentication,
 			@Parameter(description = "The event's public ID") @PathVariable UUID eventId) {
 		eventService.cancelEvent(HttpUtil.userId(authentication), eventId);

@@ -23,6 +23,7 @@ import java.util.UUID;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.media.Schema.RequiredMode;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 
 /**
@@ -38,5 +39,5 @@ import jakarta.validation.constraints.Size;
 public record ReportRequest(@Schema(requiredMode = RequiredMode.REQUIRED) @NotNull ReportResponse.TargetType targetType,
 		@Schema(requiredMode = RequiredMode.REQUIRED, description = "The event's public ID, or the user's ID.") @NotNull UUID targetId,
 		@Schema(requiredMode = RequiredMode.REQUIRED) @NotNull ReportResponse.Reason reason,
-		@Schema(nullable = true, maxLength = 1000, description = "Optional. What happened, as plain text.") @Size(max = 1000) String note) {
+		@Schema(nullable = true, maxLength = 1000, description = "Optional. What happened, as plain text.") @Size(max = 1000) @Pattern(regexp = CircleRequest.NO_NUL) String note) {
 }
