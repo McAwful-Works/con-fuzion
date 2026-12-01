@@ -26,26 +26,28 @@ import io.swagger.v3.oas.annotations.media.Schema.RequiredMode;
 
 /**
  * What the invite accept page shows before the user accepts, returned by
- * {@code GET /api/friends/invites/{token}}. It names the inviter but not their
- * user ID, since the two aren't friends yet.
+ * {@code GET /api/friends/invites/{token}}. The link works for anyone who has
+ * it, so this names the inviter but holds neither their user ID nor their own
+ * avatar, whose address would reveal their Discord ID (D-011).
  *
  * @param inviter   who made the invite
  * @param expiresAt when the invite stops working
  * @author mcawful
  */
+@Schema(description = "What the invite accept page shows before the user accepts. It names the inviter but reveals neither "
+		+ "their user ID nor their Discord ID.")
 public record InvitePreviewResponse(@Schema(requiredMode = RequiredMode.REQUIRED) Inviter inviter,
 		@Schema(requiredMode = RequiredMode.REQUIRED) Instant expiresAt) implements ResponseBodyObject {
 	/**
-	 * The inviter's name and avatar.
+	 * The inviter's name, and an avatar that isn't theirs.
 	 *
 	 * @param displayName the Discord display name, or the username when the user
 	 *                    has none
-	 * @param avatarUrl   the Discord CDN avatar URL (Discord's default avatar when
-	 *                    the user has none)
+	 * @param avatarUrl   Discord's generic avatar, the same for every inviter
 	 * @author mcawful
 	 */
 	@Schema(name = "InvitePreviewInviter")
 	public record Inviter(@Schema(requiredMode = RequiredMode.REQUIRED, example = "Con Goer") String displayName,
-			@Schema(requiredMode = RequiredMode.REQUIRED, example = "https://cdn.discordapp.com/embed/avatars/0.png") String avatarUrl) {
+			@Schema(requiredMode = RequiredMode.REQUIRED, description = "Discord's generic avatar, the same for every inviter.", example = "https://cdn.discordapp.com/embed/avatars/0.png") String avatarUrl) {
 	}
 }

@@ -20,9 +20,13 @@ package app.confuzion.backend.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -30,15 +34,19 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.support.TransactionTemplate;
 
+import app.confuzion.backend.Race;
 import app.confuzion.backend.TestcontainersConfiguration;
 import app.confuzion.backend.model.record.DiscordGuild;
 import app.confuzion.backend.model.record.DiscordUser;
+import app.confuzion.backend.model.record.UpdateGuildsRequest;
 
 /**
  * Tests the login upsert and guild sync in {@link UserService} against
- * Postgres: inserts, updates and deletes, the kept {@code discoverable} choice,
- * and keeping the last known servers when Discord returned none.
+ * Postgres: inserts, updates and deletes, the kept {@code discoverable} choice
+ * (also when it changes during the sync), and keeping the last known servers
+ * when Discord returned none.
  *
  * @author mcawful
  */
@@ -57,6 +65,12 @@ class UserServiceIntegrationTest {
 	 */
 	@Autowired
 	private JdbcTemplate jdbcTemplate;
+
+	/**
+	 * The {@link TransactionTemplate}, to hold a transaction open.
+	 */
+	@Autowired
+	private TransactionTemplate transactionTemplate;
 
 	/**
 	 * Tests that the first login creates the user and later ones refresh the
@@ -118,6 +132,133 @@ class UserServiceIntegrationTest {
 
 		userService.recordLogin(user("500000000000000003", "keeper", false), List.of());
 		assertThat(guilds(userId)).isEmpty();
+	}
+
+	/**
+	 * Tests that a choice made while a sign-in syncs the servers stands, and that
+	 * the sync still refreshes the rows: turning servers off or on, one or several
+	 * at once, whichever of the two commits first.
+	 */
+	@Test
+	void aChoiceMadeDuringASignInStands() throws Exception {
+		var user = user("500000000000000004", "chooser", false);
+		var ids = List.of("600000000000000005", "600000000000000006");
+		var userId = userService.recordLogin(user, servers(ids, "Old")).userId();
+		for (var signInFirst : List.of(true, false))
+			for (var several : List.of(true, false))
+				for (var choice : List.of(false, true)) {
+					var name = "sign-in first %s, several %s, choice %s".formatted(signInFirst, several, choice);
+					jdbcTemplate.update("UPDATE user_guild SET discoverable = ?, guild_name = 'Old' WHERE user_id = ?",
+							!choice, userId);
+					Runnable signIn = () -> userService.recordLogin(user, servers(ids, "New"));
+					Runnable choose = several ? () -> choose(userId, ids, choice)
+							: () -> userService.updateGuild(userId, ids.getFirst(), choice);
+
+					var thrown = new Race(jdbcTemplate, transactionTemplate).run(signInFirst ? signIn : choose,
+							signInFirst ? choose : signIn);
+
+					assertThat(thrown).as(name).isNull();
+					var rows = guilds(userId).values();
+					assertThat(rows).as(name).extracting(row -> row.get("guild_name")).containsOnly("New");
+					var chosen = several ? rows : List.of(guilds(userId).get(Long.parseLong(ids.getFirst())));
+					assertThat(chosen).as(name).extracting(row -> row.get("discoverable")).containsOnly(choice);
+				}
+	}
+
+	/**
+	 * Tests that turning several servers off can't deadlock with a sign-in, which
+	 * updates them in name order: the sign-in is held halfway, after it updated the
+	 * first server and before the last, while the choice updates those two. Run
+	 * with the names both ways round, so one of the two orders is wrong unless the
+	 * choice follows the names.
+	 */
+	@Test
+	void aChoiceOfSeveralServersCannotDeadlockWithASignIn() throws Exception {
+		var user = user("500000000000000005", "orderly", false);
+		for (var names : List.of(List.of("A", "B", "C"), List.of("C", "B", "A"))) {
+			var ids = List.of("600000000000000007", "600000000000000008", "600000000000000009");
+			var before = new ArrayList<DiscordGuild>();
+			var after = new ArrayList<DiscordGuild>();
+			for (var i = 0; i < ids.size(); i++) {
+				before.add(guild(ids.get(i), names.get(i), null));
+				after.add(guild(ids.get(i), names.get(i), "new"));
+			}
+			userService.recordLogin(user, List.of());
+			var userId = userService.recordLogin(user, before).userId();
+			jdbcTemplate.update("UPDATE user_guild SET discoverable = true WHERE user_id = ?", userId);
+			var locked = new CountDownLatch(1);
+			var release = new CountDownLatch(1);
+
+			try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+				var middle = executor.submit(() -> transactionTemplate.execute(tx -> {
+					jdbcTemplate.queryForList(
+							"SELECT guild_id FROM user_guild WHERE user_id = ? AND guild_name = 'B' FOR UPDATE",
+							userId);
+					locked.countDown();
+					try {
+						return release.await(60, TimeUnit.SECONDS);
+					} catch (InterruptedException e) {
+						throw new IllegalStateException(e);
+					}
+				}));
+				try {
+					assertThat(locked.await(60, TimeUnit.SECONDS)).isTrue();
+					var signIn = executor.submit(() -> userService.recordLogin(user, after));
+					awaitLockWaiters(1);
+					var choice = executor.submit(() -> choose(userId, List.of(ids.getFirst(), ids.getLast()), false));
+					awaitLockWaiters(2);
+					release.countDown();
+					assertThat(middle.get(60, TimeUnit.SECONDS)).isTrue();
+					signIn.get(60, TimeUnit.SECONDS);
+					choice.get(60, TimeUnit.SECONDS);
+				} finally {
+					release.countDown();
+				}
+			}
+
+			var rows = guilds(userId);
+			assertThat(rows.values()).as("%s", names).extracting(row -> row.get("icon_hash")).containsOnly("new");
+			for (var id : List.of(ids.getFirst(), ids.getLast()))
+				assertThat(rows.get(Long.parseLong(id))).as("%s", names).containsEntry("discoverable", false);
+		}
+	}
+
+	/**
+	 * Sets the same choice for several servers in one request.
+	 *
+	 * @param userId       the user
+	 * @param ids          the servers
+	 * @param discoverable the choice
+	 */
+	private void choose(UUID userId, List<String> ids, boolean discoverable) {
+		userService.updateGuilds(userId, new UpdateGuildsRequest(
+				ids.stream().map(id -> new UpdateGuildsRequest.GuildUpdate(id, discoverable)).toList()));
+	}
+
+	/**
+	 * Waits until this many other sessions wait for a lock to update a server row.
+	 *
+	 * @param waiters the number of waiters
+	 */
+	private void awaitLockWaiters(int waiters) throws InterruptedException {
+		var deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(60);
+		while (jdbcTemplate.queryForObject("""
+				SELECT count(*) FROM pg_stat_activity WHERE datname = current_database()
+					AND wait_event_type = 'Lock' AND query ILIKE 'update user_guild%'""", Long.class) < waiters) {
+			assertThat(System.nanoTime()).as("lock waiters").isLessThan(deadline);
+			Thread.sleep(10);
+		}
+	}
+
+	/**
+	 * Builds Discord guilds that share a name.
+	 *
+	 * @param ids  the IDs
+	 * @param name the name
+	 * @return the guilds
+	 */
+	private static List<DiscordGuild> servers(List<String> ids, String name) {
+		return ids.stream().map(id -> guild(id, name, null)).toList();
 	}
 
 	/**

@@ -26,8 +26,9 @@ import io.swagger.v3.oas.annotations.media.Schema.RequiredMode;
 
 /**
  * Another user's public profile: what friends lists, people search, circles,
- * blocks and event hosts show. Users are identified by their Con-Fuzion ID,
- * never their Discord ID.
+ * blocks and event hosts show. Users are identified by their Con-Fuzion ID. An
+ * avatar's address holds the Discord ID, so this is only for those who can
+ * already see the person, which the owner accepts (D-011).
  *
  * @param id          the user's Con-Fuzion ID
  * @param displayName the Discord display name, or the username when the user
@@ -36,6 +37,8 @@ import io.swagger.v3.oas.annotations.media.Schema.RequiredMode;
  *                    the user has none)
  * @author mcawful
  */
+@Schema(description = "Another user's public profile. Users are identified by their Con-Fuzion ID. The avatar's address "
+		+ "reveals their Discord ID, to those who can already see them.")
 public record PersonResponse(@Schema(requiredMode = RequiredMode.REQUIRED) UUID id,
 		@Schema(requiredMode = RequiredMode.REQUIRED, example = "Con Goer") String displayName,
 		@Schema(requiredMode = RequiredMode.REQUIRED, example = "https://cdn.discordapp.com/embed/avatars/0.png") String avatarUrl)

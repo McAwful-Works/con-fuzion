@@ -263,7 +263,9 @@ public class UserService {
 		var changes = new HashMap<UserGuild.Key, Boolean>();
 		for (var update : request.guilds())
 			changes.put(new UserGuild.Key(userId, parseSnowflake(update.guildId())), update.discoverable());
-		var guilds = userGuildRepository.findAllById(changes.keySet());
+		// In the order a sign-in updates them, so the two can't deadlock.
+		var guilds = userGuildRepository.findByUserIdOrderByGuildNameAscGuildIdAsc(userId).stream()
+				.filter(guild -> changes.containsKey(new UserGuild.Key(userId, guild.getGuildId()))).toList();
 		if (guilds.size() != changes.size())
 			throw new NoSuchElementException();
 		for (var guild : guilds)

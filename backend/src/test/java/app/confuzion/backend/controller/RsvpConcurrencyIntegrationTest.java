@@ -46,6 +46,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import app.confuzion.backend.Race;
 import app.confuzion.backend.TestcontainersConfiguration;
 import app.confuzion.backend.controller.EventFixtures.SeededEvent;
 import app.confuzion.backend.exception.ConflictException;
@@ -600,39 +601,169 @@ class RsvpConcurrencyIntegrationTest {
 	/**
 	 * Tests a block racing a removal, either way round: one that starts while the
 	 * removal is in flight deletes its entry, and a removal that waits for a block
-	 * ends nothing and writes none. The event started 2 hours ago, past the block's
-	 * margin for joins, so only the guest's RSVP makes the block lock it.
+	 * ends nothing and writes none. The event started 2 hours ago and hasn't ended,
+	 * or started 4 hours ago and has, where only the guest's RSVP makes the block
+	 * lock it.
 	 */
 	@Test
 	void testABlockRacingARemovalLeavesNoEntry() throws Exception {
-		for (var blockFirst : List.of(true, false)) {
-			var event = event(5);
-			var guest = guests(1).getFirst();
-			rsvpService.join(guest, event.publicId());
-			jdbcTemplate.update("UPDATE event SET starts_at = now() - interval '2 hours' WHERE id = ?", event.id());
-			Runnable block = () -> blockService.block(guest, host);
-			Runnable remove = () -> rsvpService.remove(host, event.publicId(), guest);
-			var locked = new CountDownLatch(1);
-			var release = new CountDownLatch(1);
+		for (var hours : List.of(2, 4))
+			for (var blockFirst : List.of(true, false)) {
+				var name = "started %s hours ago, block first %s".formatted(hours, blockFirst);
+				var event = event(5);
+				var guest = guests(1).getFirst();
+				rsvpService.join(guest, event.publicId());
+				jdbcTemplate.update("UPDATE event SET starts_at = now() - ? * interval '1 hour' WHERE id = ?", hours,
+						event.id());
+				Runnable block = () -> blockService.block(guest, host);
+				Runnable remove = () -> rsvpService.remove(host, event.publicId(), guest);
 
-			try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
-				var first = executor.submit(() -> transactionTemplate.executeWithoutResult(tx -> {
-					(blockFirst ? block : remove).run();
-					locked.countDown();
-					await(release);
-				}));
-				await(locked);
-				var second = executor.submit(blockFirst ? remove : block);
-				awaitLockWaiters("FROM event", 1);
-				assertThat(second.isDone()).isFalse();
-				release.countDown();
-				first.get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
-				second.get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
+				var thrown = new Race(jdbcTemplate, transactionTemplate).run(blockFirst ? block : remove,
+						blockFirst ? remove : block);
+
+				assertThat(thrown).as(name).isNull();
+				assertThat(fixtures.rsvpStatus(event.id(), guest)).as(name).isEqualTo(blockFirst ? "LEFT" : "REMOVED");
+				assertThat(fixtures.confirmedCount(event.id())).as(name).isEqualTo(1);
+				assertThat(removals(guest)).as(name).isEmpty();
 			}
+	}
 
-			assertThat(fixtures.rsvpStatus(event.id(), guest)).isEqualTo(blockFirst ? "LEFT" : "REMOVED");
-			assertThat(removals(guest)).as("block first: " + blockFirst).isEmpty();
+	/**
+	 * Tests a block racing an edit of an event that started hours ago and hasn't
+	 * ended (by its own end, or 3 hours after the start without one), whoever
+	 * blocks and whichever is first, when the edit adds the other person to the
+	 * audience and when it removes them. No {@code USER} entry is left and nothing
+	 * fails, except that an edit adding them after the block is a not-found.
+	 */
+	@Test
+	void testABlockRacingAnEditLeavesNoEntry() throws Exception {
+		for (var length : List.of("NULL", "interval '1 hour'"))
+			for (var blockFirst : List.of(true, false))
+				for (var hostBlocks : List.of(true, false))
+					for (var adds : List.of(true, false)) {
+						var name = "ends %s, block first %s, host blocks %s, adds %s".formatted(length, blockFirst,
+								hostBlocks, adds);
+						var event = event(5);
+						var guest = guests(1).getFirst();
+						startedHoursAgo(event, length);
+						if (!adds)
+							fixtures.audience(event.id(), "USER", null, null, guest);
+						Runnable edit = () -> eventService.updateEvent(host, event.publicId(),
+								edit(event, 5, adds ? List.of(guest) : List.of()));
+						Runnable block = hostBlocks ? () -> blockService.block(host, guest)
+								: () -> blockService.block(guest, host);
+
+						var thrown = new Race(jdbcTemplate, transactionTemplate).run(blockFirst ? block : edit,
+								blockFirst ? edit : block);
+
+						assertThat(jdbcTemplate.queryForList("SELECT type FROM event_audience WHERE event_id = ?",
+								String.class, event.id())).as(name).containsExactly("GUILD");
+						if (blockFirst && adds)
+							assertThat(thrown).as(name).isInstanceOf(NoSuchElementException.class);
+						else
+							assertThat(thrown).as(name).isNull();
+					}
+	}
+
+	/**
+	 * Tests blocks against everything else that locks events, at once: edits,
+	 * joins, leaves, removals, bans and the expiry job, on events that have started
+	 * and ones that haven't, hosted by both of a blocking pair. Nothing deadlocks,
+	 * nobody in a block with the host keeps an active RSVP or an audience entry,
+	 * and each count matches the held spots.
+	 */
+	@Test
+	void testBlocksRacingEveryEventWriter() throws Exception {
+		var admin = admin();
+		var guests = guests(24);
+		var started = new ArrayList<SeededEvent>();
+		var upcoming = event(8);
+		for (var i = 0; i < 3; i++) {
+			var event = event(10);
+			for (var guest : guests)
+				rsvpService.join(guest, event.publicId());
+			for (var guest : guests.subList(0, 3))
+				rsvpService.leave(guest, event.publicId());
+			jdbcTemplate.update("UPDATE rsvp SET offer_expires_at = now() - interval '1 second' "
+					+ "WHERE event_id = ? AND status = 'OFFERED'", event.id());
+			startedHoursAgo(event, i == 0 ? "NULL" : "interval '1 hour'");
+			started.add(event);
 		}
+		// Guests host events too, with the host in them, so blocks lock both sides'.
+		var hosted = new ArrayList<SeededEvent>();
+		for (var guest : guests.subList(0, 12)) {
+			var event = fixtures.rsvpEvent(guest, 5, "now() + interval '1 day'", "NULL");
+			fixtures.audience(event.id(), "GUILD", guildId, null, null);
+			rsvpService.join(host, event.publicId());
+			startedHoursAgo(event, "NULL");
+			hosted.add(event);
+		}
+		var blocked = guests.subList(0, 12);
+		var banned = guests.subList(12, 15);
+		var tasks = new ArrayList<Callable<Object>>();
+		for (var i = 0; i < blocked.size(); i++) {
+			var guest = blocked.get(i);
+			var capacity = 24 + i;
+			var hostBlocks = i % 2 == 0;
+			tasks.add(() -> {
+				if (hostBlocks)
+					blockService.block(host, guest);
+				else
+					blockService.block(guest, host);
+				return guest;
+			});
+			tasks.add(() -> ignoringNotFound(() -> rsvpService.join(guest, upcoming.publicId())));
+			var theirs = hosted.get(i);
+			tasks.add(() -> ignoringNotFound(
+					() -> eventService.updateEvent(guest, theirs.publicId(), edit(theirs, 5, List.of(host)))));
+			for (var event : started)
+				tasks.add(() -> ignoringNotFound(
+						() -> eventService.updateEvent(host, event.publicId(), edit(event, capacity, List.of(guest)))));
+		}
+		for (var guest : banned)
+			tasks.add(() -> {
+				adminUserService.ban(admin, discordId(guest), "Spam");
+				return guest;
+			});
+		for (var i = 12; i < guests.size(); i++) {
+			var guest = guests.get(i);
+			var removed = i % 2 == 0;
+			for (var event : started)
+				tasks.add(() -> ignoringNotFound(() -> {
+					if (removed)
+						rsvpService.remove(host, event.publicId(), guest);
+					else
+						rsvpService.leave(guest, event.publicId());
+				}));
+		}
+		for (var i = 0; i < 4; i++)
+			tasks.add(() -> {
+				offerExpiryJob.run();
+				return host;
+			});
+		Collections.shuffle(tasks);
+
+		parallel(tasks);
+
+		var all = new ArrayList<>(started);
+		all.add(upcoming);
+		for (var event : all) {
+			assertThat(jdbcTemplate.queryForList(
+					"SELECT user_id FROM rsvp WHERE event_id = ? AND status IN ('CONFIRMED', 'WAITLISTED')", UUID.class,
+					event.id())).doesNotContainAnyElementsOf(blocked).doesNotContainAnyElementsOf(banned);
+			assertThat(jdbcTemplate.queryForList(
+					"SELECT user_id FROM event_audience WHERE event_id = ? AND type = 'USER'", UUID.class, event.id()))
+					.doesNotContainAnyElementsOf(blocked);
+		}
+		for (var event : hosted) {
+			assertThat(fixtures.rsvpStatus(event.id(), host)).isEqualTo("LEFT");
+			assertThat(jdbcTemplate.queryForList("SELECT type FROM event_audience WHERE event_id = ?", String.class,
+					event.id())).containsExactly("GUILD");
+		}
+		all.addAll(hosted);
+		for (var event : all)
+			assertThat(fixtures.confirmedCount(event.id()))
+					.isEqualTo(count(event, "CONFIRMED") + count(event, "OFFERED"));
 	}
 
 	/**
@@ -830,6 +961,54 @@ class RsvpConcurrencyIntegrationTest {
 				Instant.now().plus(1, ChronoUnit.DAYS).truncatedTo(ChronoUnit.SECONDS), null, "UTC", capacity, null,
 				null, LocationVisibility.CONFIRMED,
 				List.of(new EventRequest.AudienceEntry(AudienceType.GUILD, Long.toString(guildId), null, null)));
+	}
+
+	/**
+	 * Moves an event's start 2 hours into the past when it has no end, or 5 hours
+	 * when it ends some time from now.
+	 *
+	 * @param event  the event
+	 * @param length how long from now it ends, as a SQL expression, or {@code NULL}
+	 */
+	private void startedHoursAgo(SeededEvent event, String length) {
+		jdbcTemplate.update("UPDATE event SET starts_at = now() - interval '" + (length.equals("NULL") ? 2 : 5)
+				+ " hours', ends_at = now() + " + length + " WHERE id = ?", event.id());
+	}
+
+	/**
+	 * Builds the host's edit of a seeded event that keeps its times and sets its
+	 * capacity and audience: the server, and some people.
+	 *
+	 * @param event    the event
+	 * @param capacity the new capacity
+	 * @param people   the people in its audience
+	 * @return the {@link EventRequest}
+	 */
+	private EventRequest edit(SeededEvent event, int capacity, List<UUID> people) {
+		var audience = new ArrayList<EventRequest.AudienceEntry>();
+		audience.add(new EventRequest.AudienceEntry(AudienceType.GUILD, Long.toString(guildId), null, null));
+		people.forEach(id -> audience.add(new EventRequest.AudienceEntry(AudienceType.USER, null, null, id)));
+		return jdbcTemplate.queryForObject("SELECT starts_at, ends_at FROM event WHERE id = ?", (rs, row) -> {
+			var endsAt = rs.getTimestamp("ends_at");
+			return new EventRequest("Seeded", null, "Hall A", null, rs.getTimestamp("starts_at").toInstant(),
+					endsAt == null ? null : endsAt.toInstant(), "UTC", capacity, null, null,
+					LocationVisibility.CONFIRMED, audience);
+		}, event.id());
+	}
+
+	/**
+	 * Runs an operation that a block or a ban may have made a not-found.
+	 *
+	 * @param operation the operation
+	 * @return {@code null}
+	 */
+	private static Object ignoringNotFound(Runnable operation) {
+		try {
+			operation.run();
+		} catch (NoSuchElementException e) {
+			// The block or the ban landed first.
+		}
+		return null;
 	}
 
 	/**
