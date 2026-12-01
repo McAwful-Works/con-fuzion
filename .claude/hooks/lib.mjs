@@ -51,7 +51,8 @@ export const LITERAL_DOLLAR = '\uE000';
  * Parses a Bash (or PowerShell, `ps`) command line into the simple commands it runs, in order, including those inside
  * `$(…)`, backticks and process substitutions. Text that isn't run (quoted words, comments, heredoc bodies) is no command.
  * Each command has `words`, `quoted` (per word), `reads` (`<` targets), `input` (heredoc or here-string text), `from` (the
- * command piped into it) and `call` (PowerShell's `&`). `{ mark }` entries are the edges of a Bash subshell.
+ * command piped into it), `call` (PowerShell's `&`) and `paren` or `block` (PowerShell: a `(` or `{` ends it). `{ mark }`
+ * entries are the edges of a Bash subshell.
  */
 export function parseCommands(source, ps = false) {
 	let text = source.replace(/\r\n?/g, '\n');
@@ -156,8 +157,12 @@ export function parseCommands(source, ps = false) {
 		return true;
 	}
 
-	function list(close) {
+	const LEADING = ['if', 'elif', 'then', 'else', 'do', 'while', 'until', '!', '{', 'time'];
+	/** Parses up to `close`. With `elements`, it's an array literal: the words are collected there and nothing is run. */
+	function list(close, elements) {
 		const fresh = (from = null, call = false) => ({ words: [], quoted: [], reads: [], input: '', from, call });
+		let cases = 0;
+		const verb = () => cmd.words.find((w) => !LEADING.includes(w));
 		let cmd = fresh();
 		let word = null;
 		let wasQuoted = false;
@@ -172,6 +177,7 @@ export function parseCommands(source, ps = false) {
 				else if (!redirect) {
 					cmd.words.push(word);
 					cmd.quoted.push(wasQuoted);
+					if (!ps && !wasQuoted && verb() === word && /^(case|esac)$/.test(word)) cases = Math.max(0, cases + (word === 'case' ? 1 : -1));
 				}
 				redirect = '';
 			}
@@ -182,14 +188,18 @@ export function parseCommands(source, ps = false) {
 			endWord();
 			redirect = '';
 			const empty = !cmd.words.length && !cmd.reads.length && !cmd.input && !docs.some((d) => d.cmd === cmd);
-			if (!empty) out.push(cmd);
+			if (elements) elements.push(...cmd.words);
+			else if (!empty) out.push(cmd);
 			const last = empty ? out.findLast((c) => !c.mark) : cmd;
 			cmd = fresh(sep === '|' ? last : empty && sep === '\n' ? cmd.from : null, ps && sep === '&');
 		};
 		while (i < text.length) {
 			const c = text[i];
 			const two = text.slice(i, i + 2);
-			if (c === '\n') {
+			if (!ps && '()|&<>'.includes(c) && word !== ']]' && verb() === '[[' && !cmd.words.includes(']]')) {
+				add(c);
+				i++;
+			} else if (c === '\n') {
 				i++;
 				end('\n');
 				readDocs(close === ')');
@@ -239,8 +249,14 @@ export function parseCommands(source, ps = false) {
 				const double = text[i + 1] === c;
 				i += double || two === '|&' ? 2 : 1;
 				end(double ? '' : c);
+			} else if (!ps && c === '(' && /^\w+\+?=$/.test(word ?? '')) {
+				const items = [];
+				i++;
+				sub(() => list(')', items));
+				add(items.join(' '));
 			} else if (c === '(') {
 				const math = !ps && two === '((' && word === null && !cmd.words.length ? 1 : 0;
+				if (ps) cmd.paren = true;
 				end();
 				i++;
 				arith += math;
@@ -248,10 +264,17 @@ export function parseCommands(source, ps = false) {
 				arith -= math;
 			} else if (c === ')') {
 				i++;
+				endWord();
+				if (cases && cmd.words.length) {
+					cmd = fresh(); // a case pattern
+					continue;
+				}
 				end();
 				if (close === ')') return;
 			} else if (ps && (c === '{' || c === '}') && !word?.includes('/')) {
 				i++;
+				endWord();
+				if (c === '{') cmd.block = true;
 				end();
 			} else if (c === '<' || c === '>') {
 				if (/^(\d+|\*)$/.test(word ?? '') && !wasQuoted) word = null;
