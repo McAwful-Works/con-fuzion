@@ -36,6 +36,7 @@ import static org.springframework.test.web.client.ExpectedCount.once;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.header;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withException;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withRawStatus;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withServerError;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withStatus;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
@@ -253,21 +254,22 @@ class DiscordOAuth2UserServiceTest {
 	}
 
 	/**
-	 * Tests that a guild list that refuses the token, at once or after a
-	 * {@code 429}, fails the login without recording it.
+	 * Tests that a guild list that answers a client error other than a {@code 429},
+	 * at once or after one, fails the login without recording it.
 	 */
 	@Test
 	void refusedGuildListFailsLogin() {
-		for (var status : List.of(HttpStatus.UNAUTHORIZED, HttpStatus.FORBIDDEN)) {
+		for (var status : List.of(401, 403, 400, 404, 410, 499)) {
+			var refusal = withRawStatus(status);
 			discord.reset();
 			expect(USER_URI).andRespond(json(user("700000000000000008", false)));
-			expect(GUILDS_URI).andRespond(withStatus(status));
+			expect(GUILDS_URI).andRespond(refusal);
 			assertThatThrownBy(() -> service.loadUser(request())).isInstanceOf(OAuth2AuthenticationException.class);
 
 			discord.reset();
 			expect(USER_URI).andRespond(json(user("700000000000000008", false)));
 			expect(GUILDS_URI).andRespond(rateLimited("0.01", "1"));
-			expect(GUILDS_URI).andRespond(withStatus(status));
+			expect(GUILDS_URI).andRespond(refusal);
 			assertThatThrownBy(() -> service.loadUser(request())).isInstanceOf(OAuth2AuthenticationException.class);
 			discord.verify();
 		}

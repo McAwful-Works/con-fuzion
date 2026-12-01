@@ -60,7 +60,9 @@ public class ErrorControllerMVC implements ErrorController {
 	@RequestMapping(path = "/error")
 	public ResponseEntity<ResponseRecord<ErrorResponseBodyRecord>> handleError(HttpServletRequest request,
 			HttpServletResponse response) throws NoResourceFoundException {
-		if (request.getDispatcherType() != DispatcherType.ERROR)
+		// Not "other than ERROR": Tomcat includes /error, rather than forwarding to it,
+		// when the response is already committed.
+		if (request.getDispatcherType() == DispatcherType.REQUEST)
 			throw new NoResourceFoundException(HttpMethod.valueOf(request.getMethod()), request.getRequestURI(),
 					"error");
 		var status = request.getAttribute(RequestDispatcher.ERROR_STATUS_CODE) instanceof Integer code

@@ -361,7 +361,7 @@ class SecurityConfigIntegrationTest {
 		patterns.removeAll(PUBLIC_MAPPINGS);
 
 		for (var pattern : patterns) {
-			var path = pattern.replace("**", "index.html").replace("*", "");
+			var path = pattern.replace("**", "index.html").replace("*", "x");
 			assertThat(send("GET", path, null, null).statusCode()).as("GET " + path).isEqualTo(401);
 			assertThat(send("HEAD", path, null, null).statusCode()).as("HEAD " + path).isEqualTo(401);
 		}
@@ -391,11 +391,9 @@ class SecurityConfigIntegrationTest {
 		assertError(get, 404, "NOT_FOUND");
 		assertError(signedIn, 404, "NOT_FOUND");
 		assertThat(head.statusCode()).isEqualTo(404);
-		for (var response : List.of(get, signedIn, head)) {
-			var correlationId = response.headers().firstValue("X-Correlation-Id").orElseThrow();
-			assertThat(output.getAll().lines().filter(line -> line.contains(correlationId)).toList()).isNotEmpty()
-					.noneMatch(line -> line.contains("ERROR"));
-		}
+		for (var response : List.of(get, signedIn, head))
+			assertThat(output.getAll()).contains(response.headers().firstValue("X-Correlation-Id").orElseThrow());
+		assertThat(output.getAll()).doesNotContain(" ERROR ");
 	}
 
 	/**
@@ -557,16 +555,16 @@ class SecurityConfigIntegrationTest {
 	}
 
 	/**
-	 * Tests that a guild list that answers 401 or 403, also after a {@code 429},
-	 * fails the login and leaves the stored servers alone, while a server error
-	 * keeps the last known servers.
+	 * Tests that a guild list that answers 401, 403 or another client error, also
+	 * after a {@code 429}, fails the login and leaves the stored servers alone,
+	 * while a server error keeps the last known servers.
 	 */
 	@Test
 	void refusedGuildListFailsLogin() throws Exception {
 		DISCORD.reset("100000000000000034", "guilds_refused", false, "200000000000000034", "Kept Con");
 		login();
 
-		for (var status : List.of(401, 403)) {
+		for (var status : List.of(401, 403, 404)) {
 			for (var rateLimitedFirst : List.of(false, true)) {
 				if (rateLimitedFirst)
 					DISCORD.queueGuildRateLimit(0.01);

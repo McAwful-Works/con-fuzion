@@ -97,6 +97,22 @@ class ErrorControllerMVCTest {
 	}
 
 	/**
+	 * Tests that an error after the response was committed, for which Tomcat
+	 * includes {@code /error} instead of forwarding to it, is still handled as an
+	 * error: logged, with nothing more to send.
+	 */
+	@Test
+	void testErrorOverCommittedResponse() throws Exception {
+		var request = new MockHttpServletRequest("GET", "/error");
+		request.setDispatcherType(DispatcherType.INCLUDE);
+		request.setAttribute(RequestDispatcher.ERROR_EXCEPTION, new IllegalStateException("failed late"));
+		var response = new MockHttpServletResponse();
+		response.setCommitted(true);
+
+		assertThat(errorControllerMVC.handleError(request, response)).isNull();
+	}
+
+	/**
 	 * Tests the path that failed in #44: a filter fails after a static file had set
 	 * its content type and cache headers, and the container forwards to
 	 * {@code /error} with those still on the response (Tomcat resets only the
