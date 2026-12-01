@@ -37,3 +37,18 @@ jobs:
           else
             ./gitleaks git --redact --verbose .
           fi
+
+  hooks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      # Feeds command strings to the guard-bash hook and checks its decisions. It runs none of them.
+      - name: Test the guard-bash hook
+        run: node --test .claude/hooks/guard-bash.test.mjs
