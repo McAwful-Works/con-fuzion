@@ -5,8 +5,8 @@ root (network, data, compute) stores its state in the bucket this creates, and G
 through the roles it creates. D-016 has the decisions behind it.
 
 You run every step here with your own credentials. Claude never runs `terraform apply` and never has AWS
-credentials. The commands are for PowerShell on Windows. They work in a macOS or Linux shell too, except where
-noted.
+credentials, which also depends on you signing out when you're done (section 4). The commands are for PowerShell on
+Windows. They work in a macOS or Linux shell too, except where noted.
 
 **What it creates** (all in `us-east-1`):
 - the Terraform state bucket `confuzion-tfstate-<account-id>`;
@@ -82,7 +82,7 @@ A browser opens: sign in with MFA and allow access. Then pick your account and t
 - **Output format:** `json`
 - **Profile name:** `confuzion-admin`
 
-Each time you work with AWS:
+Each time you work with AWS, start with this, in your own terminal rather than one in the Claude app:
 ```powershell
 aws sso login --profile confuzion-admin
 $env:AWS_PROFILE = "confuzion-admin"
@@ -91,11 +91,56 @@ aws sts get-caller-identity
 The last command should show your account and an `AWSReservedSSO_AdministratorAccess_…` role. (In bash:
 `export AWS_PROFILE=confuzion-admin`.)
 
-*IAM user instead:* `aws configure --profile confuzion-admin`, then paste the access key when asked.
+And **end with this**, every time:
+```powershell
+aws sso logout
+Remove-Item Env:AWS_PROFILE
+```
+(In bash: `unset AWS_PROFILE`.) The sign-in is cached in your Windows user's home folder, and **any program running
+as that user can use it, Claude sessions included**. So "Claude never has AWS credentials" holds only while you're
+signed out or no session is running: stop your sessions before you sign in, if you can. Signing out deletes the
+cached sign-in and the credentials made from it. A copy of those credentials taken earlier still works until it
+expires, within the permission set's session duration (step 2.4). Sign out of the AWS console and the access portal
+in your browser too, because a program that can drive the browser could use them.
+
+*IAM user instead:* `aws configure --profile confuzion-admin`, then paste the access key when asked. `aws sso logout`
+doesn't sign this out: the key stays in `~/.aws/credentials`, where every program you run can use it. End each time
+by deactivating the key in the console (**Security credentials**) and clearing `AWS_PROFILE`, and activate it again
+when you next need it.
 
 ## 5. Apply the bootstrap root
 The state bucket doesn't exist yet, so the first apply keeps its state on your machine, and step 5.4 moves it into
 the bucket.
+
+**First, create the GitHub environments.** The deploy roles trust `staging` and `production` by name from the moment
+they exist. If an environment doesn't exist yet, any workflow that names it creates it, with no rules, and that job
+could then use the role. Under **Settings → Environments → New environment**, create:
+
+| Environment | Deployment branches and tags | Protection |
+|---|---|---|
+| `staging` | **Selected branches and tags:** the branch `main` only | none |
+| `production` | **Selected branches and tags:** the tag pattern `v*` only | **Required reviewers:** you |
+
+The names must be exactly `staging` and `production`. The deployment rules matter: they're what stop a job on another
+branch from using an environment, and so its role. On `production`, leave **Prevent self-review** off: you're its
+only reviewer. The repo's `v*` tag ruleset (D-009) already limits who can create a release tag, which is the other
+half of what keeps prod deploys yours.
+
+On **both**, turn off **Allow administrators to bypass configured protection rules**. It's on by default, and with
+it an admin's token could skip `production`'s approval. You can still approve as the reviewer.
+
+List both environments and their rules, to check them before you apply:
+```powershell
+gh api repos/McAwful-Works/con-fuzion/environments --jq '.environments[] | {name, can_admins_bypass, deployment_branch_policy, rules: [.protection_rules[] | {type, reviewers: [.reviewers[]?.reviewer.login]}]} | tojson'
+gh api repos/McAwful-Works/con-fuzion/environments/staging/deployment-branch-policies --jq '.branch_policies[] | {type, name} | tojson'
+gh api repos/McAwful-Works/con-fuzion/environments/production/deployment-branch-policies --jq '.branch_policies[] | {type, name} | tojson'
+```
+- The first prints one line for `staging` and one for `production`. Both have `"can_admins_bypass":false` and
+  `"custom_branch_policies":true`, and `production` also has a `required_reviewers` rule with your GitHub login.
+- The second prints only `main`, with type `branch`. The third prints only `v*`, with type `tag`. A `404` from either
+  means that environment doesn't exist, or allows any branch and tag.
+
+Then, from the root of the repository:
 
 1. **Set the S3 backend aside for this first run:**
    ```powershell
@@ -131,19 +176,32 @@ the bucket.
      nothing is destroyed. It's one fewer for each resource you import (here or in step 9.2), and then a change to
      an imported resource is fine;
    - the bucket is `confuzion-tfstate-<your account ID>`;
-   - each `aws_iam_role`'s `assume_role_policy` has `token.actions.githubusercontent.com:aud` =
-     `sts.amazonaws.com`, and `:sub` = one of the three subjects in section 7, with `StringEquals`;
+   - the trust policies are right. On a first plan each `aws_iam_role`'s `assume_role_policy` says
+     `(known after apply)`, because the GitHub provider's ARN doesn't exist yet. Read the three
+     `data.aws_iam_policy_document.github_trust[…] will be read during apply` blocks near the top instead (`"plan"`,
+     `"staging"` and `"prod"`). Each has one `statement` with exactly two `condition`s, both with
+     `test = "StringEquals"`: `token.actions.githubusercontent.com:aud` = `sts.amazonaws.com`, and
+     `token.actions.githubusercontent.com:sub` = that role's subject in section 7. (If the provider
+     already exists, because you imported it or an earlier apply stopped partway, those blocks aren't there, and each
+     `assume_role_policy` still to be created shows the same conditions.) Section 8 checks the real ones;
+   - the plan role's inline policy (`aws_iam_role_policy.plan`) says `(known after apply)` too, because it names the
+     new state bucket. Read `data.aws_iam_policy_document.plan` instead: it allows only `s3:ListBucket` and
+     `s3:GetObject`, and has two `Deny` statements, `DenyObjectReadsOutsideState` and `DenyDataReads`. A statement
+     with no `effect` line is an allow. The deploy roles' inline policies are shown in full;
+   - the state bucket's policy is the same: `data.aws_iam_policy_document.state_bucket` has one statement, a `Deny`
+     of `s3:*` when `aws:SecureTransport` is `false`;
    - the plan role is `confuzion-github-plan` with `ReadOnlyAccess`, and the deploy roles are
      `confuzion-staging-github-deploy` and `confuzion-prod-github-deploy`;
    - the baseline passes the checks listed after the count in step 9.3.
-3. **Apply it:**
+3. **Apply it,** once both environments are there with their rules (the commands at the start of this section):
    ```powershell
    terraform apply bootstrap.tfplan
    terraform output
    ```
    Keep the outputs. You need them in steps 5.4, 6 and 10. If the apply stops partway with an error, fix the cause,
    then run `terraform plan -out bootstrap.tfplan` again and apply that new plan: a saved plan is stale once
-   anything changed.
+   anything changed. Its count is lower by what was already created, and the policies of a bucket, topic or provider
+   that exists now are shown in the resource itself instead of a `data` block.
 4. **Move the state into the bucket:**
    ```powershell
    mv backend.tf.off backend.tf
@@ -172,7 +230,7 @@ terraform plan -out bootstrap.tfplan
 terraform apply bootstrap.tfplan
 ```
 
-## 6. Set the GitHub variables and environments
+## 6. Set the GitHub variables
 These values are identifiers, not secrets, so they go in GitHub **variables** (not secrets). Use the repo settings
 (**Settings → Secrets and variables → Actions → Variables**), or `gh`:
 ```powershell
@@ -180,21 +238,11 @@ gh variable set AWS_REGION --body <aws_region output>
 gh variable set TF_STATE_BUCKET --body <state_bucket output>
 gh variable set AWS_PLAN_ROLE_ARN --body <plan_role_arn output>
 ```
-Then create the two GitHub environments under **Settings → Environments → New environment**:
-
-| Environment | Deployment branches and tags | Protection | Variable `AWS_DEPLOY_ROLE_ARN` |
-|---|---|---|---|
-| `staging` | **Selected branches and tags:** the branch `main` only | none | `staging_deploy_role_arn` |
-| `production` | **Selected branches and tags:** the tag pattern `v*` only | **Required reviewers:** you | `prod_deploy_role_arn` |
-
-The names must be exactly `staging` and `production`, because each deploy role trusts its environment by name. The
-deployment rules matter: they're what stop a job on another branch from using an environment, and so its role.
+Each deploy role's ARN goes in its environment (created in section 5):
 ```powershell
 gh variable set AWS_DEPLOY_ROLE_ARN --env staging --body <staging_deploy_role_arn output>
 gh variable set AWS_DEPLOY_ROLE_ARN --env production --body <prod_deploy_role_arn output>
 ```
-On `production`, leave **Prevent self-review** off: you're its only reviewer. The repo's `v*` tag ruleset (D-009)
-already limits who can create a release tag, which is the other half of what keeps prod deploys yours.
 
 ## 7. The OIDC subjects (for the CI and CD workflows, #107)
 GitHub puts a `sub` claim in each job's OIDC token, and each role trusts exactly one. This repo uses GitHub's
@@ -219,7 +267,7 @@ What the workflows must do to match:
   `id-token: write`, so it can't get an OIDC token. Plans run only for branches in this repo, and pushing one needs
   write access.
 - The deploy jobs get an `environment:` subject however they were triggered, so the environment's deployment rules
-  (step 6) are what limit staging to `main` and prod to `v*` tags with your approval. Keep those rules in place.
+  (section 5) are what limit staging to `main` and prod to `v*` tags with your approval. Keep those rules in place.
 - If the org or repo ever switches on GitHub's **immutable OIDC subjects** (`repo:Owner@id/Repo@id:…`), every role
   stops trusting its jobs until `infra/bootstrap/github.tf` changes to match.
 
@@ -238,6 +286,19 @@ What each role may do:
 ## 8. Check the policies (after the first apply)
 Run these in PowerShell 7 (`pwsh`, step 3), which passes the JSON argument through intact. Windows PowerShell 5.1
 doesn't.
+
+**Trust policies, compared with section 7's table.** This prints each role's conditions, and leaves out the
+provider's ARN, which holds the account ID:
+```powershell
+foreach ($r in "confuzion-github-plan", "confuzion-staging-github-deploy", "confuzion-prod-github-deploy") {
+  $r
+  aws iam get-role --role-name $r --output json `
+    --query "Role.AssumeRolePolicyDocument.Statement[].{Effect: Effect, Action: Action, Condition: Condition}"
+}
+```
+Each role should print one statement: `Allow` of `sts:AssumeRoleWithWebIdentity`, whose `Condition` has only
+`StringEquals`, with `token.actions.githubusercontent.com:aud` = `sts.amazonaws.com` and
+`token.actions.githubusercontent.com:sub` = that role's **Trusted `sub`** in the table, character for character.
 
 **Trust policies, with IAM Access Analyzer** (it flags overly broad or malformed trust):
 ```powershell
@@ -287,7 +348,8 @@ first time the workflows in #107 run: a job with the wrong subject fails at *Con
 The baseline (CloudTrail, GuardDuty, the alarm topic and the budget) came after the first part of the bootstrap.
 - **Not applied yet?** Do step 9.1 before step 5. Step 5.1 covers 9.2's checks, and step 5 then applies
   everything at once, so skip 9.2 to 9.4.
-- **Applied step 5 before the baseline existed** (14 resources)? Do all of 9.1 to 9.4.
+- **Applied step 5 before the baseline existed** (14 resources)? Check both environments first (the start of section 5),
+  because the roles already trust them, and create or fix them now if you need to. Then do all of 9.1 to 9.4.
 
 1. **Choose the budget.** Create `infra/bootstrap/terraform.tfvars` (git ignores `*.tfvars`) with your monthly limit
    in US dollars:
@@ -296,6 +358,8 @@ The baseline (CloudTrail, GuardDuty, the alarm topic and the budget) came after 
    ```
    You get an email when actual spend passes 80% of it, or the forecast for the month passes 100%. The forecast
    alert can't fire until AWS has a few weeks of spend to forecast from.
+   - The budget counts **gross cost**: credits and refunds are left out, so it warns you while AWS credits are still
+     paying the bill. The bill itself can be lower than the number in the alert.
    - Once M6 is built, most of the bill is the always-on pieces: NAT gateways (three), load balancers, Valkey nodes
      and prod's Aurora minimum.
    - Price them in the [AWS Pricing Calculator](https://calculator.aws/) and set the budget to what you're willing
@@ -329,9 +393,21 @@ The baseline (CloudTrail, GuardDuty, the alarm topic and the budget) came after 
      you imported it);
    - the new bucket is `confuzion-cloudtrail-<your account ID>`, with an expiry of 365 days;
    - its bucket policy lets only `cloudtrail.amazonaws.com` write, with your trail's ARN as `aws:SourceArn`, and
-     denies every delete and every other object write;
+     denies every delete and every other object write. `aws_s3_bucket_policy.trail` says `(known after apply)`,
+     because the bucket doesn't exist yet. Read `data.aws_iam_policy_document.trail_bucket` instead, shown as *will be
+     read during apply* (only its `resources` are unknown, and a statement with no `effect` line is an allow):
+     - `CloudTrailAclCheck` and `CloudTrailWrite` allow `cloudtrail.amazonaws.com` `s3:GetBucketAcl` and
+       `s3:PutObject`, with `aws:SourceArn` =
+       `arn:aws:cloudtrail:us-east-1:<your account ID>:trail/confuzion-account`;
+     - `DenyLogDeletion` denies `s3:DeleteObject` and `s3:DeleteObjectVersion` to `*`, with no condition;
+     - `DenyWritesExceptTheTrail` denies `s3:PutObject` to `*` unless `aws:SourceArn` is that trail (`ArnNotEquals`);
+     - `DenyInsecureTransport` denies `s3:*` when `aws:SecureTransport` is `false`;
+   - the topic's policy is the same: `data.aws_iam_policy_document.alarms` lets your account's `root` manage the
+     topic, and `cloudwatch.amazonaws.com` and `budgets.amazonaws.com` only `SNS:Publish`, both with your account ID
+     as `aws:SourceAccount`;
    - the trail `confuzion-account` is multi-region with log file validation on;
-   - the budget's `limit_amount` is your number.
+   - the budget's `limit_amount` is your number, and its `cost_types` has `include_credit = false` and
+     `include_refund = false`.
 4. **Apply it:**
    ```powershell
    terraform apply bootstrap.tfplan
@@ -352,3 +428,5 @@ To check:
 aws sns list-subscriptions-by-topic --topic-arn <alarm_topic_arn output>
 ```
 The `SubscriptionArn` should be a full ARN, not `PendingConfirmation`.
+
+When you've finished, sign out (the end of section 4).

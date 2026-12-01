@@ -32,12 +32,16 @@ Con-Fuzion uses **trunk-based development with release tags** (decision D-009). 
 ## Hotfixes
 - **Normal case:** the fix lands on `main` through a PR, then you tag a new patch release from `main`.
 - **When `main` holds unreleased work that mustn't ship yet:**
-  1. Cut `release/X.Y` from the last tag: `git switch -c release/X.Y vX.Y.Z`, then push it. An admin creates it,
-     because the branch is protected once it exists.
+  1. Cut `release/X.Y` from the last tag: `git switch -c release/X.Y vX.Y.Z`, then push it. The push is expected to
+     be **refused**: "Protect release branches" requires its status checks even when a branch is created, and it has
+     no bypass, not even for an admin. So the owner first changes one setting: **Settings → Rules → Rulesets →
+     Protect release branches → Require status checks to pass → Do not require status checks on creation**. Untested
+     until then. Turn it back off once the branch exists: while it's on, anyone with write access could make one.
   2. Fix on `main` first, then open a PR into `release/X.Y` that cherry-picks the fix.
   3. Tag `vX.Y.(Z+1)` on `release/X.Y`.
 
-  Release branches are temporary. Delete them, or just stop using them, once `main` ships the next release.
+  Release branches are temporary. Stop using them once `main` ships the next release. The ruleset refuses to delete
+  them.
 
 ## Protection (GitHub rulesets)
 | Ruleset | Applies to | Rules |
