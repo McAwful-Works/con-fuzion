@@ -602,12 +602,12 @@ class RsvpConcurrencyIntegrationTest {
 	 * Tests a block racing a removal, either way round: one that starts while the
 	 * removal is in flight deletes its entry, and a removal that waits for a block
 	 * ends nothing and writes none. The event started 2 hours ago and hasn't ended,
-	 * or started 4 hours ago and has, where only the guest's RSVP makes the block
-	 * lock it.
+	 * or started 5 hours ago and ended past the block's hour of margin, where only
+	 * the guest's RSVP makes the block lock it.
 	 */
 	@Test
 	void testABlockRacingARemovalLeavesNoEntry() throws Exception {
-		for (var hours : List.of(2, 4))
+		for (var hours : List.of(2, 5))
 			for (var blockFirst : List.of(true, false)) {
 				var name = "started %s hours ago, block first %s".formatted(hours, blockFirst);
 				var event = event(5);
@@ -663,6 +663,41 @@ class RsvpConcurrencyIntegrationTest {
 						else
 							assertThat(thrown).as(name).isNull();
 					}
+	}
+
+	/**
+	 * Tests a block that starts just after an event's end while an edit that began
+	 * before it, adds the other person and moves the end later hasn't committed,
+	 * whoever blocks, for an event with its own end and one without. The block
+	 * waits for the edit, though all it can see is an ended event, and no
+	 * {@code USER} entry is left. Writing the later end first, in the edit's own
+	 * transaction, lets the edit run as it would have before the end.
+	 */
+	@Test
+	void testABlockJustAfterTheEndWaitsForAnEditInFlight() throws Exception {
+		for (var times : List.of("starts_at = now() - interval '3 hours 1 second'",
+				"starts_at = now() - interval '5 hours', ends_at = now() - interval '1 second'"))
+			for (var hostBlocks : List.of(true, false)) {
+				var name = "%s, host blocks %s".formatted(times, hostBlocks);
+				var event = event(5);
+				var guest = guests(1).getFirst();
+				jdbcTemplate.update("UPDATE event SET " + times + " WHERE id = ?", event.id());
+				Runnable edit = () -> {
+					jdbcTemplate.update("UPDATE event SET ends_at = now() + interval '1 hour' WHERE id = ?",
+							event.id());
+					eventService.updateEvent(host, event.publicId(), edit(event, 5, List.of(guest)));
+				};
+				Runnable block = hostBlocks ? () -> blockService.block(host, guest)
+						: () -> blockService.block(guest, host);
+
+				var thrown = new Race(jdbcTemplate, transactionTemplate).run(edit, block);
+
+				assertThat(thrown).as(name).isNull();
+				assertThat(jdbcTemplate.queryForList("SELECT type FROM event_audience WHERE event_id = ?", String.class,
+						event.id())).as(name).containsExactly("GUILD");
+				assertThat(jdbcTemplate.queryForObject("SELECT ends_at > now() FROM event WHERE id = ?", Boolean.class,
+						event.id())).as(name + ": the edit moved the end").isTrue();
+			}
 	}
 
 	/**

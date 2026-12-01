@@ -442,10 +442,14 @@ public class RsvpRepository {
 	/**
 	 * Locks, in ID order, every event of either user that a block must clean up:
 	 * those where the other holds an active RSVP, and those that are published and
-	 * haven't ended, which the other could still be joining or the host still
-	 * editing. A join takes the same lock and checks for a block under it, and an
-	 * edit takes it before it reads or checks the audience, so once this returns
-	 * neither a join nor an audience entry on these events can slip past the block.
+	 * haven't ended, or ended within the last hour, which the other could still be
+	 * joining or the host still editing. A join takes the same lock and checks for
+	 * a block under it, and an edit takes it before it reads or checks the
+	 * audience, so once this returns neither a join nor an audience entry on these
+	 * events can slip past the block. Joins and edits stop at the event's start and
+	 * end; the hour covers one that began before then and hasn't committed, whose
+	 * new end this can't see yet, and the app's clock differing from the
+	 * database's.
 	 *
 	 * @param a a user ID
 	 * @param b the other user ID
@@ -455,7 +459,7 @@ public class RsvpRepository {
 		return jdbc.sql("""
 				SELECT e.id, e.host_id FROM event e
 				WHERE e.host_id IN (:a, :b) AND ((e.status = 'PUBLISHED'
-						AND coalesce(e.ends_at, e.starts_at + interval '3 hours') > now())
+						AND coalesce(e.ends_at, e.starts_at + interval '3 hours') > now() - interval '1 hour')
 					OR EXISTS (SELECT 1 FROM rsvp r WHERE r.event_id = e.id AND\s""" + ACTIVE + """
 						AND r.user_id = CASE WHEN e.host_id = :a THEN CAST(:b AS uuid) ELSE CAST(:a AS uuid) END))
 				ORDER BY e.id FOR NO KEY UPDATE OF e""").param("a", a).param("b", b)
