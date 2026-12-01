@@ -1,5 +1,5 @@
-// PreToolUse (Bash|PowerShell|Monitor|mcp__terminal__run_in_terminal): protects main, blocks force-push / merges / releases / AWS / terraform apply / printing
-// secrets; asks before adding packages. Best-effort guard. GitHub refuses pushes to main; for tags, releases and merges
+// PreToolUse (Bash|PowerShell|Monitor|mcp__terminal__run_in_terminal): protects main, blocks force-push / merges /
+// releases / AWS / terraform apply / printing secrets; asks before adding packages. Best-effort guard. GitHub refuses pushes to main; for tags, releases and merges
 // there is no other stop, because sessions use the owner's login. It reads the command line only: a script that is written
 // and then run, or a program that starts another one, isn't seen. The tests are in guard-bash.test.mjs.
 import { execFileSync } from 'node:child_process';
@@ -7,6 +7,9 @@ import { readdirSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { readInput, projectRoot, toNativePath, parseCommands, LITERAL_DOLLAR, ITEM_END, decide, isSecretEnvFile } from './lib.mjs';
+
+// Windows looks for a program in the folder it is started in first. The hook starts git in folders that the command names.
+process.env.NoDefaultCurrentDirectoryInExePath = '1';
 
 const input = readInput();
 const command = (input.tool_input && input.tool_input.command) || '';
@@ -291,7 +294,7 @@ function walk(cmds, startDir, ps, depth) {
 				cmd.globs = new Set();
 				cmd.words = rawWords.flatMap((w, i) => {
 					const value = knownVars(w);
-					if (cmd.globbed[i] || value !== w.replaceAll(LITERAL_DOLLAR, '$')) cmd.globs.add(value);
+					if (cmd.globbed[i] || value !== w.replaceAll(LITERAL_DOLLAR, '$')) for (const part of [value, ...value.split(/\s+/)]) cmd.globs.add(part);
 					return value !== w && (isList(w) || (!cmd.quoted[i] && /^\$[\w{:}]+$/.test(w) && !ps)) ? value.split(/\s+/) : [value];
 				});
 				cmd.reads = rawReads.map(knownVars);
@@ -331,7 +334,7 @@ function checkParens(cmd) {
 /** Checks one command, then whatever it runs in turn. */
 function run(w, cmd, at) {
 	if (Date.now() > deadline) throw new Error('too slow');
-	if (cmd.reads.some(namesEnv)) denyEnv();
+	if (cmd.reads.some((w) => namesEnv(w))) denyEnv();
 	const opener = prog(w[0] ?? '');
 	if (OPENS_INPUT.includes(opener) || (at.ps && ['cat', 'type'].includes(opener))) {
 		for (let c = cmd.from; c; c = c.from) if (naming(c.words, c.globs).length) denyEnv();
@@ -352,7 +355,7 @@ function run(w, cmd, at) {
 	// PowerShell: `$x = …` runs what follows, and a quoted word is a value unless `&` or `.` calls it.
 	if (at.ps && /^\$[\w:]+=?/.test(w[0] ?? '')) {
 		const m = /^\$(?:\w+:)?(\w+)(?:[-+]?=(.*))?$/s.exec(w[0]);
-		if (m && w[1]?.toLowerCase() === 'in') return loop(m[1], w.slice(2).some(namesEnv) ? ['.env'] : w.slice(2));
+		if (m && w[1]?.toLowerCase() === 'in') return loop(m[1], w.slice(2).some((v) => namesEnv(v)) ? ['.env'] : w.slice(2));
 		const apart = /^[-+]?=$/.test(w[1] ?? '');
 		if (m && (apart || m[2] !== undefined)) {
 			const rest = apart ? w.slice(2) : [m[2], ...w.slice(1)].filter(Boolean);
@@ -570,19 +573,25 @@ function namesEnv(word, wildcards = true) {
 }
 
 const SEARCHES = ['grep', 'egrep', 'fgrep', 'rg', 'sed', 'awk', 'gawk'];
-/** Where a search's patterns are: there a regex isn't a wildcard that names files. An unquoted wildcard (in `globs`) is one. */
+/** Where a search's patterns are. There a regex isn't a wildcard that names files. An unquoted wildcard (in `globs`) is one. */
 function patterns(words, globs) {
 	const at = words.findIndex((w) => !KEYWORDS.includes(w) && !ASSIGNMENT.test(w) && !Object.hasOwn(WRAPPERS, prog(w)));
 	const program = prog(words[at] ?? '');
 	const rest = words.slice(at + 1);
 	const isValue = (w, i) => !w.startsWith('-') && !globs?.has(w) && !/^(-g|--i?glob|--include|--files-from|--file|-f)$/.test(rest[i - 1] ?? '');
-	if (SEARCHES.includes(program)) return rest.map((w, i) => (isValue(w, i) ? at + 1 + i : -1));
-	if (program === 'git' || program === 'select-string' || program === 'sls') {
+	if (program === 'select-string' || program === 'sls') {
+		// Only what is surely the pattern: -Pattern's value, or the first word if no option can be a shortened -Pattern.
+		const given = rest.findIndex((w) => /^-pattern$/i.test(w));
+		if (given < 0 && rest.some((w) => /^-p/i.test(w) && !/^-path$/i.test(w))) return [];
+		return isValue(rest[given + 1] ?? '-', -1) ? [at + 2 + given] : [];
+	}
+	if (SEARCHES.includes(program) || program === 'git') {
 		const from = program === 'git' ? firstWord(rest, 0, ['-C', '-c', '--git-dir', '--work-tree']) + 1 : 0;
 		if (program === 'git' && rest[from - 1] !== 'grep') return [];
-		const given = rest.findIndex((w, i) => i >= from && /^(-e|-pattern)$/i.test(w));
-		const i = given >= 0 ? given + 1 : rest.findIndex((w, j) => j >= from && !w.startsWith('-'));
-		return i >= 0 && rest[i] !== undefined && isValue(rest[i], -1) ? [at + 1 + i] : [];
+		const given = rest.flatMap((w, i) => (i > from && rest[i - 1] === '-e' ? [i] : []));
+		const counts = (w, j) => /^\d+$/.test(w) && /^-\w*[ABCm]$/.test(rest[j - 1] ?? '');
+		const first = rest.findIndex((w, j) => j >= from && !w.startsWith('-') && !counts(w, j));
+		return (given.length ? given : [first]).filter((i) => i >= 0 && isValue(rest[i], i)).map((i) => at + 1 + i);
 	}
 	return [];
 }
@@ -601,7 +610,7 @@ function checkEnvFile(first, args, cmd) {
 	let names = args.filter((a) => named.includes(a) || (cmd.envSub && a.includes('$()')));
 	const script = SHELLS.includes(first) ? args.findIndex((a) => /^-\w*c\w*$/.test(a)) : -1;
 	if (script >= 0) {
-		names = args.slice(script + 2).filter(namesEnv);
+		names = args.slice(script + 2).filter((w) => namesEnv(w));
 	} else if (SILENT.includes(first) || first.startsWith('-') || (PS && first.startsWith('$'))) {
 		names = [];
 	} else if (first === 'git') {

@@ -52,8 +52,8 @@ export const ITEM_END = '\uE001';
 /**
  * Parses a Bash (or PowerShell, `ps`) command line into the simple commands it runs, in order, including those inside
  * `$(…)`, backticks and process substitutions. Text that isn't run (quoted words, comments, heredoc bodies) is no command.
- * Each command has `words`, `quoted` and `globbed` (per word: a wildcard outside quotes), `reads` (`<` targets), `input` (heredoc or here-string text), `from` (the
- * command piped into it), `call` (PowerShell's `&`) `block` (a PowerShell `{` ends it) and `owner` (the command whose PowerShell
+ * Each command has `words`, `quoted` and `globbed` (per word: a wildcard outside quotes), `reads` (`<` targets),
+ * `input` (heredoc or here-string text), `from` (the command piped into it), `call` (PowerShell's `&`) `block` (a PowerShell `{` ends it) and `owner` (the command whose PowerShell
  * parentheses it is in). `{ mark }` entries are the edges of a Bash subshell `(` or substitution `$(`.
  */
 export function parseCommands(source, ps = false) {
