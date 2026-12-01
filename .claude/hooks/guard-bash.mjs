@@ -6,7 +6,7 @@ import { execFileSync } from 'node:child_process';
 import { readdirSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { readInput, projectRoot, toNativePath, parseCommands, LITERAL_DOLLAR, decide, isSecretEnvFile } from './lib.mjs';
+import { readInput, projectRoot, toNativePath, parseCommands, LITERAL_DOLLAR, ITEM_END, decide, isSecretEnvFile } from './lib.mjs';
 
 const input = readInput();
 const command = (input.tool_input && input.tool_input.command) || '';
@@ -247,7 +247,12 @@ const SHELLS = ['bash', 'sh', 'zsh', 'dash', 'ksh'];
 
 const vars = new Map();
 const lists = new Set(); // the ones that hold several words: arrays and loop variables
-const setVar = (name, value) => value.length < 10_000 && vars.set(name, value);
+function setVar(name, value) {
+	if (value.length > 10_000) return;
+	vars.set(name, value.replaceAll(ITEM_END, ' ').trim());
+	if (value.includes(ITEM_END)) lists.add(name);
+	else lists.delete(name);
+}
 const listName = (w) => /^\$\{?(\w+)(?:\[[@*]\])?\}?$/.exec(w ?? '')?.[1];
 const isList = (w) => lists.has(listName(w));
 const knownVars = (w) => w.replace(/\$(?:env:)?(?:(\w+)|\{(?:env:)?(\w+)(?:\[[@*]\])?\})/gi, (all, a, b) => vars.get(a ?? b) ?? all).replaceAll(LITERAL_DOLLAR, '$');
@@ -319,10 +324,8 @@ function run(w, cmd, at) {
 
 	for (;;) {
 		const m = !at.ps && ASSIGNMENT.exec(w[0] ?? '');
-		if (m) {
-			setVar(m[1], m[2]);
-			if (/\s/.test(m[2])) lists.add(m[1]);
-		} else if (w[0] === 'function') w = w.slice(1);
+		if (m) setVar(m[1], m[2]);
+		else if (w[0] === 'function') w = w.slice(1);
 		else if (!KEYWORDS.includes((w[0] ?? '').toLowerCase())) break;
 		w = w.slice(1);
 	}

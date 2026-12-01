@@ -46,6 +46,8 @@ export function isSecretEnvFile(base) {
 
 /** Stands for a `$` that the shell doesn't expand (single-quoted or escaped). */
 export const LITERAL_DOLLAR = '\uE000';
+/** Ends each element of an array literal. */
+export const ITEM_END = '\uE001';
 
 /**
  * Parses a Bash (or PowerShell, `ps`) command line into the simple commands it runs, in order, including those inside
@@ -253,7 +255,7 @@ export function parseCommands(source, ps = false) {
 				const items = [];
 				i++;
 				sub(() => list(')', items));
-				add(items.join(' '));
+				add(items.map((w) => w + ITEM_END).join(''));
 			} else if (c === '(') {
 				const math = !ps && two === '((' && word === null && !cmd.words.length ? 1 : 0;
 				if (ps) cmd.paren = true;
