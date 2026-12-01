@@ -255,14 +255,17 @@ class EventControllerTest {
 	}
 
 	/**
-	 * Tests that a start so far out that a limit can't be added to it, with an end
-	 * or a sign-up time, is a 400 like any other bad start.
+	 * Tests that a time so far out that a limit can't be added to it, or taken from
+	 * it, is a 400 like any other bad time. The end must be after such a start, and
+	 * the sign-up before it, for the limit to matter, hence the second in between.
 	 */
 	@Test
 	void testRejectsTimesThatOverflow() throws Exception {
-		for (var startsAt : List.of(Instant.MAX, Instant.MIN))
+		var times = List.of(Instant.MIN, Instant.MIN.plusSeconds(1), STARTS_AT, Instant.MAX.minusSeconds(1),
+				Instant.MAX);
+		for (var startsAt : times)
 			for (var other : List.of("endsAt", "signupOpensAt"))
-				for (var time : List.of(Instant.MAX, Instant.MIN, STARTS_AT)) {
+				for (var time : times) {
 					var body = body(Map.of("startsAt", startsAt.toString(), other, time.toString()));
 					assertError(mockMvc, json(post("/api/events"), body), HttpStatus.BAD_REQUEST);
 					assertError(mockMvc, json(patch(EVENT), body), HttpStatus.BAD_REQUEST);

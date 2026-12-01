@@ -5052,7 +5052,7 @@
                 }
               }
             },
-            "description" : "The CSRF token is missing or invalid, or the user was signed out, suspended or banned while the request was on its way. Nothing is saved."
+            "description" : "CSRF token missing or invalid. Send the XSRF-TOKEN cookie's value in the X-XSRF-TOKEN header. Or the user was signed out, suspended or banned while the request was on its way. Nothing is saved."
           },
           "429" : {
             "content" : {

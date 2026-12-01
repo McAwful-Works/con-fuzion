@@ -51,5 +51,9 @@ class CircleRequestTest {
 					assertThat(text).as("U+%04X", codePoint).isNull();
 		}
 		assertThat("").matches(noNul).doesNotMatch(trimmed);
+		// Classes that aren't the same set in JavaScript, where clients use the
+		// patterns.
+		for (var pattern : List.of(CircleRequest.TRIMMED, CircleRequest.NO_NUL))
+			assertThat(pattern).doesNotContain(".", "\\s", "\\S", "\\w", "\\W", "\\b", "\\R", "\\p");
 	}
 }

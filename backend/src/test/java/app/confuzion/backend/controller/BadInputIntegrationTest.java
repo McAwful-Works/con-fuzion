@@ -205,8 +205,8 @@ class BadInputIntegrationTest {
 		var edit = "/api/events/" + fixtures.event(me).publicId();
 		for (var times : List.of(Map.of("startsAt", start, "endsAt", start.plusNanos(999)),
 				Map.of("startsAt", start.plusNanos(999), "signupOpensAt", start),
-				Map.of("startsAt", Instant.MAX, "endsAt", Instant.MAX),
-				Map.of("startsAt", Instant.MIN, "signupOpensAt", Instant.MIN))) {
+				Map.of("startsAt", Instant.MAX.minusSeconds(1), "endsAt", Instant.MAX),
+				Map.of("startsAt", Instant.MIN.plusSeconds(1), "signupOpensAt", Instant.MIN))) {
 			assertBadRequest(json(post("/api/events"), event(times)));
 			assertBadRequest(json(patch(edit), event(times)));
 		}
