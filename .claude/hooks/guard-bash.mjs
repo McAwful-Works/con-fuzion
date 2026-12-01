@@ -1,4 +1,4 @@
-// PreToolUse (Bash|PowerShell): protects main, blocks force-push / merges / releases / AWS / terraform apply / printing
+// PreToolUse (Bash|PowerShell|Monitor|mcp__terminal__run_in_terminal): protects main, blocks force-push / merges / releases / AWS / terraform apply / printing
 // secrets; asks before adding packages. Best-effort guard. GitHub refuses pushes to main; for tags, releases and merges
 // there is no other stop, because sessions use the owner's login. It reads the command line only: a script that is written
 // and then run, or a program that starts another one, isn't seen. The tests are in guard-bash.test.mjs.
@@ -181,8 +181,12 @@ function scan(cmd, startDir, depth = 0) {
 
 // ---- Second pass: the commands the shell would run, as parseCommands reads them ----
 
-const PS = input.tool_name === 'PowerShell';
+// The terminal panel's shell is PowerShell here. It starts in the call's own folder; with a tab_id its folder isn't known.
+const TERMINAL = input.tool_name === 'mcp__terminal__run_in_terminal';
+const PS = TERMINAL || input.tool_name === 'PowerShell';
 const session = toNativePath(input.cwd || projectRoot(input));
+const ownFolder = TERMINAL && !input.tool_input.tab_id && typeof input.tool_input.cwd === 'string' && input.tool_input.cwd;
+const start = ownFolder ? path.resolve(session, toNativePath(ownFolder.replace(/^~(?=$|[\\/])/, () => os.homedir()))) : session;
 const deny = (reason) => decide('deny', `guard-bash: ${reason}`);
 
 // Runs before anyone has approved the command, in a folder that the command names, so it must not run anything there: no
@@ -284,14 +288,16 @@ function walk(cmds, startDir, ps, depth) {
 			cmd.envSub = level.sub;
 			for (const values of variants([...rawWords, ...rawReads])) {
 				for (const [name, value] of values) vars.set(name, value);
+				cmd.globs = new Set();
 				cmd.words = rawWords.flatMap((w, i) => {
 					const value = knownVars(w);
+					if (cmd.globbed[i] || value !== w.replaceAll(LITERAL_DOLLAR, '$')) cmd.globs.add(value);
 					return value !== w && (isList(w) || (!cmd.quoted[i] && /^\$[\w{:}]+$/.test(w) && !ps)) ? value.split(/\s+/) : [value];
 				});
 				cmd.reads = rawReads.map(knownVars);
 				checkParens(cmd);
 				run(cmd.words, cmd, at);
-				level.named ||= naming(cmd.words).length > 0 || (cmd.envSub && cmd.words.some((w) => w.includes('$()')));
+				level.named ||= naming(cmd.words, cmd.globs).length > 0 || (cmd.envSub && cmd.words.some((w) => w.includes('$()')));
 			}
 			level.sub = false;
 			at.prev = cmd;
@@ -319,7 +325,7 @@ const loop = (name, values) => {
 function checkParens(cmd) {
 	const name = cmd.owner?.words[0] ?? '';
 	const command = /^[\w.\\/:][\w.\\/:-]*$/.test(name) && !name.startsWith('.') && ![...SILENT, ...KEYWORDS, 'function', 'filter', 'foreach', 'switch'].includes(prog(name));
-	if (command && naming(cmd.words).length) denyEnv();
+	if (command && naming(cmd.words, cmd.globs).length) denyEnv();
 }
 
 /** Checks one command, then whatever it runs in turn. */
@@ -328,7 +334,7 @@ function run(w, cmd, at) {
 	if (cmd.reads.some(namesEnv)) denyEnv();
 	const opener = prog(w[0] ?? '');
 	if (OPENS_INPUT.includes(opener) || (at.ps && ['cat', 'type'].includes(opener))) {
-		for (let c = cmd.from; c; c = c.from) if (naming(c.words).length) denyEnv();
+		for (let c = cmd.from; c; c = c.from) if (naming(c.words, c.globs).length) denyEnv();
 	}
 	if (['done', 'mapfile', 'readarray'].includes(opener) && cmd.envSub && cmd.reads.includes('<()')) denyEnv();
 	const tainted = (value) => (cmd.envSub ? value.replaceAll('$()', '.env') : value);
@@ -549,30 +555,49 @@ const GIT_PRINTS = ['diff', 'show', 'cat-file', 'blame', 'annotate', 'grep', 'di
 const OPENS_INPUT = ['xargs', 'while', 'foreach-object', 'foreach', '%', 'get-content', 'gc', 'select-string', 'sls', 'import-csv'];
 const denyEnv = () => deny('reading .env files is not allowed. Ask the user for the specific non-secret value you need.');
 
-function envName(b) {
+function envName(b, wildcards = true) {
 	if (/\s/.test(b) || /^([$!]|(process|import\.meta|meta)\.env$)/i.test(b)) return false;
 	if (isSecretEnvFile(b)) return true;
+	if (!wildcards) return false;
 	if (!(PS ? /^(\.|\*.*env)/i : /^\./).test(b) || !/[*?[{]/.test(b)) return false;
 	const glob = new RegExp(`^${b.replace(/[.+^$()|\\\]}]/g, '\\$&').replace(/\[[^\]]*\\\]|\?/g, '.').replace(/\[/g, '\\[').replace(/\{.*|\*/g, '.*')}$`, 'i');
 	return ['.env', '.env.local', '.env.production'].some((n) => glob.test(n));
 }
 /** True for a word that names a real .env file, such as a/.env, HEAD:.env, if=.env or @.env. */
-function namesEnv(word) {
+function namesEnv(word, wildcards = true) {
 	if (/^(--?exclude|:(!|\^|\(exclude\)))/i.test(word)) return false;
-	return word.split(/[:=,@]/).some((part) => envName(path.win32.basename(part)));
+	return word.split(/[:=,@]/).some((part) => envName(path.win32.basename(part), wildcards));
+}
+
+const SEARCHES = ['grep', 'egrep', 'fgrep', 'rg', 'sed', 'awk', 'gawk'];
+/** Where a search's patterns are: there a regex isn't a wildcard that names files. An unquoted wildcard (in `globs`) is one. */
+function patterns(words, globs) {
+	const at = words.findIndex((w) => !KEYWORDS.includes(w) && !ASSIGNMENT.test(w) && !Object.hasOwn(WRAPPERS, prog(w)));
+	const program = prog(words[at] ?? '');
+	const rest = words.slice(at + 1);
+	const isValue = (w, i) => !w.startsWith('-') && !globs?.has(w) && !/^(-g|--i?glob|--include|--files-from|--file|-f)$/.test(rest[i - 1] ?? '');
+	if (SEARCHES.includes(program)) return rest.map((w, i) => (isValue(w, i) ? at + 1 + i : -1));
+	if (program === 'git' || program === 'select-string' || program === 'sls') {
+		const from = program === 'git' ? firstWord(rest, 0, ['-C', '-c', '--git-dir', '--work-tree']) + 1 : 0;
+		if (program === 'git' && rest[from - 1] !== 'grep') return [];
+		const given = rest.findIndex((w, i) => i >= from && /^(-e|-pattern)$/i.test(w));
+		const i = given >= 0 ? given + 1 : rest.findIndex((w, j) => j >= from && !w.startsWith('-'));
+		return i >= 0 && rest[i] !== undefined && isValue(rest[i], -1) ? [at + 1 + i] : [];
+	}
+	return [];
 }
 /** The words that name a real .env file, without those that exclude one. */
-const naming = (words) => words.filter((w, i) => {
+const naming = (words, globs) => words.filter((w, i) => {
 	const before = words[i - 1] ?? '';
 	const not = /^-i?(name|path)$/.test(before) && /^(!|-not)$/.test(words[i - 2] ?? '');
-	return !not && !/^--(exclude|ignore)$/.test(before) && !(before === '-x' && words[0] === 'zip') && !(before === '-I' && words[0] === 'tree') && namesEnv(w);
+	return !not && !/^--(exclude|ignore)$/.test(before) && !(before === '-x' && words[0] === 'zip') && !(before === '-I' && words[0] === 'tree') && (namesEnv(w, false) || (namesEnv(w) && !patterns(words, globs).includes(i)));
 });
 /** True for code that opens a real .env file: a string literal that is an argument or a path's end, in code that reads. */
 const READS_FILES = /\b(open\w*|read\w*|load\w*|copy\w*|file_get_contents|dotenv\w*|createReadStream|slurp|cat|Path|File)\b/;
 const codeNamesEnv = (code) => READS_FILES.test(code) && [...code.matchAll(/(?:(?<!\.(?:replace|replaceAll|includes|endsWith|startsWith|split|endswith|startswith|indexOf|push|append|count|find)\s*)\(|(?<![=!<>])=|[[,+/])\s*[frbu]{0,2}['"`]<?\s*(?:[^'"`\s]*[\\/])?([\w.-]*\.env[\w.-]*)['"`]/gi)].some((m) => envName(m[1]));
 
 function checkEnvFile(first, args, cmd) {
-	const named = naming([first, ...args]);
+	const named = naming([first, ...args], cmd.globs);
 	let names = args.filter((a) => named.includes(a) || (cmd.envSub && a.includes('$()')));
 	const script = SHELLS.includes(first) ? args.findIndex((a) => /^-\w*c\w*$/.test(a)) : -1;
 	if (script >= 0) {
@@ -600,10 +625,10 @@ function checkEnvFile(first, args, cmd) {
 	if (/^(node|deno|bun|npx|tsx|python[\d.]*|py|perl|ruby|php)$/.test(first) && codeNamesEnv([...args, cmd.input, fed(cmd)].map((t) => ` ${t}`).join('\n'))) denyEnv();
 }
 
-scan(command, input.cwd || projectRoot(input));
+scan(command, ownFolder ? start : input.cwd || projectRoot(input));
 try {
 	if (PS && /::\s*(Read|Open)|StreamReader/i.test(command) && codeNamesEnv(command)) denyEnv();
-	walk(parseCommands(command, PS), session, PS, 0);
+	walk(parseCommands(command, PS), start, PS, 0);
 } catch {
 	question ??= 'guard-bash could not read this command. Approve it only if you know what it does.';
 }

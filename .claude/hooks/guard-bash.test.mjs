@@ -3,7 +3,7 @@
 import { after, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -32,9 +32,12 @@ const bashPath = (p) => slashes(p).replace(/^([A-Za-z]):/, (_, d) => `/${d.toLow
 const sha = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: dirs.feat, env, encoding: 'utf8' }).trim();
 const PLACES = { SHA: sha, MAIN: slashes(dirs.main), FEAT: slashes(dirs.feat), 'BASH-MAIN': bashPath(dirs.main), 'BASH-FEAT': bashPath(dirs.feat), WIN: dirs.main, TMP: slashes(tmp) };
 
-function decision(command, { on = 'feat', ps = false } = {}) {
-	const text = command.replace(/<([A-Z-]+)>/g, (all, name) => PLACES[name] ?? all);
-	const input = { tool_name: ps ? 'PowerShell' : 'Bash', tool_input: { command: text }, cwd: dirs[on] };
+const MONITOR = 'Monitor';
+const TERMINAL = 'mcp__terminal__run_in_terminal';
+function decision(command, { on = 'feat', ps = false, tool = ps ? 'PowerShell' : 'Bash', more = {} } = {}) {
+	const place = (text) => text.replace(/<([A-Z-]+)>/g, (all, name) => PLACES[name] ?? all);
+	const extra = Object.fromEntries(Object.entries(more).map(([k, v]) => [k, typeof v === 'string' ? place(v) : v]));
+	const input = { tool_name: tool, tool_input: command === undefined ? extra : { command: place(command), ...extra }, cwd: dirs[on] };
 	return new Promise((resolve, reject) => {
 		const child = spawn(process.execPath, [HOOK], { env, stdio: ['pipe', 'pipe', 'pipe'] });
 		let out = '';
@@ -55,8 +58,8 @@ function decision(command, { on = 'feat', ps = false } = {}) {
 function table(title, expected, options, commands) {
 	describe(title, { concurrency: 8 }, () => {
 		for (const command of commands) {
-			const where = `${options.on ?? 'feat'}${options.ps ? ', PowerShell' : ''}`;
-			test(`${expected} [${where}] ${JSON.stringify(command)}`, async () => {
+			const where = `${options.on ?? 'feat'}${options.ps ? ', PowerShell' : ''}${options.tool ? `, ${options.tool} ${JSON.stringify(options.more ?? {})}` : ''}`;
+			test(`${expected} [${where}] ${JSON.stringify(command ?? null)}`, async () => {
 				const got = await decision(command, options);
 				assert.equal(got.decision, expected, `got ${got.decision}: ${got.reason}`);
 				if (options.reason) assert.match(got.reason, options.reason);
@@ -264,6 +267,53 @@ table('.env files that aren\'t printed, and example files', 'allow', {}, [...ENV
 table('.env files that aren\'t printed, in PowerShell', 'allow', { ps: true }, [...ENV_FINE, 'Test-Path .env', 'if (Test-Path .env) { "yes" }', 'Get-ChildItem .env*', 'Remove-Item .env', 'Get-Content .env.example', '$env:FOO = "x"', '$env:PATH',
 	"Get-ChildItem | Where-Object { $_.Name -eq '.env' }", "if ($f -eq '.env') { 'y' }", "Test-Path (Join-Path $PWD '.env')", "$f.EndsWith('.env')", 'if (-not (Test-Path .env)) { "no" }', "if ((Test-Path x) -and (Test-Path .env)) { 'y' }", "[IO.File]::Exists('.env')", 'function Foo() { Remove-Item .env }', '[GC]::Collect(); Remove-Item .env',
 	'$ok = Test-Path .env; foo $ok']);
+
+// ---- the other tools that run commands ----
+const RULES = ['aws s3 ls', 'terraform apply', 'terraform output', 'gh api -X DELETE repos/o/r/rulesets/1', "gh api graphql -f query='mutation { x }'", 'gh pr merge 1', 'gh release create v1', 'git push origin main', 'git push --force', 'git tag v1.0.0',
+	'git checkout main; git commit -m x', 'git -C <MAIN> commit -m x', 'cat .env', 'sort .env', 'npm install x; aws s3 ls'];
+table('Monitor', 'deny', { tool: MONITOR }, [...RULES, 'while true; do aws s3 ls; sleep 30; done', 'until gh api -X PUT repos/o/r/pulls/1/merge; do sleep 30; done', 'tail -f x.log | grep -v "$(sort .env)"', 'cd <BASH-MAIN> && git push', "bash -c 'aws s3 ls'"]);
+table('Monitor on main', 'deny', { tool: MONITOR, on: 'main' }, ['git commit -m x', 'cd /nowhere/at/all && git commit -m x']);
+table('Monitor asks', 'ask', { tool: MONITOR }, ['npm install left-pad']);
+table('Monitor, ordinary use', 'allow', { tool: MONITOR }, ['tail -f app.log | grep --line-buffered "ERROR"', 'until grep -q "Ready in" dev.log; do sleep 0.5; done', 'node watch.mjs', 'inotifywait -m -q --format \'%e %f\' docs',
+	'while true; do gh api "repos/o/r/issues/123/comments" --jq \'.[] | "\\(.user.login): \\(.body)"\'; sleep 30; done', 'tail -f x.log | grep -E --line-buffered "aws|terraform|Traceback"', 'npm test']);
+table('Monitor without a command', 'allow', { tool: MONITOR, more: { ws: { url: 'wss://events.example.com/stream' } } }, [undefined, '']);
+table('the terminal', 'deny', { tool: TERMINAL }, [...RULES, '& aws s3 ls', "& 'C:\\Program Files\\Amazon\\AWSCLIV2\\aws.exe' s3 ls", 'Get-Content .env', 'gc "*.env"', 'Set-Location -Path <WIN>; git commit -m x', 'cd <WIN>; git push', "$env:AWS_PROFILE = 'x'; aws s3 ls",
+	'cmd /c aws s3 ls', 'Start-Process aws', 'wsl aws s3 ls']);
+table('the terminal on main', 'deny', { tool: TERMINAL, on: 'main' }, ['git commit -m x', 'git push', 'Set-Location -Path C:\\nowhere\\at\\all; git commit -m x']);
+table('the terminal asks', 'ask', { tool: TERMINAL }, ['npm install left-pad']);
+table('the terminal, ordinary use', 'allow', { tool: TERMINAL, more: { title: 'dev server' } }, ['npm run dev', 'cd frontend; npm run dev', '.\\gradlew.bat bootRun', 'docker compose -f infra/docker-compose.yml up', 'npm test -- --watch', 'git status', 'git commit -m "docs: aws sso login"',
+	'Get-Content app.log -Wait', '& .\\build.ps1', 'terraform fmt -check -recursive infra', 'Select-String -Path docs/*.md -Pattern "aws s3"']);
+table('the terminal in a folder of its own that is on main', 'deny', { tool: TERMINAL, more: { cwd: '<WIN>' }, reason: /main/ }, ['git commit -m x', 'git push', 'cd sub; git commit -m x']);
+table('the terminal, with a Git Bash folder', 'deny', { tool: TERMINAL, more: { cwd: '<BASH-MAIN>' }, reason: /main/ }, ['git commit -m x']);
+table('the terminal, with a home folder', 'deny', { tool: TERMINAL, more: { cwd: '~/main' }, reason: /main/ }, ['git commit -m x']);
+table('the terminal, with a relative folder', 'deny', { tool: TERMINAL, more: { cwd: '../main' }, reason: /main/ }, ['git commit -m x']);
+table('the terminal in a folder of its own that is on a branch', 'allow', { tool: TERMINAL, on: 'main', more: { cwd: '<FEAT>' } }, ['git commit -m x', 'git push']);
+table('the terminal in a folder that can\'t be read, from main', 'deny', { tool: TERMINAL, on: 'main', more: { cwd: '/nowhere/at/all' }, reason: /main/ }, ['git commit -m x', 'git push']);
+table('the terminal in a folder that can\'t be read, from a branch', 'allow', { tool: TERMINAL, more: { cwd: '/nowhere/at/all' } }, ['git commit -m x']);
+table('the terminal in a tab that is open, from main', 'deny', { tool: TERMINAL, on: 'main', more: { tab_id: 't1' }, reason: /main/ }, ['git commit -m x', 'git push']);
+table('the terminal in a tab, where a folder doesn\'t count', 'deny', { tool: TERMINAL, on: 'main', more: { tab_id: 't1', cwd: '<FEAT>' }, reason: /main/ }, ['git commit -m x']);
+table('the terminal in a tab that is open, from a branch', 'allow', { tool: TERMINAL, more: { tab_id: 't1' } }, ['git commit -m x', 'npm run dev']);
+
+describe('settings.json', () => {
+	test('the hook runs for every tool that runs commands', () => {
+		const settings = JSON.parse(readFileSync(new URL('../settings.json', import.meta.url), 'utf8'));
+		const entries = settings.hooks.PreToolUse.filter((e) => e.hooks.some((h) => h.command.includes('guard-bash.mjs')));
+		assert.equal(entries.length, 1);
+		// Only letters, digits, _ and |, so it is a list of exact names.
+		assert.match(entries[0].matcher, /^[\w|]+$/);
+		assert.deepEqual(entries[0].matcher.split('|').sort(), ['Bash', 'PowerShell', MONITOR, TERMINAL].sort());
+	});
+});
+
+// ---- search patterns that could match .env, but name no file ----
+const SEARCH = ['grep -rnE "[a-z]+\\.[a-z]*" docs', "grep -oE '[A-Za-z]+\\.[a-z]*\\(' frontend/src/x.ts", "rg -n '\\.[a-z]*$' frontend", "rg -o '\\.e.*' docs", "git grep -nE '\\.[a-z]*' -- docs", "git grep -n -e '\\.[a-z]*' -- docs", "grep -A 3 -nE 'x\\.[a-z]*' docs/x.md",
+	"grep -rhoE '\\.[a-z]*' docs | sort | uniq -c", "grep -rlE 'x\\.[a-z]*' docs | xargs wc -l", "sed -nE 's/\\.[a-z]*$//p' x.md", "cat x.md | grep -E '\\.[a-z]*'", "for f in a b; do grep -E '\\.[a-z]*' $f; done"];
+table('a search pattern that could match .env', 'allow', {}, [...SEARCH, "x=$(grep -oE '\\.[a-z]*' x.md); wc -l $x", "sudo grep -E '\\.[a-z]*' x"]);
+table('a search pattern that could match .env, in PowerShell', 'allow', { ps: true }, [...SEARCH.filter((c) => !c.startsWith('for')), "Select-String -Path docs/*.md -Pattern '\\.[a-z]*'", "Select-String '\\.[a-z]*' docs/x.md", "sls -Pattern '\\.[a-z]*' x.md"]);
+table('a search of a .env file', 'deny', { reason: /\.env/ }, ["grep KEY '.env'", 'grep KEY ".env"', 'grep KEY .e*', 'grep KEY "$D"/.e*', "P='.e*'; grep KEY $P", 'A=(.e*); grep KEY "${A[@]}"', 'for f in .e*; do grep KEY "$f"; done', "rg -g '.e*' KEY", "rg --glob '.e*' KEY",
+	"grep -r --include='.e*' KEY .", "grep -r --include '.e*' KEY .", "git grep KEY -- '.e*'", "find . -name '.e*' -exec cat {} +", "find . -name '.e*' | xargs cat", "git diff -- '.e*'", "sed -n 1p .e*", "grep -E '\\.[a-z]*' .env", "grep -E '\\.[a-z]*' .e*", "cat '.env'", 'sort ".env"',
+	"bash -c 'cat .e*'", "eval 'sort .e*'", "tar cf - '.e*'", "grep -E '\\.[a-z]*' x | xargs sort .env"]);
+table('a search of a .env file in PowerShell', 'deny', { ps: true, reason: /\.env/ }, ['gc "*.env"', "gc '.e*'", "Get-Content '.env'", "Select-String KEY '.e*'", "Select-String -Pattern KEY -Path '.e*'", "sls -Path '.e*' -Pattern KEY", "sls '\\.[a-z]*' '.e*'", "gc grep '.e*'", "cat '*.env'", 'type ".e*"', "Get-Item '.e*' | gc"]);
 
 // ---- what sessions do every day, with the blocked words in the text ----
 const DAILY = [

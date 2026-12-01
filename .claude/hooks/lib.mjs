@@ -52,7 +52,7 @@ export const ITEM_END = '\uE001';
 /**
  * Parses a Bash (or PowerShell, `ps`) command line into the simple commands it runs, in order, including those inside
  * `$(…)`, backticks and process substitutions. Text that isn't run (quoted words, comments, heredoc bodies) is no command.
- * Each command has `words`, `quoted` (per word), `reads` (`<` targets), `input` (heredoc or here-string text), `from` (the
+ * Each command has `words`, `quoted` and `globbed` (per word: a wildcard outside quotes), `reads` (`<` targets), `input` (heredoc or here-string text), `from` (the
  * command piped into it), `call` (PowerShell's `&`) `block` (a PowerShell `{` ends it) and `owner` (the command whose PowerShell
  * parentheses it is in). `{ mark }` entries are the edges of a Bash subshell `(` or substitution `$(`.
  */
@@ -170,13 +170,14 @@ export function parseCommands(source, ps = false) {
 	const LEADING = ['if', 'elif', 'then', 'else', 'do', 'while', 'until', '!', '{', 'time'];
 	/** Parses up to `close`. With `elements`, it's an array literal: the words are collected there and nothing is run. */
 	function list(close, elements) {
-		const fresh = (from = null, call = false) => ({ words: [], quoted: [], reads: [], input: '', from, call });
+		const fresh = (from = null, call = false) => ({ words: [], quoted: [], globbed: [], reads: [], input: '', from, call });
 		let cases = 0;
 		let pattern = false; // a case pattern is next
 		const verb = () => cmd.words.find((w) => !LEADING.includes(w));
 		let cmd = fresh();
 		let word = null;
 		let wasQuoted = false;
+		let globbed = false;
 		let redirect = '';
 		const add = (s) => {
 			word = (word ?? '') + s;
@@ -188,6 +189,7 @@ export function parseCommands(source, ps = false) {
 				else if (!redirect) {
 					cmd.words.push(word);
 					cmd.quoted.push(wasQuoted);
+					cmd.globbed.push(globbed);
 					if (!ps && !elements && !wasQuoted && verb() === word && /^(case|esac)$/.test(word)) cases = Math.max(0, cases + (word === 'case' ? 1 : -1));
 					if (cases && !wasQuoted && word === 'in' && verb() === 'case' && cmd.words.filter((w) => !LEADING.includes(w)).length === 3) pattern = true;
 				}
@@ -195,6 +197,7 @@ export function parseCommands(source, ps = false) {
 			}
 			word = null;
 			wasQuoted = false;
+			globbed = false;
 		};
 		const end = (sep) => {
 			endWord();
@@ -262,8 +265,10 @@ export function parseCommands(source, ps = false) {
 				add(expand('"'));
 			} else if (c === '$') {
 				add(dollar());
+				globbed = true;
 			} else if (c === '`') {
 				add(backtick());
+				globbed = true;
 			} else if (!ps && two === '&>') {
 				endWord();
 				redirect = '>';
@@ -317,6 +322,7 @@ export function parseCommands(source, ps = false) {
 				}
 			} else {
 				add(c);
+				globbed ||= '*?[{'.includes(c);
 				i++;
 			}
 		}
