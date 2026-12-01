@@ -39,6 +39,7 @@ import org.springframework.security.oauth2.core.OAuth2Error;
 import org.springframework.security.oauth2.core.user.DefaultOAuth2User;
 import org.springframework.security.oauth2.core.user.OAuth2User;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.TransactionException;
 import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
@@ -59,8 +60,16 @@ import app.confuzion.backend.model.record.GuildResponse;
  * <p>
  * A {@code 429} gets one retry after Discord's {@code retry_after}, if that is
  * at most {@link #MAX_RETRY_WAIT}. When the user call still fails the login
- * fails; when the guild call fails the login goes ahead with the last known
- * servers.
+ * fails. When the guild call fails because Discord is having trouble (still
+ * rate limited, a server error, a timeout, or an answer we can't read), the
+ * login goes ahead with the last known servers.
+ * <p>
+ * A sign-in that doesn't give us the servers fails: the token's scopes don't
+ * include {@link #GUILDS_SCOPE}, or the guild call answers a 401 or a 403.
+ * Otherwise someone could withhold the scope and keep the visibility of servers
+ * they have left. A token response that lists no scopes is let through, because
+ * leaving them out means the requested ones were granted (RFC 6749, section
+ * 5.1). A token that really has none is refused by the calls themselves.
  * <p>
  * A banned Discord ID, or a user whose suspension hasn't ended, is refused
  * before anything is recorded, with {@link #SIGN_IN_REFUSED}. Otherwise the
@@ -93,6 +102,11 @@ public class DiscordOAuth2UserService implements OAuth2UserService<OAuth2UserReq
 	 * once rather than hold the login.
 	 */
 	static final Duration MAX_RETRY_WAIT = Duration.ofSeconds(5);
+
+	/**
+	 * The OAuth2 scope the guild list needs.
+	 */
+	private static final String GUILDS_SCOPE = "guilds";
 
 	/**
 	 * The {@link Logger}.
@@ -137,12 +151,18 @@ public class DiscordOAuth2UserService implements OAuth2UserService<OAuth2UserReq
 	 *
 	 * @param userRequest the {@link OAuth2UserRequest} with the access token
 	 * @return an {@link OAuth2User} named by the Con-Fuzion user ID
-	 * @throws OAuth2AuthenticationException when Discord's user can't be read, the
+	 * @throws OAuth2AuthenticationException when the servers weren't granted,
+	 *                                       Discord's user can't be read, the
 	 *                                       sign-in is refused, or the login can't
 	 *                                       be recorded
 	 */
 	@Override
 	public OAuth2User loadUser(OAuth2UserRequest userRequest) {
+		var scopes = userRequest.getAccessToken().getScopes();
+		if (!scopes.isEmpty() && !scopes.contains(GUILDS_SCOPE)) {
+			LOGGER.warn("Discord sign-in failed: the token doesn't have the {} scope", GUILDS_SCOPE);
+			throw new OAuth2AuthenticationException(new OAuth2Error("discord_guilds_not_granted"));
+		}
 		var token = userRequest.getAccessToken().getTokenValue();
 		var userUri = userRequest.getClientRegistration().getProviderDetails().getUserInfoEndpoint().getUri();
 
@@ -167,9 +187,9 @@ public class DiscordOAuth2UserService implements OAuth2UserService<OAuth2UserReq
 			if (userService.signInRefusal(Long.parseLong(user.id())).isPresent())
 				throw new OAuth2AuthenticationException(new OAuth2Error(SIGN_IN_REFUSED));
 			login = userService.recordLogin(user, guilds);
-		} catch (DataAccessException e) {
+		} catch (DataAccessException | TransactionException e) {
 			// Fail the login cleanly (a redirect to the sign-in page) rather than a 500 on
-			// the callback.
+			// the callback. Having no connection to start with is a TransactionException.
 			LOGGER.error("Recording the login failed", e);
 			throw new OAuth2AuthenticationException(new OAuth2Error("login_failed"), e);
 		}
@@ -192,6 +212,8 @@ public class DiscordOAuth2UserService implements OAuth2UserService<OAuth2UserReq
 	 * @param token the access token
 	 * @return the servers with valid IDs and names, or {@code null} when Discord
 	 *         didn't return a list
+	 * @throws OAuth2AuthenticationException when Discord refuses the token (a 401
+	 *                                       or a 403)
 	 */
 	private List<DiscordGuild> fetchGuilds(String uri, String token) {
 		try {
@@ -201,6 +223,9 @@ public class DiscordOAuth2UserService implements OAuth2UserService<OAuth2UserReq
 				return null;
 			return guilds.stream().filter(guild -> guild != null && isSnowflake(guild.id()) && guild.name() != null)
 					.toList();
+		} catch (HttpClientErrorException.Unauthorized | HttpClientErrorException.Forbidden e) {
+			LOGGER.warn("Discord guild list refused: {}", e.getClass().getName());
+			throw new OAuth2AuthenticationException(new OAuth2Error("discord_guilds_refused"), e);
 		} catch (RestClientException e) {
 			LOGGER.warn("Discord guild sync skipped, keeping the last known servers: {}", e.getClass().getName());
 			return null;

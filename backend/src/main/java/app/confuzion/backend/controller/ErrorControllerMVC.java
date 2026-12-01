@@ -19,15 +19,18 @@
 package app.confuzion.backend.controller;
 
 import org.springframework.boot.webmvc.error.ErrorController;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 import app.confuzion.backend.aspect.GlobalControllerExceptionHandler;
 import app.confuzion.backend.model.record.ErrorResponseBodyRecord;
 import app.confuzion.backend.model.record.ResponseRecord;
+import jakarta.servlet.DispatcherType;
 import jakarta.servlet.RequestDispatcher;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -36,7 +39,8 @@ import jakarta.servlet.http.HttpServletResponse;
  * The {@link RestController} for the {@code /error} fallback endpoint, which
  * the container dispatches to for errors raised outside Spring MVC (in filters,
  * or by {@code response.sendError}). It answers with the same generic body and
- * correlation ID as {@link GlobalControllerExceptionHandler}.
+ * correlation ID as {@link GlobalControllerExceptionHandler}. A client that
+ * asks for {@code /error} itself gets a 404, as for any path that isn't mapped.
  *
  * @author mcawful
  */
@@ -50,10 +54,15 @@ public class ErrorControllerMVC implements ErrorController {
 	 * @return the generic error response for the dispatched status, or a 500 when
 	 *         the container gave none; {@code null} when the response is already
 	 *         committed
+	 * @throws NoResourceFoundException when this is a client's own request rather
+	 *                                  than the container's error dispatch
 	 */
 	@RequestMapping(path = "/error")
 	public ResponseEntity<ResponseRecord<ErrorResponseBodyRecord>> handleError(HttpServletRequest request,
-			HttpServletResponse response) {
+			HttpServletResponse response) throws NoResourceFoundException {
+		if (request.getDispatcherType() != DispatcherType.ERROR)
+			throw new NoResourceFoundException(HttpMethod.valueOf(request.getMethod()), request.getRequestURI(),
+					"error");
 		var status = request.getAttribute(RequestDispatcher.ERROR_STATUS_CODE) instanceof Integer code
 				? HttpStatusCode.valueOf(code)
 				: HttpStatus.INTERNAL_SERVER_ERROR;

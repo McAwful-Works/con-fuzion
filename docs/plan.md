@@ -161,7 +161,10 @@ Hosts may only target servers they're in and circles they own.
 - Remove the unused `spring-security-taglibs` and let the Boot BOM manage `oauth2-client`.
 - Onboarding: the user picks which servers they're discoverable in. Default is off, with a "select all" option.
 
-## B6. API (springdoc at `/api/swagger-ui`)
+## B6. API
+springdoc serves the API docs at `/swagger-ui.html` and `/swagger-ui/**`, and the OpenAPI document at `/v3/api-docs`
+(with `/v3/api-docs/swagger-config`) and `/v3/api-docs.yaml`. All of them need a session.
+
 ```
 GET/PATCH /api/me · GET /api/me/guilds · PUT /api/me/guilds/{id} · DELETE /api/me (account deletion)
 GET  /api/events?scope=feed|hosting|attending · POST /api/events · GET/PATCH/DELETE /api/events/{id}
@@ -246,7 +249,7 @@ Each change inserts a `notification` row in the same transaction. A `@Scheduled`
   - **Client IP behind CloudFront:** RemoteIpValve trusts only private-range proxies by default, so behind CloudFront → ALB every anonymous user would appear as a CloudFront edge address and share one rate-limit bucket. Fix it in M6: either add CloudFront's published origin-facing IP ranges to `server.tomcat.remoteip.internal-proxies` (kept current from AWS's managed prefix list), or have CloudFront send `CloudFront-Viewer-Address` and resolve the IP from that header, accepting it only from CloudFront. Test it with an end-to-end check that two clients get separate buckets.
   - ACM, Secrets Manager, CloudWatch alarms.
   - **Invite tokens in access logs:** friend-invite links carry their raw token in the path (`/invite/<token>`, D-011), so CloudFront and ALB access logs will record it. Tokens are single-use and expire in 24 hours, but restrict who can read those logs, keep their retention short, or strip the path segment after `/invite/` at the edge.
-  - Disable springdoc in production (`springdoc.api-docs.enabled=false`, `springdoc.swagger-ui.enabled=false` in the prod config). The docs already require a session, but there's no reason to serve them publicly.
+  - Disable springdoc in production (`springdoc.api-docs.enabled=false`, `springdoc.swagger-ui.enabled=false` in the prod config). Every springdoc path (B6) already requires a session, but there's no reason to serve them publicly.
   - CD on merge, with staging and prod environments.
 - **M7** Polish + **launch gates**: accessibility, account deletion, donation links, artist asset swap, privacy policy and terms pages, the **load test** and the **security pass** (ZAP + manual review) against staging. Both must pass before launch.
 - **→ MVP launch.** Everything else comes from the backlog, by decision.

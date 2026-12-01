@@ -27,16 +27,21 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpStatusCode;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
+import org.springframework.http.converter.FormHttpMessageConverter;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.oauth2.client.OAuth2AuthorizedClient;
+import org.springframework.security.oauth2.client.endpoint.RestClientAuthorizationCodeTokenResponseClient;
+import org.springframework.security.oauth2.client.http.OAuth2ErrorResponseErrorHandler;
 import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
 import org.springframework.security.oauth2.client.web.DefaultOAuth2AuthorizationRequestResolver;
 import org.springframework.security.oauth2.client.web.OAuth2AuthorizationRequestCustomizers;
 import org.springframework.security.oauth2.client.web.OAuth2AuthorizedClientRepository;
 import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
+import org.springframework.security.oauth2.core.http.converter.OAuth2AccessTokenResponseHttpMessageConverter;
 import org.springframework.security.oauth2.core.user.OAuth2User;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.logout.HttpStatusReturningLogoutSuccessHandler;
@@ -64,8 +69,11 @@ import tools.jackson.databind.json.JsonMapper;
  * listed, and the rest of {@code /api/admin} is denied: signed out is a 401,
  * signed in without the role a 403 (D-015).</li>
  * <li>Public: health, the OAuth endpoints, and {@code GET} or {@code HEAD} of
- * anything outside {@code /api} except the API docs, which is only ever the SPA
- * (its shell, assets and deep links).</li>
+ * anything outside {@code /api} except the API docs. That is only ever the SPA
+ * (its shell, assets and deep links), and {@code /error}, which answers a
+ * direct request with a 404. The API docs are springdoc's {@code /v3/api-docs}
+ * (and {@code /v3/api-docs/swagger-config}), {@code /v3/api-docs.yaml},
+ * {@code /swagger-ui.html} and {@code /swagger-ui/**}.</li>
  * <li>An unauthenticated {@code /api} request gets a 401 and a failed CSRF
  * check a 403, never a redirect. Both go through {@code /error}, so the body is
  * the standard error envelope (D-010).</li>
@@ -119,13 +127,13 @@ public class SecurityConfig {
 	/**
 	 * The Content-Security-Policy.
 	 */
-	static final String CONTENT_SECURITY_POLICY = "default-src 'self'; img-src 'self' https://cdn.discordapp.com; "
+	private static final String CONTENT_SECURITY_POLICY = "default-src 'self'; img-src 'self' https://cdn.discordapp.com; "
 			+ "connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'";
 
 	/**
 	 * The Permissions-Policy. The camera is for QR scanning.
 	 */
-	static final String PERMISSIONS_POLICY = "camera=(self), geolocation=(), microphone=()";
+	private static final String PERMISSIONS_POLICY = "camera=(self), geolocation=(), microphone=()";
 
 	/**
 	 * One year, the HSTS max age.
@@ -133,7 +141,8 @@ public class SecurityConfig {
 	private static final long HSTS_MAX_AGE_SECONDS = Duration.ofDays(365).toSeconds();
 
 	/**
-	 * The connect and read timeout for Discord API calls at login.
+	 * The connect and read timeout for every call to Discord at login, the token
+	 * exchange included.
 	 */
 	private static final Duration DISCORD_TIMEOUT = Duration.ofSeconds(5);
 
@@ -188,7 +197,8 @@ public class SecurityConfig {
 				.hasAnyRole(MODERATOR, ADMIN).requestMatchers("/api/admin", "/api/admin/**").denyAll()
 				.requestMatchers("/api/**").authenticated()
 				// The API docs aren't part of the SPA, so they need a session too.
-				.requestMatchers("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").authenticated()
+				.requestMatchers("/v3/api-docs/**", "/v3/api-docs.yaml", "/swagger-ui/**", "/swagger-ui.html")
+				.authenticated()
 				// Everything else outside /api is the SPA. Controllers must map under /api, or
 				// this rule makes a
 				// GET of theirs public.
@@ -198,6 +208,7 @@ public class SecurityConfig {
 						.authorizationEndpoint(
 								endpoint -> endpoint.authorizationRequestResolver(authorizationRequestResolver))
 						.loginProcessingUrl(LOGIN_PROCESSING_URL)
+						.tokenEndpoint(endpoint -> endpoint.accessTokenResponseClient(tokenResponseClient()))
 						.userInfoEndpoint(endpoint -> endpoint.userService(userService))
 						.authorizedClientRepository(new NoTokenStore()).successHandler(SecurityConfig::onLoginSuccess)
 						.failureHandler(SecurityConfig::onLoginFailure))
@@ -235,10 +246,39 @@ public class SecurityConfig {
 	 */
 	@Bean
 	RestClient discordRestClient() {
+		return RestClient.builder().requestFactory(discordRequestFactory()).build();
+	}
+
+	/**
+	 * Creates the client for the token exchange. Its {@link RestClient} is set up
+	 * as Spring Security sets up its own (the same converters and error handler),
+	 * with the timeouts added.
+	 *
+	 * @return the {@link RestClientAuthorizationCodeTokenResponseClient}
+	 */
+	private static RestClientAuthorizationCodeTokenResponseClient tokenResponseClient() {
+		var errorHandler = new OAuth2ErrorResponseErrorHandler();
+		var client = new RestClientAuthorizationCodeTokenResponseClient();
+		client.setRestClient(RestClient.builder().requestFactory(discordRequestFactory())
+				.configureMessageConverters(converters -> converters.addCustomConverter(new FormHttpMessageConverter())
+						.addCustomConverter(new OAuth2AccessTokenResponseHttpMessageConverter()))
+				.defaultStatusHandler(HttpStatusCode::isError, (request, response) -> errorHandler
+						.handleError(request.getURI(), request.getMethod(), response))
+				.build());
+		return client;
+	}
+
+	/**
+	 * Creates the request factory for calls to Discord: the JDK's client, which
+	 * follows no redirects, with timeouts.
+	 *
+	 * @return the {@link JdkClientHttpRequestFactory}
+	 */
+	private static JdkClientHttpRequestFactory discordRequestFactory() {
 		var requestFactory = new JdkClientHttpRequestFactory(
 				HttpClient.newBuilder().connectTimeout(DISCORD_TIMEOUT).build());
 		requestFactory.setReadTimeout(DISCORD_TIMEOUT);
-		return RestClient.builder().requestFactory(requestFactory).build();
+		return requestFactory;
 	}
 
 	/**
