@@ -310,6 +310,7 @@ function variants(words) {
 	return all;
 }
 const loop = (name, values) => {
+	if (values.some((v) => v.length > 10_000)) throw new Error('too long');
 	setVar(name, values.join(' '));
 	if (/^\w+$/.test(name) && values.length) loops.set(name, [...values.filter((v) => !isMain(v)), ...values.filter(isMain)]);
 };
@@ -567,13 +568,12 @@ const naming = (words) => words.filter((w, i) => {
 	return !not && !/^--(exclude|ignore)$/.test(before) && !(before === '-x' && words[0] === 'zip') && !(before === '-I' && words[0] === 'tree') && namesEnv(w);
 });
 /** True for code that opens a real .env file: a string literal that is an argument or a path's end, in code that reads. */
-const READS_FILES = /\b(open\w*|read\w*|load\w*|createReadStream|slurp|cat|Path|File)\b/;
-const codeNamesEnv = (code) => READS_FILES.test(code) && [...code.matchAll(/(?:(?<!\.(?:replace|replaceAll|includes|endsWith|startsWith|split|endswith|startswith|indexOf|push|append|count|find)\s*)\(|(?<![=!<>])=|[,+/])\s*[frbu]{0,2}['"`]<?\s*(?:[^'"`\s]*[\\/])?([\w.-]*\.env[\w.-]*)['"`]/gi)].some((m) => envName(m[1]));
+const READS_FILES = /\b(open\w*|read\w*|load\w*|copy\w*|file_get_contents|dotenv\w*|createReadStream|slurp|cat|Path|File)\b/;
+const codeNamesEnv = (code) => READS_FILES.test(code) && [...code.matchAll(/(?:(?<!\.(?:replace|replaceAll|includes|endsWith|startsWith|split|endswith|startswith|indexOf|push|append|count|find)\s*)\(|(?<![=!<>])=|[[,+/])\s*[frbu]{0,2}['"`]<?\s*(?:[^'"`\s]*[\\/])?([\w.-]*\.env[\w.-]*)['"`]/gi)].some((m) => envName(m[1]));
 
 function checkEnvFile(first, args, cmd) {
 	const named = naming([first, ...args]);
 	let names = args.filter((a) => named.includes(a) || (cmd.envSub && a.includes('$()')));
-	if (first === 'copy-item') names = names.filter((a) => a !== args.at(-1) || args.length < 2); // the last one is written
 	const script = SHELLS.includes(first) ? args.findIndex((a) => /^-\w*c\w*$/.test(a)) : -1;
 	if (script >= 0) {
 		names = args.slice(script + 2).filter(namesEnv);

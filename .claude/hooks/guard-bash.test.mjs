@@ -195,7 +195,7 @@ table('on a branch', 'allow', {}, [
 	'git checkout origin/main -- docs/plan.md', 'git switch -c feat/y origin/main', 'git switch -c feat/y && git commit -m x', 'git switch main && git pull --ff-only', 'git switch main && git merge --ff-only origin/main',
 	'git switch main && git pull --ff-only && git switch feat/x && git commit -m x', 'git switch main && git pull --ff-only && git switch - && git merge origin/main', 'git switch main && git pull --ff-only && git switch -c feat/z && git commit -m x',
 	'git checkout other && git commit -m x', 'git checkout <SHA> && npm test && git checkout - && git commit -m x', 'git worktree add ../y -b feat/y origin/main && cd ../y/sub && git commit -m x', 'git worktree add --detach ../y main && cd ../y && git cherry-pick abc',
-	'git checkout heads/--shared-index-path', 'git checkout refs/heads/--show-toplevel', 'git checkout -t origin/--show-toplevel', "git checkout 'x^{commit}'", 'for b in a b; do git branch -d $b; done', 'for b in a b; do git push origin --delete $b; done', 'git -C <MAIN> pull --ff-only', 'git -C <BASH-MAIN> log --oneline -3', 'cd <BASH-FEAT> && git commit -m x', '(cd <BASH-MAIN> && git pull --ff-only); git commit -m x',
+	'git checkout heads/--shared-index-path', 'git checkout refs/heads/--show-toplevel', 'git checkout -t origin/--show-toplevel', "git checkout 'x^{commit}'", 'for b in a b; do git branch -d $b; done', 'for b in a b; do git push origin --delete $b; done', 'git -C <MAIN> pull --ff-only', 'git -C <BASH-MAIN> log --oneline -3', 'cd <BASH-FEAT> && git commit -m x', '(cd <BASH-FEAT> && git status); git commit -m x',
 	'pushd <MAIN> && git pull --ff-only && popd && git status', 'git checkout -b feat/y && git commit -m x', 'git checkout -- . && git commit -m x', 'cd /nowhere/at/all && git commit -m x', 'git stash push -u -m x',
 	'git branch -d feat/y', 'git worktree list', 'git log main..HEAD', 'git diff --stat origin/main...HEAD', 'git show origin/main:.claude/hooks/lib.mjs', 'git status', 'git rev-parse HEAD', 'git merge-base main HEAD',
 	'git diff main | head', "git commit -m \"$(cat <<'EOF'\nfix(ci): don't let it pass\n\naws and terraform output are the owner's.\nEOF\n)\"", 'git commit -F - <<\'EOF\'\nfix(ci): the hooks\nEOF',
@@ -241,12 +241,13 @@ table('printing a real .env file', 'deny', { reason: /\.env/ }, [
 	'cat <(sort .env)', 'echo "$(sort .env)"', '(cut -c1- .env)', '[ -f .env ] && sort .env', 'cat .env.example .env', 'npm install x && sort .env', 'sort $(find . -name .env)', 'sort `ls .env`', "python - <<'E'\nprint((Path('backend') / '.env').read_text())\nE", "python - <<'E'\nprint(open(f'{d}/.env').read())\nE",
 	"node -e \"console.log(fs.readFileSync(d + '/.env', 'utf8'))\"", "npx tsx -e \"readFileSync('.env','utf8')\"", 'git log -U3 -- .env', "find . -name .env -exec sh -c 'sort \"$1\"' _ {} \\;", 'find . -name .env -exec sort {} +', 'A=(.env x); sort "${A[@]}"',
 	'for f in .env x; do sort "$f"; done', 'for e in local production; do sort .env.$e; done', 'for f in x .env; do sort "backend/$f"; done', 'for f in $(find . -name .env); do sort "$f"; done', 'F=$(find . -name .env); sort "$F"',
-	'while read -r f; do sort "$f"; done < <(find . -name .env)', 'mapfile -t a < <(find . -name .env); sort "${a[@]}"', 'fd -H .env -x sort', '${PAGER:-less} .env', 'while read f; do sort < $f; done < .env',
+	'while read -r f; do sort "$f"; done < <(find . -name .env)', 'mapfile -t a < <(find . -name .env); sort "${a[@]}"', 'fd -H .env -x sort', '${PAGER:-less} .env', 'while read f; do sort < $f; done < .env', "python - <<'E'\nfor f in ['.env']:\n    print(open(f).read())\nE", "node -e \"['.env'].forEach(f => console.log(fs.readFileSync(f, 'utf8')))\"",
+	"node -e \"fs.copyFileSync('.env', 'x')\"", "php -r \"echo file_get_contents('.env');\"", "python -c \"print(dotenv_values('.env'))\"", "python -c \"import shutil; shutil.copy('.env', 'x')\"",
 ]);
 table('printing a real .env file in PowerShell', 'deny', { ps: true, reason: /\.env/ }, [
 	'Get-Content .env', 'gc .env', 'cat .env', 'type .\\.env', 'Get-Content -Path .\\backend\\.env', 'Select-String KEY .env', 'gc a.txt,.env', 'Copy-Item .env x', 'Import-Csv .env', 'Format-Hex .env', 'Get-Item .env | Get-Content',
 	'gci .env | % { gc $_ }', "[System.IO.File]::ReadAllText('.env')", "[IO.File]::ReadAllLines(\"$PWD\\.env\")", "$f = '.env'; gc $f", 'gc (Join-Path . .env)', 'if (Test-Path .env) { gc .env }', 'sort.exe .env', 'cmd /c type .env',
-	"$p = Join-Path $PWD '.env'; gc $p", 'foreach ($f in gci .env*) { gc $f }', '$f = gci .env; gc $f', 'gc ((Get-Item .env))', 'Get-Content .env*', 'Get-Content *env', 'gc (Get-Item .env)', 'git diff --no-index NUL .env', 'pwsh -c "gc .env"', 'bash -c "sort .env"', 'ConvertFrom-StringData (gc .env -Raw)', '$x = gc .env',
+	'Copy-Item -Destination x.txt -Path .env', 'Copy-Item -Destination x.txt .env', "$p = Join-Path $PWD '.env'; gc $p", 'foreach ($f in gci .env*) { gc $f }', '$f = gci .env; gc $f', 'gc ((Get-Item .env))', 'Get-Content .env*', 'Get-Content *env', 'gc (Get-Item .env)', 'git diff --no-index NUL .env', 'pwsh -c "gc .env"', 'bash -c "sort .env"', 'ConvertFrom-StringData (gc .env -Raw)', '$x = gc .env',
 ]);
 const ENV_FINE = [
 	'cat .env.example', 'cat backend/.env.example', 'cat .env.sample .env.template', 'cp .env.example x', 'ls -la .env', 'ls .env*', 'touch .env', 'rm .env', 'git status .env', 'git check-ignore -v .env', 'git ls-files .env', 'git diff -- .env.example',
@@ -262,7 +263,7 @@ table('.env files that aren\'t printed, and example files', 'allow', {}, [...ENV
 ]);
 table('.env files that aren\'t printed, in PowerShell', 'allow', { ps: true }, [...ENV_FINE, 'Test-Path .env', 'if (Test-Path .env) { "yes" }', 'Get-ChildItem .env*', 'Remove-Item .env', 'Get-Content .env.example', '$env:FOO = "x"', '$env:PATH',
 	"Get-ChildItem | Where-Object { $_.Name -eq '.env' }", "if ($f -eq '.env') { 'y' }", "Test-Path (Join-Path $PWD '.env')", "$f.EndsWith('.env')", 'if (-not (Test-Path .env)) { "no" }', "if ((Test-Path x) -and (Test-Path .env)) { 'y' }", "[IO.File]::Exists('.env')", 'function Foo() { Remove-Item .env }', '[GC]::Collect(); Remove-Item .env',
-	'Copy-Item .env.example .env', '$ok = Test-Path .env; foo $ok']);
+	'$ok = Test-Path .env; foo $ok']);
 
 // ---- what sessions do every day, with the blocked words in the text ----
 const DAILY = [
