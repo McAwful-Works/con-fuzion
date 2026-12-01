@@ -573,25 +573,30 @@ function namesEnv(word, wildcards = true) {
 }
 
 const SEARCHES = ['grep', 'egrep', 'fgrep', 'rg', 'sed', 'awk', 'gawk'];
+// Their options whose value is the next word. One that isn't here only makes a pattern count as a file.
+const GREP_VALUES = /^(-\w*[ABCm]|--(include|exclude|exclude-dir|max-count|context))$/;
+const VALUES = { grep: GREP_VALUES, egrep: GREP_VALUES, fgrep: GREP_VALUES, git: GREP_VALUES, awk: /^-[Fv]$/, gawk: /^-[Fv]$/,
+	rg: /^(-[ABCmgtT]|--(type|type-not|glob|iglob|max-count|context))$/, sls: /^-(path|context|encoding|include|exclude)$/i };
+VALUES['select-string'] = VALUES.sls;
 /** Where a search's patterns are. There a regex isn't a wildcard that names files. An unquoted wildcard (in `globs`) is one. */
 function patterns(words, globs) {
 	const at = words.findIndex((w) => !KEYWORDS.includes(w) && !ASSIGNMENT.test(w) && !Object.hasOwn(WRAPPERS, prog(w)));
 	const program = prog(words[at] ?? '');
 	const rest = words.slice(at + 1);
+	const operand = (from) => rest.findIndex((w, j) => j >= from && !w.startsWith('-') && !VALUES[program]?.test(rest[j - 1] ?? ''));
 	const isValue = (w, i) => !w.startsWith('-') && !globs?.has(w) && !/^(-g|--i?glob|--include|--files-from|--file|-f)$/.test(rest[i - 1] ?? '');
 	if (program === 'select-string' || program === 'sls') {
-		// Only what is surely the pattern: -Pattern's value, or the first word if no option can be a shortened -Pattern.
+		// Only what is surely the pattern: -Pattern's value, or the first operand if no option can be a shortened -Pattern.
 		const given = rest.findIndex((w) => /^-pattern$/i.test(w));
 		if (given < 0 && rest.some((w) => /^-p/i.test(w) && !/^-path$/i.test(w))) return [];
-		return isValue(rest[given + 1] ?? '-', -1) ? [at + 2 + given] : [];
+		const i = given >= 0 ? given + 1 : operand(0);
+		return isValue(rest[i] ?? '-', -1) ? [at + 1 + i] : [];
 	}
 	if (SEARCHES.includes(program) || program === 'git') {
 		const from = program === 'git' ? firstWord(rest, 0, ['-C', '-c', '--git-dir', '--work-tree']) + 1 : 0;
 		if (program === 'git' && rest[from - 1] !== 'grep') return [];
 		const given = rest.flatMap((w, i) => (i > from && rest[i - 1] === '-e' ? [i] : []));
-		const counts = (w, j) => /^\d+$/.test(w) && /^-\w*[ABCm]$/.test(rest[j - 1] ?? '');
-		const first = rest.findIndex((w, j) => j >= from && !w.startsWith('-') && !counts(w, j));
-		return (given.length ? given : [first]).filter((i) => i >= 0 && isValue(rest[i], i)).map((i) => at + 1 + i);
+		return (given.length ? given : [operand(from)]).filter((i) => i >= 0 && isValue(rest[i], i)).map((i) => at + 1 + i);
 	}
 	return [];
 }
