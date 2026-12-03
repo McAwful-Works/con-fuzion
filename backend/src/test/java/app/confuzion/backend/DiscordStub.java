@@ -82,6 +82,21 @@ public final class DiscordStub implements AutoCloseable {
 	private final Deque<Reply> guildReplies = new ConcurrentLinkedDeque<>();
 
 	/**
+	 * The number of coming token requests to read and never answer.
+	 */
+	private final AtomicInteger unansweredTokens = new AtomicInteger();
+
+	/**
+	 * Responses to send for the next token requests, before issuing tokens again.
+	 */
+	private final Deque<Reply> tokenReplies = new ConcurrentLinkedDeque<>();
+
+	/**
+	 * The token response's {@code scope}, or {@code null} to leave it out.
+	 */
+	private volatile String scope = "identify guilds";
+
+	/**
 	 * The {@code /users/@me} JSON.
 	 */
 	private volatile String user;
@@ -125,7 +140,7 @@ public final class DiscordStub implements AutoCloseable {
 
 	/**
 	 * Sets the user {@code /users/@me} returns, and the guilds the guild list
-	 * returns, and clears queued replies.
+	 * returns, grants both scopes again, and clears queued replies.
 	 *
 	 * @param discordId  the Discord ID
 	 * @param username   the username
@@ -136,9 +151,48 @@ public final class DiscordStub implements AutoCloseable {
 		user = "{\"id\":\"" + discordId + "\",\"username\":\"" + username + "\",\"global_name\":null,"
 				+ "\"avatar\":null,\"discriminator\":\"0\",\"mfa_enabled\":" + mfaEnabled + ",\"locale\":\"en-US\"}";
 		setGuilds(guilds);
+		tokenReplies.clear();
+		unansweredTokens.set(0);
 		userReplies.clear();
 		guildReplies.clear();
 		guildCalls.set(0);
+		scope = "identify guilds";
+	}
+
+	/**
+	 * Sets the {@code scope} of the token responses.
+	 *
+	 * @param scope the scopes, or {@code null} to leave the field out
+	 */
+	public void setScope(String scope) {
+		this.scope = scope;
+	}
+
+	/**
+	 * Accepts the next token request and never answers it.
+	 */
+	public void leaveNextTokenUnanswered() {
+		unansweredTokens.incrementAndGet();
+	}
+
+	/**
+	 * Queues a reply for the next token request, which issues no token.
+	 *
+	 * @param status  the status
+	 * @param body    the JSON body
+	 * @param headers the extra headers
+	 */
+	public void queueTokenReply(int status, String body, Map<String, String> headers) {
+		tokenReplies.add(new Reply(status, body, headers));
+	}
+
+	/**
+	 * Queues an error for the next guild list call.
+	 *
+	 * @param status the status
+	 */
+	public void queueGuildFailure(int status) {
+		guildReplies.add(new Reply(status, "{}", Map.of()));
 	}
 
 	/**
@@ -229,13 +283,23 @@ public final class DiscordStub implements AutoCloseable {
 						URLDecoder.decode(parts[1], StandardCharsets.UTF_8));
 		}
 		tokenRequests.add(form);
+		// Returning without a reply keeps the connection open.
+		if (unansweredTokens.getAndUpdate(left -> Math.max(0, left - 1)) > 0)
+			return;
+		var queued = tokenReplies.poll();
+		if (queued != null) {
+			send(exchange, queued);
+			return;
+		}
 		var n = tokenCounter.incrementAndGet();
 		var access = "stub-access-token-" + n;
 		var refresh = "stub-refresh-token-" + n;
 		issuedTokens.addAll(List.of(access, refresh));
 		send(exchange,
-				new Reply(200, "{\"access_token\":\"" + access + "\",\"token_type\":\"Bearer\","
-						+ "\"expires_in\":604800,\"refresh_token\":\"" + refresh + "\",\"scope\":\"identify guilds\"}",
+				new Reply(200,
+						"{\"access_token\":\"" + access + "\",\"token_type\":\"Bearer\","
+								+ "\"expires_in\":604800,\"refresh_token\":\"" + refresh + "\""
+								+ (scope == null ? "" : ",\"scope\":\"" + scope + "\"") + "}",
 						Map.of()));
 	}
 

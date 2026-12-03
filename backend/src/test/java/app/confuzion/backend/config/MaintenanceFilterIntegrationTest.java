@@ -143,7 +143,10 @@ class MaintenanceFilterIntegrationTest {
 				.andExpect(jsonPath("$.body.errorType").value("SERVICE_UNAVAILABLE"))
 				.andExpect(jsonPath("$.body.errorMessage").value("Service Unavailable"))
 				.andExpect(header().string("Cache-Control", "no-store"))
-				.andExpect(header().string("Content-Security-Policy", SecurityConfig.CONTENT_SECURITY_POLICY))
+				.andExpect(header().string("Content-Security-Policy",
+						"default-src 'self'; img-src 'self' https://cdn.discordapp.com; connect-src 'self'; "
+								+ "object-src 'none'; base-uri 'self'; frame-ancestors 'none'"))
+				.andExpect(header().string("Permissions-Policy", "camera=(self), geolocation=(), microphone=()"))
 				.andExpect(header().string("X-Content-Type-Options", "nosniff"));
 		var response = result.andReturn().getResponse();
 		var correlationId = response.getHeader(GlobalControllerExceptionHandler.CORRELATION_ID_HEADER);

@@ -25,6 +25,8 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -33,15 +35,19 @@ import static org.mockito.Mockito.when;
 import static org.springframework.test.web.client.ExpectedCount.once;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.header;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withException;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withRawStatus;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withServerError;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withStatus;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
+import java.net.http.HttpTimeoutException;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -60,6 +66,9 @@ import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.test.web.client.ResponseActions;
 import org.springframework.test.web.client.ResponseCreator;
+import org.springframework.transaction.CannotCreateTransactionException;
+import org.springframework.transaction.TransactionSystemException;
+import org.springframework.transaction.TransactionTimedOutException;
 import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
 
@@ -208,8 +217,8 @@ class DiscordOAuth2UserServiceTest {
 	}
 
 	/**
-	 * Tests that a second {@code 429}, a wait over the cap, or another failure on
-	 * the guild list keeps the last known servers.
+	 * Tests that a second {@code 429}, a wait over the cap, a server error, a
+	 * timeout, or an answer that can't be read keeps the last known servers.
 	 */
 	@Test
 	void guildFailuresKeepLastKnown() {
@@ -228,8 +237,96 @@ class DiscordOAuth2UserServiceTest {
 		expect(GUILDS_URI).andRespond(withServerError());
 		service.loadUser(request());
 
-		verify(userService, times(3)).recordLogin(any(), isNull());
+		discord.reset();
+		expect(USER_URI).andRespond(json(user("700000000000000004", false)));
+		expect(GUILDS_URI).andRespond(withException(new HttpTimeoutException("timed out")));
+		service.loadUser(request());
+
+		for (var broken : List.of("<html>", "{}", "null")) {
+			discord.reset();
+			expect(USER_URI).andRespond(json(user("700000000000000004", false)));
+			expect(GUILDS_URI).andRespond(json(broken));
+			service.loadUser(request());
+		}
+
+		verify(userService, times(7)).recordLogin(any(), isNull());
 		discord.verify();
+	}
+
+	/**
+	 * Tests that a guild list that answers a client error other than a {@code 429},
+	 * at once or after one, fails the login without recording it.
+	 */
+	@Test
+	void refusedGuildListFailsLogin() {
+		for (var status : List.of(401, 403, 400, 404, 410, 499)) {
+			var refusal = withRawStatus(status);
+			discord.reset();
+			expect(USER_URI).andRespond(json(user("700000000000000008", false)));
+			expect(GUILDS_URI).andRespond(refusal);
+			assertThatThrownBy(() -> service.loadUser(request())).isInstanceOf(OAuth2AuthenticationException.class);
+
+			discord.reset();
+			expect(USER_URI).andRespond(json(user("700000000000000008", false)));
+			expect(GUILDS_URI).andRespond(rateLimited("0.01", "1"));
+			expect(GUILDS_URI).andRespond(refusal);
+			assertThatThrownBy(() -> service.loadUser(request())).isInstanceOf(OAuth2AuthenticationException.class);
+			discord.verify();
+		}
+		verify(userService, never()).recordLogin(any(), any());
+	}
+
+	/**
+	 * Tests that a token without the {@code guilds} scope fails the login before
+	 * Discord is asked for anything.
+	 */
+	@Test
+	void tokenWithoutGuildsScopeFailsLogin() {
+		for (var scopes : List.of(Set.of("identify"), Set.of("identify", "guilds.join"), Set.of("identify", "GUILDS")))
+			assertThatThrownBy(() -> service.loadUser(request(scopes))).isInstanceOfSatisfying(
+					OAuth2AuthenticationException.class,
+					e -> assertThat(e.getError().getErrorCode()).isEqualTo("discord_guilds_not_granted"));
+
+		verify(userService, never()).recordLogin(any(), any());
+	}
+
+	/**
+	 * Tests that a token with the {@code guilds} scope, also among others, or whose
+	 * response listed no scopes, goes ahead.
+	 */
+	@Test
+	void tokenWithGuildsScopeGoesAhead() {
+		for (var scopes : List.of(Set.of("guilds", "identify"), Set.of("email", "guilds", "identify"),
+				Set.<String>of())) {
+			discord.reset();
+			expect(USER_URI).andRespond(json(user("700000000000000009", false)));
+			expect(GUILDS_URI).andRespond(json("[]"));
+			assertThat(service.loadUser(request(scopes)).getName()).isEqualTo(USER_ID.toString());
+			discord.verify();
+		}
+	}
+
+	/**
+	 * Tests that a database that can't give a connection or finish the transaction
+	 * fails the login cleanly, in the refusal check as in the recording.
+	 */
+	@Test
+	void transactionFailuresFailLogin() {
+		for (var failure : List.of(new CannotCreateTransactionException("no connection"),
+				new TransactionSystemException("commit failed"), new TransactionTimedOutException("too slow"))) {
+			discord.reset();
+			expect(USER_URI).andRespond(json(user("700000000000000010", false)));
+			expect(GUILDS_URI).andRespond(json("[]"));
+			doThrow(failure).when(userService).recordLogin(any(), any());
+			assertThatThrownBy(() -> service.loadUser(request())).isInstanceOf(OAuth2AuthenticationException.class);
+
+			discord.reset();
+			expect(USER_URI).andRespond(json(user("700000000000000010", false)));
+			expect(GUILDS_URI).andRespond(json("[]"));
+			doThrow(failure).when(userService).signInRefusal(anyLong());
+			assertThatThrownBy(() -> service.loadUser(request())).isInstanceOf(OAuth2AuthenticationException.class);
+			doReturn(Optional.empty()).when(userService).signInRefusal(anyLong());
+		}
 	}
 
 	/**
@@ -361,18 +458,28 @@ class DiscordOAuth2UserServiceTest {
 	}
 
 	/**
-	 * Builds the user request the login filter would pass.
+	 * Builds the user request the login filter would pass, with both scopes.
 	 *
 	 * @return the {@link OAuth2UserRequest}
 	 */
 	private static OAuth2UserRequest request() {
+		return request(Set.of("identify", "guilds"));
+	}
+
+	/**
+	 * Builds the user request the login filter would pass.
+	 *
+	 * @param scopes the token's scopes
+	 * @return the {@link OAuth2UserRequest}
+	 */
+	private static OAuth2UserRequest request(Set<String> scopes) {
 		var registration = ClientRegistration.withRegistrationId("discord").clientId("id").clientSecret("secret")
 				.authorizationGrantType(AuthorizationGrantType.AUTHORIZATION_CODE)
 				.redirectUri("{baseUrl}/api/login/oauth2/code/{registrationId}")
 				.authorizationUri("https://discord.test/oauth2/authorize").tokenUri("https://discord.test/token")
 				.userInfoUri(USER_URI).scope("identify", "guilds").build();
 		return new OAuth2UserRequest(registration, new OAuth2AccessToken(OAuth2AccessToken.TokenType.BEARER, "token",
-				Instant.now(), Instant.now().plusSeconds(60)));
+				Instant.now(), Instant.now().plusSeconds(60), scopes));
 	}
 
 	/**

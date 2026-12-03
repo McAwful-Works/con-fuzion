@@ -19,6 +19,7 @@
 package app.confuzion.backend.controller;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
@@ -30,8 +31,10 @@ import org.springframework.http.HttpStatus;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 import app.confuzion.backend.aspect.GlobalControllerExceptionHandler;
+import jakarta.servlet.DispatcherType;
 import jakarta.servlet.RequestDispatcher;
 import jakarta.servlet.http.HttpServletResponse;
 
@@ -51,8 +54,8 @@ class ErrorControllerMVCTest {
 	 * kept and gets a generic body with a correlation ID.
 	 */
 	@Test
-	void testHandleErrorKeepsDispatchedStatus() {
-		var request = new MockHttpServletRequest();
+	void testHandleErrorKeepsDispatchedStatus() throws Exception {
+		var request = errorDispatch();
 		request.setAttribute(RequestDispatcher.ERROR_STATUS_CODE, 404);
 
 		var response = errorControllerMVC.handleError(request, new MockHttpServletResponse());
@@ -69,8 +72,8 @@ class ErrorControllerMVCTest {
 	 * doesn't carry the exception's message.
 	 */
 	@Test
-	void testHandleErrorWithExceptionAndNoStatus() {
-		var request = new MockHttpServletRequest();
+	void testHandleErrorWithExceptionAndNoStatus() throws Exception {
+		var request = errorDispatch();
 		request.setAttribute(RequestDispatcher.ERROR_EXCEPTION, new IllegalStateException("valkey host 10.0.0.9"));
 
 		var response = errorControllerMVC.handleError(request, new MockHttpServletResponse());
@@ -79,6 +82,34 @@ class ErrorControllerMVCTest {
 		assertThat(response.getBody()).isNotNull();
 		assertThat(response.getBody().body().errorMessage()).isEqualTo("Internal Server Error");
 		assertThat(response.getBody().toString()).doesNotContain("valkey");
+	}
+
+	/**
+	 * Tests that a client's own request for {@code /error} is a 404, like a path
+	 * that isn't mapped.
+	 */
+	@Test
+	void testDirectRequestIsNotFound() {
+		var request = new MockHttpServletRequest("GET", "/error");
+
+		assertThatThrownBy(() -> errorControllerMVC.handleError(request, new MockHttpServletResponse()))
+				.isInstanceOf(NoResourceFoundException.class);
+	}
+
+	/**
+	 * Tests that an error after the response was committed, for which Tomcat
+	 * includes {@code /error} instead of forwarding to it, is still handled as an
+	 * error: logged, with nothing more to send.
+	 */
+	@Test
+	void testErrorOverCommittedResponse() throws Exception {
+		var request = new MockHttpServletRequest("GET", "/error");
+		request.setDispatcherType(DispatcherType.INCLUDE);
+		request.setAttribute(RequestDispatcher.ERROR_EXCEPTION, new IllegalStateException("failed late"));
+		var response = new MockHttpServletResponse();
+		response.setCommitted(true);
+
+		assertThat(errorControllerMVC.handleError(request, response)).isNull();
 	}
 
 	/**
@@ -98,13 +129,26 @@ class ErrorControllerMVCTest {
 			chain.doFilter(request, response);
 		}).build();
 
-		mockMvc.perform(get("/error").requestAttr(RequestDispatcher.ERROR_STATUS_CODE, 500)
-				.requestAttr(RequestDispatcher.ERROR_EXCEPTION, new IllegalStateException("valkey host 10.0.0.9")))
-				.andExpect(status().isInternalServerError())
+		mockMvc.perform(get("/error").with(request -> {
+			request.setDispatcherType(DispatcherType.ERROR);
+			return request;
+		}).requestAttr(RequestDispatcher.ERROR_STATUS_CODE, 500).requestAttr(RequestDispatcher.ERROR_EXCEPTION,
+				new IllegalStateException("valkey host 10.0.0.9"))).andExpect(status().isInternalServerError())
 				.andExpect(content().contentTypeCompatibleWith("application/json"))
 				.andExpect(header().string("Cache-Control", "no-store"))
 				.andExpect(jsonPath("$.responseType").value("ERROR"))
 				.andExpect(jsonPath("$.body.errorType").value("INTERNAL_SERVER_ERROR"))
 				.andExpect(jsonPath("$.body.correlationId").isNotEmpty());
+	}
+
+	/**
+	 * Builds the request the container dispatches to {@code /error}.
+	 *
+	 * @return the {@link MockHttpServletRequest}
+	 */
+	private static MockHttpServletRequest errorDispatch() {
+		var request = new MockHttpServletRequest();
+		request.setDispatcherType(DispatcherType.ERROR);
+		return request;
 	}
 }

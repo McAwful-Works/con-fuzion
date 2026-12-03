@@ -28,23 +28,33 @@ import java.net.http.HttpRequest.BodyPublishers;
 import java.net.http.HttpResponse;
 import java.net.http.HttpResponse.BodyHandlers;
 import java.nio.charset.StandardCharsets;
+import java.sql.Connection;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Base64;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeSet;
 import java.util.UUID;
+
+import javax.sql.DataSource;
 
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.context.ApplicationContext;
 import org.springframework.context.annotation.Import;
 import org.springframework.data.redis.connection.DataType;
 import org.springframework.data.redis.connection.RedisConnectionFactory;
@@ -53,8 +63,14 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.session.data.redis.RedisIndexedSessionRepository;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.web.servlet.HandlerMapping;
+import org.springframework.web.servlet.function.support.RouterFunctionMapping;
+import org.springframework.web.servlet.handler.AbstractHandlerMethodMapping;
+import org.springframework.web.servlet.handler.AbstractUrlHandlerMapping;
+import org.springframework.web.servlet.mvc.method.RequestMappingInfo;
 
 import com.jayway.jsonpath.JsonPath;
+import com.zaxxer.hikari.HikariDataSource;
 
 import app.confuzion.backend.DiscordStub;
 import app.confuzion.backend.TestcontainersConfiguration;
@@ -70,7 +86,7 @@ import app.confuzion.backend.TestcontainersConfiguration;
 @Tag("integration")
 @SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT, properties = {
 		"con-fuzion.admin.bootstrap-discord-ids=" + SecurityConfigIntegrationTest.ADMIN_ID,
-		"con-fuzion.rate-limiter.token.capacity=10000" })
+		"con-fuzion.rate-limiter.token.capacity=10000", "spring.datasource.hikari.connection-timeout=2000" })
 @Import(TestcontainersConfiguration.class)
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class SecurityConfigIntegrationTest {
@@ -185,6 +201,25 @@ class SecurityConfigIntegrationTest {
 			new AdminEndpoint("GET", "/api/admin/users/5b1d0c7e-2a4f-4e6b-8d9c-1f3a5e7b9d20", null, null, 403));
 
 	/**
+	 * The Content-Security-Policy the app must send, written out here so loosening
+	 * the app's own fails.
+	 */
+	private static final String CONTENT_SECURITY_POLICY = "default-src 'self'; "
+			+ "img-src 'self' https://cdn.discordapp.com; connect-src 'self'; object-src 'none'; base-uri 'self'; "
+			+ "frame-ancestors 'none'";
+
+	/**
+	 * The Permissions-Policy the app must send, written out for the same reason.
+	 */
+	private static final String PERMISSIONS_POLICY = "camera=(self), geolocation=(), microphone=()";
+
+	/**
+	 * Every mapping outside {@code /api} that answers without a session: the SPA,
+	 * and {@code /error}, which is a 404 when asked for directly.
+	 */
+	private static final List<String> PUBLIC_MAPPINGS = List.of("/", "/**", "/assets/**", "/error");
+
+	/**
 	 * The stub Discord.
 	 */
 	private static final DiscordStub DISCORD = new DiscordStub();
@@ -225,6 +260,18 @@ class SecurityConfigIntegrationTest {
 	private JdbcTemplate jdbcTemplate;
 
 	/**
+	 * The {@link ApplicationContext}, to read the mappings.
+	 */
+	@Autowired
+	private ApplicationContext applicationContext;
+
+	/**
+	 * The {@link DataSource}, to run it out of connections.
+	 */
+	@Autowired
+	private DataSource dataSource;
+
+	/**
 	 * Points the Discord provider at the stub.
 	 *
 	 * @param registry the {@link DynamicPropertyRegistry}
@@ -258,8 +305,8 @@ class SecurityConfigIntegrationTest {
 
 	/**
 	 * Tests the security headers on an API response, the SPA shell, a deep link and
-	 * a hashed asset (which keeps its long-lived cache header), that the SPA
-	 * answers HEAD, and that the API docs need a session.
+	 * a hashed asset (which keeps its long-lived cache header), and that the SPA
+	 * answers HEAD.
 	 */
 	@Test
 	void securityHeadersOnApiAndSpa() throws Exception {
@@ -271,19 +318,82 @@ class SecurityConfigIntegrationTest {
 		assertThat(asset.statusCode()).isEqualTo(200);
 		assertThat(asset.headers().firstValue("Cache-Control")).hasValue("max-age=31536000, public, immutable");
 		assertThat(send("HEAD", "/onboarding", null, null).statusCode()).isEqualTo(200);
-		assertThat(send("GET", "/v3/api-docs", null, null).statusCode()).isEqualTo(401);
 
 		for (var response : List.of(send("GET", "/api/me", null, null), spa, send("GET", "/onboarding", null, null),
 				asset)) {
 			var headers = response.headers();
-			assertThat(headers.firstValue("Content-Security-Policy")).hasValue(SecurityConfig.CONTENT_SECURITY_POLICY);
+			assertThat(headers.firstValue("Content-Security-Policy")).hasValue(CONTENT_SECURITY_POLICY);
 			assertThat(headers.firstValue("Strict-Transport-Security"))
 					.hasValue("max-age=31536000 ; includeSubDomains");
 			assertThat(headers.firstValue("X-Content-Type-Options")).hasValue("nosniff");
 			assertThat(headers.firstValue("Referrer-Policy")).hasValue("strict-origin-when-cross-origin");
-			assertThat(headers.firstValue("Permissions-Policy")).hasValue(SecurityConfig.PERMISSIONS_POLICY);
+			assertThat(headers.firstValue("Permissions-Policy")).hasValue(PERMISSIONS_POLICY);
 			assertThat(headers.firstValue("X-Frame-Options")).hasValue("DENY");
 		}
+	}
+
+	/**
+	 * Tests that every mapping outside {@code /api}, springdoc's included, needs a
+	 * session unless it is in {@link #PUBLIC_MAPPINGS}, and that the API docs
+	 * answer with one. It reads the mappings from the running app, so a new one
+	 * can't become public unnoticed.
+	 */
+	@Test
+	void mappingsOutsideApiNeedASession() throws Exception {
+		var patterns = new TreeSet<String>();
+		for (var mapping : applicationContext.getBeansOfType(HandlerMapping.class).values()) {
+			if (mapping instanceof AbstractHandlerMethodMapping<?> methods)
+				methods.getHandlerMethods().keySet()
+						.forEach(info -> patterns.addAll(((RequestMappingInfo) info).getPatternValues()));
+			else if (mapping instanceof AbstractUrlHandlerMapping urls) {
+				patterns.addAll(urls.getHandlerMap().keySet());
+				// "/" is kept apart from the rest.
+				if (urls.getRootHandler() != null)
+					patterns.add("/");
+				assertThat(urls.getDefaultHandler()).isNull();
+			} else
+				assertThat(mapping).isInstanceOfSatisfying(RouterFunctionMapping.class,
+						routes -> assertThat(routes.getRouterFunction()).isNull());
+		}
+		patterns.removeIf(pattern -> pattern.startsWith("/api/"));
+		assertThat(patterns).containsAll(PUBLIC_MAPPINGS).contains("/v3/api-docs", "/v3/api-docs.yaml",
+				"/v3/api-docs/swagger-config", "/swagger-ui.html", "/swagger-ui/**");
+		patterns.removeAll(PUBLIC_MAPPINGS);
+
+		for (var pattern : patterns) {
+			var path = pattern.replace("**", "index.html").replace("*", "x");
+			assertThat(send("GET", path, null, null).statusCode()).as("GET " + path).isEqualTo(401);
+			assertThat(send("HEAD", path, null, null).statusCode()).as("HEAD " + path).isEqualTo(401);
+		}
+		assertError(send("GET", "/v3/api-docs.yaml", null, null), 401, "UNAUTHORIZED");
+
+		DISCORD.reset("100000000000000011", "docs_reader", false);
+		var session = login().session();
+		for (var path : List.of("/v3/api-docs", "/v3/api-docs.yaml", "/swagger-ui/index.html"))
+			assertThat(send("GET", path, session, null).statusCode()).as(path).isEqualTo(200);
+	}
+
+	/**
+	 * Tests that {@code /error}, asked for directly, is a 404 in the envelope with
+	 * nothing logged at ERROR, signed in or not.
+	 *
+	 * @param output the captured log
+	 */
+	@Test
+	@ExtendWith(OutputCaptureExtension.class)
+	void errorAskedForDirectlyIsNotFound(CapturedOutput output) throws Exception {
+		DISCORD.reset("100000000000000012", "error_reader", false);
+		var session = login().session();
+		var get = send("GET", "/error", null, null);
+		var signedIn = send("GET", "/error", session, null);
+		var head = send("HEAD", "/error", null, null);
+
+		assertError(get, 404, "NOT_FOUND");
+		assertError(signedIn, 404, "NOT_FOUND");
+		assertThat(head.statusCode()).isEqualTo(404);
+		for (var response : List.of(get, signedIn, head))
+			assertThat(output.getAll()).contains(response.headers().firstValue("X-Correlation-Id").orElseThrow());
+		assertThat(output.getAll()).doesNotContain(" ERROR ");
 	}
 
 	/**
@@ -367,6 +477,132 @@ class SecurityConfigIntegrationTest {
 
 		assertThat(login.location()).isEqualTo("/welcome?login=failed");
 		assertThat(send("GET", "/api/me", login.session(), null).statusCode()).isEqualTo(401);
+	}
+
+	/**
+	 * Tests that a Discord that accepts the token exchange and never answers fails
+	 * the login within about the timeout.
+	 */
+	@Test
+	void unansweredTokenExchangeFailsLogin() throws Exception {
+		DISCORD.reset("100000000000000031", "token_waiter", false);
+		DISCORD.leaveNextTokenUnanswered();
+
+		var start = Instant.now();
+		var login = login();
+
+		assertThat(login.location()).isEqualTo("/welcome?login=failed");
+		assertThat(Duration.between(start, Instant.now())).isBetween(Duration.ofSeconds(4), Duration.ofSeconds(10));
+		assertThat(send("GET", "/api/me", login.session(), null).statusCode()).isEqualTo(401);
+	}
+
+	/**
+	 * Tests that an error, a redirect (which must not be followed, or the code and
+	 * the client secret would go along) or an answer that can't be read on the
+	 * token exchange fails the login.
+	 */
+	@Test
+	void failedTokenExchangeFailsLogin() throws Exception {
+		DISCORD.reset("100000000000000036", "no_token", false);
+		DISCORD.queueTokenReply(400, "{\"error\":\"invalid_grant\"}", Map.of());
+		DISCORD.queueTokenReply(401, "{\"error\":\"invalid_client\"}", Map.of("WWW-Authenticate", "Bearer"));
+		DISCORD.queueTokenReply(500, "", Map.of());
+		DISCORD.queueTokenReply(307, "", Map.of("Location", DISCORD.tokenUri()));
+		DISCORD.queueTokenReply(200, "{}", Map.of());
+		DISCORD.queueTokenReply(200, "<html>", Map.of());
+		for (var i = 0; i < 6; i++)
+			assertThat(login().location()).as("reply %d", i).isEqualTo("/welcome?login=failed");
+
+		assertThat(login().location()).isEqualTo("/onboarding");
+	}
+
+	/**
+	 * Tests that a sign-in whose token doesn't include the {@code guilds} scope
+	 * fails, creates no account, and never asks for the servers.
+	 */
+	@Test
+	void signInWithoutGuildsScopeFails() throws Exception {
+		for (var scope : List.of("identify", "identify guilds.join", "identify guilds.members.read")) {
+			DISCORD.reset("100000000000000032", "no_guilds", false);
+			DISCORD.setScope(scope);
+
+			var login = login();
+
+			assertThat(login.location()).as(scope).isEqualTo("/welcome?login=failed");
+			assertThat(send("GET", "/api/me", login.session(), null).statusCode()).isEqualTo(401);
+			assertThat(DISCORD.guildCalls()).isZero();
+			assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM app_user WHERE discord_id = ?", Long.class,
+					100000000000000032L)).isZero();
+		}
+	}
+
+	/**
+	 * Tests that a sign-in that has the {@code guilds} scope works however Discord
+	 * lists it: in another order, with more scopes, or not at all (the guild call
+	 * decides).
+	 */
+	@Test
+	void signInWithGuildsScopeWorksHoweverItIsListed() throws Exception {
+		for (var scope : Arrays.asList("guilds identify", "email guilds connections identify", "guilds", null)) {
+			DISCORD.reset("100000000000000033", "has_guilds", false, "200000000000000033", "Granted Con");
+			DISCORD.setScope(scope);
+
+			var login = login();
+
+			assertThat(login.location()).as(scope).isNotEqualTo("/welcome?login=failed");
+			assertThat(names(login.session())).containsExactly("Granted Con");
+		}
+	}
+
+	/**
+	 * Tests that a guild list that answers 401, 403 or another client error, also
+	 * after a {@code 429}, fails the login and leaves the stored servers alone,
+	 * while a server error keeps the last known servers.
+	 */
+	@Test
+	void refusedGuildListFailsLogin() throws Exception {
+		DISCORD.reset("100000000000000034", "guilds_refused", false, "200000000000000034", "Kept Con");
+		login();
+
+		for (var status : List.of(401, 403, 404)) {
+			for (var rateLimitedFirst : List.of(false, true)) {
+				if (rateLimitedFirst)
+					DISCORD.queueGuildRateLimit(0.01);
+				DISCORD.queueGuildFailure(status);
+				var refused = login();
+				assertThat(refused.location()).as("%s", status).isEqualTo("/welcome?login=failed");
+				assertThat(send("GET", "/api/me", refused.session(), null).statusCode()).isEqualTo(401);
+			}
+		}
+
+		DISCORD.queueGuildFailure(500);
+		var kept = login();
+		assertThat(kept.location()).isEqualTo("/");
+		assertThat(names(kept.session())).containsExactly("Kept Con");
+	}
+
+	/**
+	 * Tests that a login while the database has no connection to give (here, all of
+	 * them are taken) ends on the sign-in page, not in a 500.
+	 */
+	@Test
+	void databaseWithNoConnectionFailsLogin() throws Exception {
+		DISCORD.reset("100000000000000035", "no_connection", false);
+		var pool = dataSource.unwrap(HikariDataSource.class);
+		var taken = new ArrayList<Connection>();
+		Login login;
+		try {
+			for (var i = 0; i < pool.getMaximumPoolSize(); i++)
+				taken.add(pool.getConnection());
+			login = login();
+		} finally {
+			for (var connection : taken)
+				connection.close();
+		}
+
+		assertThat(login.location()).isEqualTo("/welcome?login=failed");
+		assertThat(send("GET", "/api/me", login.session(), null).statusCode()).isEqualTo(401);
+		assertThat(login().location()).isEqualTo("/onboarding");
 	}
 
 	/**
@@ -1082,8 +1318,9 @@ class SecurityConfigIntegrationTest {
 	 */
 	private HttpResponse<String> send(String method, String path, String cookies, String body, String... headers)
 			throws Exception {
-		var request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path)).method(method,
-				body == null ? BodyPublishers.noBody() : BodyPublishers.ofString(body));
+		var request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path))
+				.timeout(Duration.ofSeconds(30))
+				.method(method, body == null ? BodyPublishers.noBody() : BodyPublishers.ofString(body));
 		if (body != null)
 			request.header("Content-Type", "application/json");
 		if (cookies != null)
