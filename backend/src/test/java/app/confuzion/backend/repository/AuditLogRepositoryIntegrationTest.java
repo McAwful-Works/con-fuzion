@@ -167,9 +167,9 @@ class AuditLogRepositoryIntegrationTest {
 		var third = auditLogRepository.insert(actor, Action.EVENT_UNHIDDEN, TargetType.EVENT,
 				UUID.randomUUID().toString(), null);
 
-		assertThat(auditLogRepository.findPage(null, 2)).extracting(AuditEntryResponse::id).containsExactly(third,
-				second);
-		var older = auditLogRepository.findPage(third, 2);
+		assertThat(auditLogRepository.findPage(actor, null, 2)).extracting(AuditEntryResponse::id)
+				.containsExactly(third, second);
+		var older = auditLogRepository.findPage(actor, third, 2);
 		assertThat(older).extracting(AuditEntryResponse::id).containsExactly(second, first);
 		assertThat(older.get(0).actorId()).isNull();
 		assertThat(older.get(0).targetId()).isEqualTo("81384788765712384");

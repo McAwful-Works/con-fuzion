@@ -44,6 +44,7 @@ import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
 import org.springframework.security.oauth2.core.http.converter.OAuth2AccessTokenResponseHttpMessageConverter;
 import org.springframework.security.oauth2.core.user.OAuth2User;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.access.intercept.AuthorizationFilter;
 import org.springframework.security.web.authentication.logout.HttpStatusReturningLogoutSuccessHandler;
 import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
 import org.springframework.security.web.csrf.CsrfFilter;
@@ -54,6 +55,7 @@ import org.springframework.security.web.savedrequest.NullRequestCache;
 import org.springframework.security.web.util.matcher.AnyRequestMatcher;
 import org.springframework.web.client.RestClient;
 
+import app.confuzion.backend.repository.UserRoleRepository;
 import app.confuzion.backend.service.DiscordOAuth2UserService;
 import jakarta.servlet.DispatcherType;
 import jakarta.servlet.Filter;
@@ -67,7 +69,9 @@ import tools.jackson.databind.json.JsonMapper;
  * <ul>
  * <li>Deny by default. {@code /api/admin} routes need MODERATOR or ADMIN, as
  * listed, and the rest of {@code /api/admin} is denied: signed out is a 401,
- * signed in without the role a 403 (D-015).</li>
+ * signed in without the role a 403 (D-015). A session's MODERATOR or ADMIN
+ * counts only while {@code user_role} still holds it
+ * ({@link StoredRolesFilter}).</li>
  * <li>Public: health, the OAuth endpoints, and {@code GET} or {@code HEAD} of
  * anything outside {@code /api} except the API docs. That is only ever the SPA
  * (its shell, assets and deep links), and {@code /error}, which answers a
@@ -152,6 +156,8 @@ public class SecurityConfig {
 	 * @param http                         the {@link HttpSecurity}
 	 * @param clientRegistrationRepository the {@link ClientRegistrationRepository}
 	 * @param userService                  the {@link DiscordOAuth2UserService}
+	 * @param userRoleRepository           the {@link UserRoleRepository}, to check
+	 *                                     a session's roles
 	 * @param jsonMapper                   the {@link JsonMapper}, for the
 	 *                                     maintenance response
 	 * @param maintenance                  whether maintenance mode is on
@@ -162,7 +168,8 @@ public class SecurityConfig {
 	@Bean
 	SecurityFilterChain securityFilterChain(HttpSecurity http,
 			ClientRegistrationRepository clientRegistrationRepository, DiscordOAuth2UserService userService,
-			JsonMapper jsonMapper, @Value("${con-fuzion.maintenance:false}") boolean maintenance) throws Exception {
+			UserRoleRepository userRoleRepository, JsonMapper jsonMapper,
+			@Value("${con-fuzion.maintenance:false}") boolean maintenance) throws Exception {
 		var authorizationRequestResolver = new DefaultOAuth2AuthorizationRequestResolver(clientRegistrationRepository,
 				AUTHORIZATION_BASE_URI);
 		authorizationRequestResolver
@@ -216,6 +223,8 @@ public class SecurityConfig {
 						.logoutSuccessHandler(new HttpStatusReturningLogoutSuccessHandler(HttpStatus.NO_CONTENT)))
 				.csrf(csrf -> csrf.spa().csrfTokenRepository(csrfTokenRepository))
 				.addFilterAfter(loadCsrfToken(), CsrfFilter.class)
+				// Authorization, and everything after it, sees only the roles still stored.
+				.addFilterBefore(new StoredRolesFilter(userRoleRepository), AuthorizationFilter.class)
 				.requestCache(cache -> cache.requestCache(new NullRequestCache()))
 				.exceptionHandling(exceptions -> exceptions.authenticationEntryPoint(
 						(request, response, e) -> response.sendError(HttpStatus.UNAUTHORIZED.value())))

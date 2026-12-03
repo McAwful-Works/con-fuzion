@@ -138,7 +138,7 @@ class ModerationControllerIntegrationTest {
 		var host = fixtures.user("Host");
 		var attendee = fixtures.user("Attendee");
 		var viewer = fixtures.user("Viewer");
-		var moderator = fixtures.user("Moderator");
+		var moderator = moderator("Moderator");
 		var event = fixtures.rsvpEvent(host, null, "now() + interval '1 day'", "NULL");
 		fixtures.audience(event.id(), "USER", null, null, attendee);
 		fixtures.audience(event.id(), "USER", null, null, viewer);
@@ -206,7 +206,7 @@ class ModerationControllerIntegrationTest {
 	@Test
 	void moderatorSeesAReportedEvent() throws Exception {
 		var host = fixtures.user("Host");
-		var moderator = fixtures.user("Moderator");
+		var moderator = moderator("Moderator");
 		var event = fixtures.rsvpEvent(host, null, "now() + interval '1 day'", "NULL");
 		var path = "/api/events/" + event.publicId();
 		assertThat(status(get(path).with(as(moderator, "ROLE_MODERATOR")))).isEqualTo(404);
@@ -221,7 +221,7 @@ class ModerationControllerIntegrationTest {
 		assertThat(status(get(path).with(login(fixtures.user("Stranger"))))).isEqualTo(404);
 
 		var blocking = fixtures.rsvpEvent(host, null, "now() + interval '1 day'", "NULL");
-		var blocked = fixtures.user("Blocked moderator");
+		var blocked = moderator("Blocked moderator");
 		jdbcTemplate.update("INSERT INTO rsvp (event_id, user_id, status) VALUES (?, ?, 'REMOVED')", blocking.id(),
 				blocked);
 		fixtures.block(host, blocked);
@@ -236,6 +236,38 @@ class ModerationControllerIntegrationTest {
 	}
 
 	/**
+	 * Tests that the moderator's view of an event and its spots (D-015 rule 8)
+	 * needs the role to be stored still (#216): with MODERATOR or ADMIN in the
+	 * session and in {@code user_role}, a reported event and a hidden one open;
+	 * once the role is revoked, with the session left as it was, both are the usual
+	 * 404 a plain user gets.
+	 */
+	@Test
+	void revokedModeratorSeesNoModeratedEvent() throws Exception {
+		var host = fixtures.user("Host");
+		var reported = fixtures.rsvpEvent(host, null, "now() + interval '1 day'", "NULL");
+		report(reported, fixtures.user("Reporter"));
+		var hidden = fixtures.rsvpEvent(host, null, "now() + interval '1 day'", "NULL");
+		jdbcTemplate.update("UPDATE event SET hidden_by_moderation = true, moderation_reason = 'Earlier' WHERE id = ?",
+				hidden.id());
+		var paths = new ArrayList<String>();
+		for (var event : List.of(reported, hidden))
+			for (var read : List.of("", "/spots"))
+				paths.add("/api/events/" + event.publicId() + read);
+
+		for (var role : List.of("MODERATOR", "ADMIN")) {
+			var moderator = fixtures.user(role);
+			jdbcTemplate.update("INSERT INTO user_role (user_id, role) VALUES (?, ?)", moderator, role);
+			for (var path : paths)
+				assertThat(status(get(path).with(as(moderator, "ROLE_" + role)))).as(role + " " + path).isEqualTo(200);
+			jdbcTemplate.update("DELETE FROM user_role WHERE user_id = ?", moderator);
+			for (var path : paths)
+				assertThat(status(get(path).with(as(moderator, "ROLE_" + role)))).as("revoked " + role + " " + path)
+						.isEqualTo(404);
+		}
+	}
+
+	/**
 	 * Tests that a moderator and an admin who can see the event anyway (they're in
 	 * its audience) get the reason only while it's hidden (D-015 rule 10): null
 	 * before the hide, also once it's reported and so under moderation, and null
@@ -244,7 +276,7 @@ class ModerationControllerIntegrationTest {
 	@Test
 	void hiddenReasonIsOnlyThereWhileTheEventIsHidden() throws Exception {
 		var host = fixtures.user("Host");
-		var moderator = fixtures.user("Moderator");
+		var moderator = moderator("Moderator");
 		var event = fixtures.rsvpEvent(host, null, "now() + interval '1 day'", "NULL");
 		fixtures.audience(event.id(), "USER", null, null, moderator);
 		var readers = List.of(login(host), as(moderator, "ROLE_MODERATOR"), as(moderator, "ROLE_ADMIN"));
@@ -274,14 +306,14 @@ class ModerationControllerIntegrationTest {
 		var host = fixtures.user("Host");
 		var reporter = fixtures.user("Reporter");
 		var attendee = fixtures.user("Attendee");
-		var moderator = fixtures.user("Moderator");
+		var moderator = moderator("Moderator");
 		var event = fixtures.rsvpEvent(host, null, "now() + interval '1 day'", "NULL");
 		for (var user : List.of(reporter, attendee, moderator))
 			fixtures.audience(event.id(), "USER", null, null, user);
 		confirm(event, attendee);
 		confirm(event, moderator);
 		report(event, reporter);
-		assertThat(status(hide(event).with(as(fixtures.user("Hider"), "ROLE_MODERATOR")))).isEqualTo(204);
+		assertThat(status(hide(event).with(as(moderator("Hider"), "ROLE_MODERATOR")))).isEqualTo(204);
 
 		var path = "/api/events/" + event.publicId();
 		var others = new LinkedHashMap<String, UUID>();
@@ -337,7 +369,7 @@ class ModerationControllerIntegrationTest {
 				waitlisted);
 		assertThat(notificationRepository.findEventsToRemind(Duration.ofHours(1))).contains(event.id());
 
-		assertThat(status(hide(event).with(as(fixtures.user("Moderator"), "ROLE_MODERATOR")))).isEqualTo(204);
+		assertThat(status(hide(event).with(as(moderator("Moderator"), "ROLE_MODERATOR")))).isEqualTo(204);
 
 		assertThat(notificationRepository.findEventsToRemind(Duration.ofHours(1))).doesNotContain(event.id());
 		assertThat(
@@ -356,7 +388,7 @@ class ModerationControllerIntegrationTest {
 		assertThat(notifications(attendee)).as("the removal, and no change")
 				.containsExactly("RSVP_REMOVED " + event.id() + " {\"eventTitle\": \"Seeded\"}");
 
-		assertThat(status(unhide(event).with(as(fixtures.user("Moderator"), "ROLE_MODERATOR")))).isEqualTo(204);
+		assertThat(status(unhide(event).with(as(moderator("Moderator"), "ROLE_MODERATOR")))).isEqualTo(204);
 		assertThat(fixtures.rsvpStatus(event.id(), waitlisted)).isEqualTo("OFFERED");
 		assertThat(fixtures.confirmedCount(event.id())).isEqualTo(2);
 		assertThat(notifications(waitlisted)).singleElement().asString().startsWith("SPOT_OFFERED " + event.id());
@@ -372,7 +404,7 @@ class ModerationControllerIntegrationTest {
 	void moderatorCancelTellsAttendeesAndTheHostTheReason() throws Exception {
 		var host = fixtures.user("Host");
 		var attendee = fixtures.user("Attendee");
-		var moderator = fixtures.user("Moderator");
+		var moderator = moderator("Moderator");
 		var event = fixtures.rsvpEvent(host, null, "now() + interval '1 day'", "NULL");
 		confirm(event, attendee);
 		jdbcTemplate.update("UPDATE event SET hidden_by_moderation = true, moderation_reason = 'Earlier' WHERE id = ?",
@@ -453,6 +485,20 @@ class ModerationControllerIntegrationTest {
 		}
 		assertThat(status(post("/api/admin/events/" + event.publicId() + "/unhide").with(as(admin, "ROLE_ADMIN"))))
 				.as("no CSRF token").isEqualTo(403);
+	}
+
+	/**
+	 * Creates a user who holds MODERATOR and ADMIN, so a session may sign in with
+	 * either: a session's role counts only while it's stored (#216).
+	 *
+	 * @param name the display name
+	 * @return the user ID
+	 */
+	private UUID moderator(String name) {
+		var userId = fixtures.user(name);
+		for (var role : List.of("MODERATOR", "ADMIN"))
+			jdbcTemplate.update("INSERT INTO user_role (user_id, role) VALUES (?, ?)", userId, role);
+		return userId;
 	}
 
 	/**

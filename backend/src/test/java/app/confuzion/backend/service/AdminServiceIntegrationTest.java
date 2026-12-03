@@ -180,7 +180,7 @@ class AdminServiceIntegrationTest {
 	@Test
 	void badCursorsAreInvalidInput() {
 		for (var cursor : List.of("AAAA", "MA", "LTE"))
-			assertThatThrownBy(() -> adminService.getAudit(cursor, 20)).as(cursor)
+			assertThatThrownBy(() -> adminService.getAudit(UUID.randomUUID(), cursor, 20)).as(cursor)
 					.isInstanceOf(InvalidInputException.class);
 	}
 

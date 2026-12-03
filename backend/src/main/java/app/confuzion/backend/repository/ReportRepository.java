@@ -48,9 +48,9 @@ import app.confuzion.backend.model.record.ResolveReportRequest.Resolution;
 public class ReportRepository {
 	/**
 	 * Whether report {@code r} is about neither the viewer {@code :viewer} nor an
-	 * event they host.
+	 * event they host. The audit log uses it too, for the rows about reports.
 	 */
-	private static final String NOT_ABOUT_VIEWER = """
+	static final String NOT_ABOUT_VIEWER = """
 			NOT (r.target_type = 'USER' AND r.target_id = :viewer)
 			AND NOT (r.target_type = 'EVENT' AND EXISTS (SELECT 1 FROM event h
 				WHERE h.public_id = r.target_id AND h.host_id = :viewer))""";
