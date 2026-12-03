@@ -35,6 +35,7 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.NoSuchElementException;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 
@@ -46,15 +47,20 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.OAuth2LoginRequestPostProcessor;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.web.context.WebApplicationContext;
 
 import com.jayway.jsonpath.JsonPath;
 
 import app.confuzion.backend.TestcontainersConfiguration;
+import app.confuzion.backend.model.record.GrantedRole;
+import app.confuzion.backend.service.AdminService;
+import app.confuzion.backend.service.AdminUserService;
 import app.confuzion.backend.service.RsvpService;
 
 /**
@@ -93,6 +99,24 @@ class AdminUserControllerIntegrationTest {
 	 */
 	@Autowired
 	private RsvpService rsvpService;
+
+	/**
+	 * The {@link AdminUserService}, for its own re-checks of the actor.
+	 */
+	@Autowired
+	private AdminUserService adminUserService;
+
+	/**
+	 * The {@link AdminService}, for a role change held open.
+	 */
+	@Autowired
+	private AdminService adminService;
+
+	/**
+	 * The {@link PlatformTransactionManager}, to hold a transaction open.
+	 */
+	@Autowired
+	private PlatformTransactionManager transactionManager;
 
 	/**
 	 * The {@link MockMvc}, with the security filter chain.
@@ -221,13 +245,18 @@ class AdminUserControllerIntegrationTest {
 		assertThat(errorType(suspend(asAdmin, target, Instant.now().plus(Duration.ofDays(366))), 400))
 				.isEqualTo("BAD_REQUEST");
 		assertThat(errorType(suspend(asAdmin, UUID.randomUUID(), until), 404)).isEqualTo("NOT_FOUND");
-		// A session that still says MODERATOR after the role was revoked.
+		// A session that still says MODERATOR after the role was revoked is refused
+		// before the route (#216), and the service re-checks the stored role itself,
+		// for a revoke that lands while it waits for the target's lock.
 		var revoked = fixtures.user("Revoked");
-		assertThat(errorType(suspend(as(revoked, "ROLE_MODERATOR"), target, until), 403)).isEqualTo("FORBIDDEN");
+		assertThat(status(suspend(as(revoked, "ROLE_MODERATOR"), target, until))).isEqualTo(403);
+		assertThat(status(
+				post("/api/admin/users/" + target + "/unsuspend").with(as(revoked, "ROLE_MODERATOR")).with(csrf())))
+				.isEqualTo(403);
+		assertThatThrownBy(() -> adminUserService.suspend(revoked, true, target, until, "Spam"))
+				.isInstanceOf(AccessDeniedException.class);
+		assertThatThrownBy(() -> adminUserService.unsuspend(revoked, target)).isInstanceOf(AccessDeniedException.class);
 		assertThat(suspendedUntil(otherModerator)).isEqualTo(until);
-		assertThat(errorType(
-				post("/api/admin/users/" + target + "/unsuspend").with(as(revoked, "ROLE_MODERATOR")).with(csrf()),
-				403)).isEqualTo("FORBIDDEN");
 		assertThat(suspendedUntil(target)).isEqualTo(later);
 		assertThat(audit(admin)).isEmpty();
 
@@ -338,12 +367,95 @@ class AdminUserControllerIntegrationTest {
 		}
 		var revoked = fixtures.user("Revoked");
 		var plain = Long.toString(discordId(fixtures.user("Plain")));
-		assertThat(errorType(ban(as(revoked, "ROLE_ADMIN"), plain), 403)).isEqualTo("FORBIDDEN");
-		assertThat(errorType(delete("/api/admin/bans/" + noAccount).with(as(revoked, "ROLE_ADMIN")).with(csrf()), 403))
-				.isEqualTo("FORBIDDEN");
+		assertThat(status(ban(as(revoked, "ROLE_ADMIN"), plain))).isEqualTo(403);
+		assertThat(status(delete("/api/admin/bans/" + noAccount).with(as(revoked, "ROLE_ADMIN")).with(csrf())))
+				.isEqualTo(403);
+		var moderator = user("MODERATOR");
+		assertThatThrownBy(() -> adminUserService.ban(moderator, plain, "Spam"))
+				.isInstanceOf(AccessDeniedException.class);
+		assertThatThrownBy(() -> adminUserService.unban(moderator, noAccount))
+				.isInstanceOf(AccessDeniedException.class);
 		assertThat(bans(plain)).isZero();
 		assertThat(bans(noAccount)).isOne();
 		assertThat(errorType(ban(asAdmin, "9999999999999999999"), 400)).isEqualTo("BAD_REQUEST");
+	}
+
+	/**
+	 * Tests that a suspension waits for a role change in progress on the same user
+	 * (the target's row lock that the change takes) and then sees the new role: a
+	 * moderator can't suspend someone who was made a moderator meanwhile (409
+	 * {@code TARGET_HAS_ROLE}), and nothing is suspended.
+	 */
+	@Test
+	void suspensionWaitsForARoleChange() throws Exception {
+		var admin = user("ADMIN");
+		var moderator = user("MODERATOR");
+		var target = fixtures.user("Target");
+		var until = Instant.now().plus(Duration.ofDays(7)).truncatedTo(ChronoUnit.MICROS);
+
+		try (var held = new HeldTransaction(transactionManager, jdbcTemplate,
+				() -> adminService.setRoles(admin, target, Set.of(GrantedRole.MODERATOR)))) {
+			var suspension = held.startWaiting(() -> status(suspend(as(moderator, "ROLE_MODERATOR"), target, until)),
+					1);
+			assertThat(held.commitThen(suspension)).isEqualTo(409);
+		}
+
+		assertThat(suspendedUntil(target)).isNull();
+		assertThat(audit(target)).noneMatch(row -> row.startsWith("USER_SUSPENDED"));
+	}
+
+	/**
+	 * Tests that a role change waits for a suspension in progress on the same user
+	 * (the target's row lock that the suspension takes before its role check), so a
+	 * grant can't land between that check and the suspension. The suspension is
+	 * held after its lock, while it waits to re-check its actor; the grant comes
+	 * after it.
+	 */
+	@Test
+	void roleChangeWaitsForASuspension() throws Exception {
+		var admin = user("ADMIN");
+		var moderator = user("MODERATOR");
+		var target = fixtures.user("Target");
+		var until = Instant.now().plus(Duration.ofDays(7)).truncatedTo(ChronoUnit.MICROS);
+
+		try (var held = new HeldTransaction(transactionManager, jdbcTemplate, () -> jdbcTemplate
+				.queryForList("SELECT role FROM user_role WHERE user_id = ? FOR UPDATE", String.class, moderator))) {
+			var suspension = held.startWaiting(() -> status(suspend(as(moderator, "ROLE_MODERATOR"), target, until)), 1,
+					"user_role");
+			var change = held.startWaiting(() -> adminService.setRoles(admin, target, Set.of(GrantedRole.MODERATOR)),
+					1);
+			assertThat(held.commitThen(change).roles()).containsExactly(GrantedRole.MODERATOR);
+			assertThat(suspension.get()).isEqualTo(204);
+		}
+
+		assertThat(suspendedUntil(target)).isEqualTo(until);
+		assertThat(audit(target)).map(row -> row.substring(0, row.indexOf(' '))).containsExactly("USER_SUSPENDED",
+				"SESSIONS_PURGED", "ROLES_CHANGED", "SESSIONS_PURGED");
+	}
+
+	/**
+	 * Tests that an admin demoted to moderator while their suspension of a
+	 * moderator waits for the target's lock can't finish it: the service re-checks
+	 * that the actor still holds ADMIN, not only some role, after the lock (409
+	 * {@code TARGET_HAS_ROLE}). Their session's ADMIN passed the check at the start
+	 * of the request.
+	 */
+	@Test
+	void suspendingAdminDemotedWhileWaitingIsRefused() throws Exception {
+		var admin = user("ADMIN");
+		var otherAdmin = user("ADMIN");
+		var target = user("MODERATOR");
+		var until = Instant.now().plus(Duration.ofDays(7)).truncatedTo(ChronoUnit.MICROS);
+
+		try (var held = new HeldTransaction(transactionManager, jdbcTemplate, () -> jdbcTemplate
+				.queryForList("SELECT id FROM app_user WHERE id = ? FOR NO KEY UPDATE", UUID.class, target))) {
+			var suspension = held.startWaiting(() -> status(suspend(as(admin, "ROLE_ADMIN"), target, until)), 1);
+			adminService.setRoles(otherAdmin, admin, Set.of(GrantedRole.MODERATOR));
+			assertThat(held.commitThen(suspension)).isEqualTo(409);
+		}
+
+		assertThat(suspendedUntil(target)).isNull();
+		assertThat(audit(target)).isEmpty();
 	}
 
 	/**

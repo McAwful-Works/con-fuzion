@@ -134,6 +134,8 @@ class BadInputIntegrationTest {
 		mockMvc = MockMvcBuilders.webAppContextSetup(webApplicationContext).apply(springSecurity()).build();
 		fixtures = new EventFixtures(jdbcTemplate);
 		me = fixtures.user("Me");
+		for (var role : List.of("MODERATOR", "ADMIN"))
+			jdbcTemplate.update("INSERT INTO user_role (user_id, role) VALUES (?, ?)", me, role);
 	}
 
 	/**
@@ -162,7 +164,6 @@ class BadInputIntegrationTest {
 		for (var action : List.of("hide", "cancel"))
 			assertRefusesNul(204,
 					text -> json(post(event.replace("/api", "/api/admin") + "/" + action), Map.of("reason", text)));
-		jdbcTemplate.update("INSERT INTO user_role (user_id, role) VALUES (?, 'ADMIN')", me);
 		assertRefusesNul(204, text -> json(post("/api/admin/users/" + target + "/suspend"),
 				Map.of("until", Instant.now().plus(1, ChronoUnit.DAYS).toString(), "reason", text)));
 		assertRefusesNul(204,
@@ -288,7 +289,8 @@ class BadInputIntegrationTest {
 	}
 
 	/**
-	 * Signs a request in as the user, with both roles in effect and the CSRF token.
+	 * Signs a request in as the user, with both roles granted and in effect, and
+	 * the CSRF token.
 	 *
 	 * @param request the request
 	 * @return the request

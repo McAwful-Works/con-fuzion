@@ -105,11 +105,28 @@ final class HeldTransaction implements AutoCloseable {
 	 * @throws Exception when the request doesn't wait
 	 */
 	<T> Future<T> startWaiting(Callable<T> request, int waiters) throws Exception {
+		return startWaiting(request, waiters, "app_user");
+	}
+
+	/**
+	 * Starts a request and waits until this many database sessions in all are
+	 * waiting for a row of a table.
+	 *
+	 * @param <T>     the result
+	 * @param request the request
+	 * @param waiters the number of waiters
+	 * @param table   the table, as the waiting statement names it after
+	 *                {@code FROM}
+	 * @return the request's result, once it has one
+	 * @throws Exception when the request doesn't wait
+	 */
+	<T> Future<T> startWaiting(Callable<T> request, int waiters, String table) throws Exception {
 		var future = executor.submit(request);
 		var deadline = Instant.now().plusSeconds(TIMEOUT_SECONDS);
 		while (jdbcTemplate.queryForObject("""
 				SELECT count(*) FROM pg_stat_activity WHERE datname = current_database()
-					AND wait_event_type = 'Lock' AND query LIKE '%FROM app_user WHERE%'""", Long.class) < waiters) {
+					AND wait_event_type = 'Lock' AND query LIKE ?""", Long.class,
+				"%FROM " + table + " WHERE%") < waiters) {
 			assertThat(future).as("a request that should wait for the lock").isNotDone();
 			assertThat(Instant.now()).as("lock waiters").isBefore(deadline);
 			Thread.sleep(10);

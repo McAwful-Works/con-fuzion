@@ -147,16 +147,18 @@ public class AdminService {
 	}
 
 	/**
-	 * Returns a page of the audit log, newest first.
+	 * Returns a page of the audit log, newest first, without the rows about reports
+	 * on the viewer or their events ({@link AuditLogRepository#findPage}).
 	 *
+	 * @param viewer the admin reading the log
 	 * @param cursor the previous page's cursor, or {@code null} for the first page
 	 * @param limit  the most rows to return
 	 * @return the {@link AuditPageResponse}
 	 * @throws InvalidInputException when the cursor isn't one this method issued
 	 */
 	@Transactional(readOnly = true)
-	public AuditPageResponse getAudit(String cursor, int limit) {
-		var items = auditLogRepository.findPage(cursor == null ? null : decode(cursor), limit + 1);
+	public AuditPageResponse getAudit(UUID viewer, String cursor, int limit) {
+		var items = auditLogRepository.findPage(viewer, cursor == null ? null : decode(cursor), limit + 1);
 		if (items.size() <= limit)
 			return new AuditPageResponse(items, null);
 		var page = items.subList(0, limit);

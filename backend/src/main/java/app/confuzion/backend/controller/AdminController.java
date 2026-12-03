@@ -141,12 +141,13 @@ public class AdminController {
 	 */
 	@GetMapping("/audit")
 	@Operation(summary = "Read the audit log (ADMIN)", description = "Newest first. Every moderator and admin "
-			+ "action, refused sign-in, role change and session purge. Nothing is ever changed or removed.")
+			+ "action, refused sign-in, role change and session purge. Nothing is ever changed or removed. A report's "
+			+ "resolution is left out for the admin it is about, or who hosts the reported event.")
 	@ApiResponse(responseCode = "200", description = "OK")
 	@ApiResponse(responseCode = "400", description = "A cursor that this endpoint didn't issue, or a limit out of range.")
 	public ResponseRecord<AuditPageResponse> getAudit(@Parameter(hidden = true) Authentication authentication,
 			@Parameter(description = "The previous page's nextCursor. Opaque.") @RequestParam(required = false) @Size(max = 200) @Pattern(regexp = "^[A-Za-z0-9_-]+$") String cursor,
 			@Parameter(description = "Rows per page, 1 to 50") @RequestParam(defaultValue = "20") @Min(1) @Max(50) int limit) {
-		return new ResponseRecord<>(adminService.getAudit(cursor, limit));
+		return new ResponseRecord<>(adminService.getAudit(HttpUtil.userId(authentication), cursor, limit));
 	}
 }

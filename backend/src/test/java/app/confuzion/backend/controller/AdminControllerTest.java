@@ -100,7 +100,7 @@ class AdminControllerTest {
 		var roles = new RolesResponse(List.of(GrantedRole.MODERATOR), true);
 		when(adminService.getRoles(USER)).thenReturn(roles);
 		when(adminService.setRoles(eq(actor), eq(USER), any())).thenReturn(roles);
-		when(adminService.getAudit(any(), anyInt())).thenReturn(new AuditPageResponse(List.of(), null));
+		when(adminService.getAudit(eq(actor), any(), anyInt())).thenReturn(new AuditPageResponse(List.of(), null));
 
 		mockMvc.perform(get(ROLES).principal(AUTHENTICATION)).andExpect(status().isOk())
 				.andExpect(jsonPath("$.responseType").value("ROLES"))
@@ -112,9 +112,9 @@ class AdminControllerTest {
 		verify(adminService).setRoles(actor, USER, Set.of());
 		mockMvc.perform(get("/api/admin/audit?cursor=abc_1-X&limit=50").principal(AUTHENTICATION))
 				.andExpect(status().isOk()).andExpect(jsonPath("$.responseType").value("AUDIT_PAGE"));
-		verify(adminService).getAudit("abc_1-X", 50);
+		verify(adminService).getAudit(actor, "abc_1-X", 50);
 		mockMvc.perform(get("/api/admin/audit").principal(AUTHENTICATION)).andExpect(status().isOk());
-		verify(adminService).getAudit(null, 20);
+		verify(adminService).getAudit(actor, null, 20);
 	}
 
 	/**

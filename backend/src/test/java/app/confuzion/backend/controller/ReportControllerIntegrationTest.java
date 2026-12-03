@@ -172,6 +172,95 @@ class ReportControllerIntegrationTest {
 	}
 
 	/**
+	 * Tests that the audit log leaves out, for an admin, the
+	 * {@code REPORT_RESOLVED} rows about reports on them or on an event they host,
+	 * by the report pages' rule, while another admin reads every row with its
+	 * resolution and note (D-015 rule 15, #216). Following {@code nextCursor} 2
+	 * rows at a time, each page but the last is full and no row is skipped or
+	 * repeated, also where a page ends just before hidden rows.
+	 */
+	@Test
+	void auditLogHidesReportsAboutTheReader() throws Exception {
+		var reported = role("Reported admin", "ADMIN", true);
+		var host = role("Hosting admin", "ADMIN", true);
+		var other = role("Other admin", "ADMIN", true);
+		var reporter = fixtures.user("Reporter");
+		var event = fixtures.event(host);
+		// Oldest first, counting from 1. For the reported admin, rows 5 and 6 are
+		// hidden, right after the page of 8 and 7; for the host, row 4.
+		var rows = List.of(plainAudit(), resolvedAudit(reporter, "USER", fixtures.user("Someone")), plainAudit(),
+				resolvedAudit(reporter, "EVENT", event.publicId()), resolvedAudit(reporter, "USER", reported),
+				resolvedAudit(reporter, "USER", reported), plainAudit(), plainAudit());
+
+		assertThat(auditIds(reported, rows.getFirst())).containsExactlyElementsOf(
+				List.of(rows.get(7), rows.get(6), rows.get(3), rows.get(2), rows.get(1), rows.get(0)));
+		assertThat(auditIds(host, rows.getFirst())).containsExactlyElementsOf(
+				List.of(rows.get(7), rows.get(6), rows.get(5), rows.get(4), rows.get(2), rows.get(1), rows.get(0)));
+		assertThat(auditIds(other, rows.getFirst())).containsExactlyElementsOf(rows.reversed());
+
+		var page = content(get("/api/admin/audit?limit=50").with(as(other, "ROLE_ADMIN")), 200);
+		assertThat(JsonPath.<List<String>>read(page, "$.body.items[?(@.id == " + rows.get(4) + ")].details.note"))
+				.containsExactly("Closed");
+		assertThat(JsonPath.<List<String>>read(page, "$.body.items[?(@.id == " + rows.get(4) + ")].details.resolution"))
+				.containsExactly("DISMISSED");
+	}
+
+	/**
+	 * Reads the audit log as an admin, 2 rows a page, newest first, down to a given
+	 * row, checking that every page but the last is full.
+	 *
+	 * @param admin  the admin
+	 * @param oldest the oldest row to read
+	 * @return the IDs read, newest first
+	 */
+	private List<Long> auditIds(UUID admin, long oldest) throws Exception {
+		var ids = new ArrayList<Long>();
+		String cursor = null;
+		do {
+			var page = content(get("/api/admin/audit?limit=2" + (cursor == null ? "" : "&cursor=" + cursor))
+					.with(as(admin, "ROLE_ADMIN")), 200);
+			var items = JsonPath.<List<Number>>read(page, "$.body.items[*].id");
+			cursor = JsonPath.read(page, "$.body.nextCursor");
+			if (cursor != null)
+				assertThat(items).as("a page before the last").hasSize(2);
+			items.forEach(id -> ids.add(id.longValue()));
+		} while (cursor != null && ids.getLast() > oldest);
+		ids.removeIf(id -> id < oldest);
+		assertThat(ids).doesNotHaveDuplicates();
+		return ids;
+	}
+
+	/**
+	 * Writes an audit row that isn't about a report.
+	 *
+	 * @return its ID
+	 */
+	private long plainAudit() {
+		return jdbcTemplate.queryForObject(
+				"INSERT INTO audit_log (action, target_type, target_id, details) "
+						+ "VALUES ('EVENT_UNHIDDEN', 'EVENT', ?, '{}') RETURNING id",
+				Long.class, UUID.randomUUID().toString());
+	}
+
+	/**
+	 * Adds a dismissed report and the audit row of its resolution.
+	 *
+	 * @param reporter   the reporter
+	 * @param targetType {@code EVENT} or {@code USER}
+	 * @param targetId   the event's public ID or the user's ID
+	 * @return the audit row's ID
+	 */
+	private long resolvedAudit(UUID reporter, String targetType, UUID targetId) {
+		var reportId = jdbcTemplate.queryForObject(
+				"INSERT INTO report (reporter_id, target_type, target_id, reason, "
+						+ "status, handled_at) VALUES (?, ?, ?, 'SPAM', 'DISMISSED', now()) RETURNING id",
+				Long.class, reporter, targetType, targetId);
+		return jdbcTemplate.queryForObject("INSERT INTO audit_log (action, target_type, target_id, details) "
+				+ "VALUES ('REPORT_RESOLVED', 'REPORT', ?, '{\"resolution\": \"DISMISSED\", \"note\": \"Closed\"}') "
+				+ "RETURNING id", Long.class, reportId.toString());
+	}
+
+	/**
 	 * Tests which targets can be reported (D-015 rule 6): another user, even across
 	 * a block, and an event the reporter can see or once had an RSVP on, even after
 	 * a hide. Reporting yourself or your own event is a 400; a missing user, a
@@ -220,7 +309,7 @@ class ReportControllerIntegrationTest {
 	void duplicatesAndTheDailyCap() throws Exception {
 		var reporter = fixtures.user("Reporter");
 		var first = fixtures.user("First");
-		var moderator = fixtures.user("Moderator");
+		var moderator = role("Moderator", "MODERATOR", true);
 
 		assertThat(status(report(reporter, "USER", first, "SPAM", "first note"))).isEqualTo(204);
 		assertThat(status(report(reporter, "USER", first, "UNSAFE", "second note"))).isEqualTo(204);
@@ -282,7 +371,7 @@ class ReportControllerIntegrationTest {
 	@Test
 	void queueAndResolve() throws Exception {
 		var reporter = fixtures.user("Reporter");
-		var moderator = fixtures.user("Moderator");
+		var moderator = role("Moderator", "MODERATOR", true);
 		var asModerator = as(moderator, "ROLE_MODERATOR");
 		var targets = List.of(fixtures.user("A"), fixtures.user("B"), fixtures.user("C"));
 		for (var target : targets)
@@ -310,7 +399,8 @@ class ReportControllerIntegrationTest {
 		assertThat(JsonPath.<String>read(resolved, "$.body.handledAt")).isNotNull();
 		assertThat(status(resolve(ids.get(2), "DISMISSED").with(asModerator))).isEqualTo(200);
 
-		var conflict = mockMvc.perform(resolve(ids.get(1), "DISMISSED").with(as(fixtures.user("Admin"), "ROLE_ADMIN")))
+		var conflict = mockMvc
+				.perform(resolve(ids.get(1), "DISMISSED").with(as(role("Admin", "ADMIN", true), "ROLE_ADMIN")))
 				.andReturn().getResponse();
 		assertThat(conflict.getStatus()).isEqualTo(409);
 		assertThat(JsonPath.<String>read(conflict.getContentAsString(), "$.body.errorType"))

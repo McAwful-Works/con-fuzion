@@ -169,13 +169,21 @@ class MeControllerIntegrationTest {
 	}
 
 	/**
-	 * Tests that the admin authority shows up as a role.
+	 * Tests that the admin authority shows up as a role while the user still holds
+	 * it, and not once it's been revoked, though the session still says ADMIN
+	 * (D-015, #216).
 	 */
 	@Test
 	void adminAuthorityIsAnAdminRole() throws Exception {
+		jdbcTemplate.update("INSERT INTO user_role (user_id, role) VALUES (?, 'ADMIN')", me);
 		mockMvc.perform(get("/api/me").with(login(me, "ROLE_USER", "ROLE_ADMIN")))
 				.andExpect(jsonPath("$.body.roles[0]").value("USER"))
 				.andExpect(jsonPath("$.body.roles[1]").value("ADMIN"));
+
+		jdbcTemplate.update("DELETE FROM user_role WHERE user_id = ?", me);
+		mockMvc.perform(get("/api/me").with(login(me, "ROLE_USER", "ROLE_ADMIN")))
+				.andExpect(jsonPath("$.body.roles.length()").value(1))
+				.andExpect(jsonPath("$.body.roles[0]").value("USER"));
 	}
 
 	/**

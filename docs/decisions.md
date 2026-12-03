@@ -621,7 +621,10 @@ Context · Decision · Consequences · Trigger to revisit
         `SESSIONS_PURGED` is written once per purge that a role change, suspension or ban causes, with the count. A
         user's own "log out everywhere" isn't audited.
       - **Reading** (`GET /api/admin/audit`) is newest first, with an opaque `cursor` and a `limit` of 1 to 50 (default
-        20).
+        20). A `REPORT_RESOLVED` row is left out for an admin who is the reported user or hosts the reported event, by
+        the same rule as the report pages ("As built", #85), so they never read how it was closed or the note; every
+        other admin sees it. Rows are left out before the limit, so a page is full unless it's the last (#216). As
+        with report IDs, a gap in the row IDs is the one signal left, and it says nothing about what was hidden.
   16. **Maintenance mode** answers every `/api` route except `/api/actuator/health` with a 503 in the D-010 envelope
       (`errorType` `SERVICE_UNAVAILABLE`), signed in or not, and the client shows a "back soon" page (#87).
 - **For the implementation:**
@@ -655,7 +658,8 @@ Context · Decision · Consequences · Trigger to revisit
     caller. A bootstrap ADMIN is reached once a sign-in has stored its `user_role` row.
   - **Whether the caller is a moderator** for anything they do or see (the queue, and rule 8's view of events) comes
     only from the session's authorities (`ROLE_MODERATOR` or `ROLE_ADMIN`), never from `user_role`, so it always
-    matches what `SecurityConfig` lets them do.
+    matches what `SecurityConfig` lets them do. Since #216 those authorities are checked against `user_role` on every
+    request (below).
   - **Delivery:** reports and the queue land first. Hiding, unhiding, the moderator cancel and the `VISIBLE` change
     follow in a second PR for #85, which builds these confirmed calls too:
     - rule 8's moderator view applies to the event detail and `/spots` only. Joining, accepting, leaving, the attendee
@@ -684,6 +688,18 @@ Context · Decision · Consequences · Trigger to revisit
   - **The search** answers a moderator's own `reportCount` as 0, like the rest of "reports about the viewer are
     invisible to them". The actor's stored roles are re-checked under a share lock after the target's row lock, so a
     role revoked while the request waited is a 403.
+- **As built (#216):**
+  - **A session's MODERATOR or ADMIN counts only while `user_role` still holds it.** A role change deletes the user's
+    sessions, but a sign-in that read the roles before the change can save its session after that purge. So before
+    authorization, a request whose session holds `ROLE_MODERATOR` or `ROLE_ADMIN` reads that user's `user_role` rows
+    once per dispatch (a plain read, no lock) and drops each role no longer stored (`StoredRolesFilter`). Every `/api/admin` rule,
+    the moderator's view of an event and its spots, `/api/me` and every other read of the session's roles see only what
+    is left. A session that lost its role gets what a user without it gets: a 403 under `/api/admin` (rule 1), the
+    usual 404 elsewhere. Nothing is added: a role granted since the sign-in still waits for the next one, and so does
+    the MFA rule. A session that holds neither role costs no query. The writes that re-check the actor under a lock
+    (suspend, unsuspend, ban, unban and role changes) still do, since a revoke can land while they wait.
+  - A bootstrap grant is stored before its sign-in's session exists, so it counts; removing it while that sign-in is
+    in progress now takes effect at once instead of at the session's end.
 - **Consequences:** moderators can act without seeing anything a user hasn't made public, and attendees are told only
   when an event is really off, or when the host removes them. The audit log can't be edited from the app, even by a bug,
   and outlives every account it names. Reports and audit rows keep the IDs of deleted accounts and purged events, which name nobody once those are

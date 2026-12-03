@@ -13,7 +13,7 @@ export interface paths {
         };
         /**
          * Read the audit log (ADMIN)
-         * @description Newest first. Every moderator and admin action, refused sign-in, role change and session purge. Nothing is ever changed or removed.
+         * @description Newest first. Every moderator and admin action, refused sign-in, role change and session purge. Nothing is ever changed or removed. A report's resolution is left out for the admin it is about, or who hosts the reported event.
          */
         get: operations["getAudit"];
         put?: never;

@@ -893,6 +893,60 @@ class SecurityConfigIntegrationTest {
 	}
 
 	/**
+	 * Tests that a session's MODERATOR or ADMIN counts only while the role is still
+	 * stored (D-015, #216). A role revoked after the sign-in read it, with no purge
+	 * left to end the session (as when the sign-in saves its session after the
+	 * revoke's purge), gets a 403 from every admin route, and the session works on
+	 * as a plain user's. An admin demoted to moderator gets no moderator route
+	 * either, since the session didn't sign in with MODERATOR, and a role granted
+	 * after the sign-in waits for the next one. A role stored again counts again.
+	 */
+	@Test
+	void revokedRoleGivesNothing() throws Exception {
+		var moderator = signInWith("100000000000000180", "MODERATOR");
+		var admin = signInWith("100000000000000181", "ADMIN");
+		var demoted = signInWith("100000000000000182", "ADMIN");
+		var promoted = signInWith("100000000000000183", "MODERATOR");
+		for (var discordId : List.of("100000000000000180", "100000000000000181", "100000000000000182"))
+			jdbcTemplate.update("DELETE FROM user_role WHERE user_id = ?", userId(discordId));
+		grantRole("100000000000000182", "MODERATOR");
+		grantRole("100000000000000183", "ADMIN");
+
+		for (var endpoint : ADMIN_ENDPOINTS) {
+			if (endpoint.role() == null)
+				continue;
+			var what = endpoint.method() + " " + endpoint.path();
+			for (var session : List.of(moderator, admin, demoted))
+				assertError(sendWithCsrf(endpoint.method(), endpoint.path(), session, endpoint.body()), 403,
+						"FORBIDDEN");
+			assertThat(sendWithCsrf(endpoint.method(), endpoint.path(), promoted, endpoint.body()).statusCode())
+					.as(what).isEqualTo("MODERATOR".equals(endpoint.role()) ? endpoint.status() : 403);
+		}
+		for (var session : List.of(moderator, admin, demoted))
+			assertThat(roles(session)).containsExactly("USER");
+		assertThat(roles(promoted)).containsExactly("USER", "MODERATOR");
+
+		grantRole("100000000000000180", "MODERATOR");
+		assertThat(send("GET", "/api/admin/reports", moderator, null).statusCode()).isEqualTo(200);
+	}
+
+	/**
+	 * Signs a new user in with a stored role and MFA on.
+	 *
+	 * @param discordId the user's Discord ID
+	 * @param role      {@code MODERATOR} or {@code ADMIN}
+	 * @return the session cookie value, whose session holds the role
+	 */
+	private String signInWith(String discordId, String role) throws Exception {
+		DISCORD.reset(discordId, "role_" + discordId.substring(discordId.length() - 3), true);
+		login();
+		grantRole(discordId, role);
+		var session = login().session();
+		assertThat(roles(session)).contains(role);
+		return session;
+	}
+
+	/**
 	 * Tests that {@code /api/me} asks for 2FA exactly when a granted role is out of
 	 * effect because Discord reported MFA off at sign-in (D-015 rule 2).
 	 */

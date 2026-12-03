@@ -89,17 +89,32 @@ public class AuditLogRepository {
 
 	/**
 	 * Returns a page of the log, newest first. This is the only read of the log.
+	 * <p>
+	 * A row about a report ({@code REPORT_RESOLVED}) is left out when the report is
+	 * about the viewer or an event they host, by the report pages' own rule
+	 * ({@link ReportRepository#NOT_ABOUT_VIEWER}), so the reported user never
+	 * learns of it (D-015). A row whose report can't be found is left out too. The
+	 * rows are left out before the limit, so a page is full unless it's the last.
 	 *
+	 * @param viewer   the admin reading the log
 	 * @param beforeId return only rows older than this ID, or {@code null} for the
 	 *                 newest
 	 * @param limit    the most rows to return
 	 * @return the rows
 	 */
-	public List<AuditEntryResponse> findPage(Long beforeId, int limit) {
+	public List<AuditEntryResponse> findPage(UUID viewer, Long beforeId, int limit) {
+		// The CASE keeps the cast away from the other targets' IDs, which aren't
+		// numbers: Postgres may evaluate an OR's arms in either order.
 		return jdbc.sql("""
-				SELECT id, actor_id, action, target_type, target_id, details, created_at FROM audit_log
-				WHERE CAST(:beforeId AS bigint) IS NULL OR id < :beforeId
-				ORDER BY id DESC LIMIT :limit""").param("beforeId", beforeId).param("limit", limit)
+				SELECT a.id, a.actor_id, a.action, a.target_type, a.target_id, a.details, a.created_at
+				FROM audit_log a
+				WHERE (CAST(:beforeId AS bigint) IS NULL OR a.id < :beforeId)
+					AND (a.target_type <> 'REPORT' OR EXISTS (SELECT 1 FROM report r
+						WHERE r.id = CASE WHEN a.target_type = 'REPORT' THEN CAST(a.target_id AS bigint) END
+						AND\s""" + ReportRepository.NOT_ABOUT_VIEWER + """
+				))
+				ORDER BY a.id DESC LIMIT :limit""").param("viewer", viewer).param("beforeId", beforeId)
+				.param("limit", limit)
 				.query((rs, row) -> new AuditEntryResponse(rs.getLong("id"), rs.getObject("actor_id", UUID.class),
 						Action.valueOf(rs.getString("action")), TargetType.valueOf(rs.getString("target_type")),
 						rs.getString("target_id"), jsonMapper.readValue(rs.getString("details"), AuditDetails.class),
