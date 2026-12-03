@@ -34,6 +34,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.util.List;
+import java.util.NoSuchElementException;
 import java.util.UUID;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -46,11 +47,15 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.context.WebApplicationContext;
 
 import com.jayway.jsonpath.JsonPath;
 
+import app.confuzion.backend.Race;
 import app.confuzion.backend.TestcontainersConfiguration;
+import app.confuzion.backend.service.BlockService;
+import app.confuzion.backend.service.CircleService;
 
 /**
  * Integration tests for circles against Postgres, with Spring Security applied:
@@ -74,6 +79,24 @@ class CircleControllerIntegrationTest {
 	 */
 	@Autowired
 	private JdbcTemplate jdbcTemplate;
+
+	/**
+	 * The {@link CircleService}, for adds racing a block.
+	 */
+	@Autowired
+	private CircleService circleService;
+
+	/**
+	 * The {@link BlockService}, for blocks racing an add.
+	 */
+	@Autowired
+	private BlockService blockService;
+
+	/**
+	 * The {@link TransactionTemplate}, to hold one side of a race open.
+	 */
+	@Autowired
+	private TransactionTemplate transactionTemplate;
 
 	/**
 	 * The {@link MockMvc}, with the security filter chain.
@@ -181,6 +204,43 @@ class CircleControllerIntegrationTest {
 		mockMvc.perform(get("/api/circles/" + circle).with(login(owner)))
 				.andExpect(jsonPath("$.body.name").value(startsWith("Circle ")))
 				.andExpect(jsonPath("$.body.members[*].id", contains(member.toString())));
+	}
+
+	/**
+	 * Tests an add racing a block, whoever blocks and whichever is first, for a
+	 * friend and for someone who shares a server: the person is never left in the
+	 * circle. An add that waits for the block is a not-found, and a block that
+	 * waits for the add removes the new member.
+	 */
+	@Test
+	void addRacingABlockLeavesNoMember() throws Exception {
+		for (var blockFirst : List.of(true, false))
+			for (var ownerBlocks : List.of(true, false))
+				for (var friends : List.of(true, false)) {
+					var name = "block first %s, owner blocks %s, friends %s".formatted(blockFirst, ownerBlocks,
+							friends);
+					var owner = fixtures.user("owner", null);
+					var person = fixtures.user("person", null);
+					var guild = fixtures.guildId();
+					if (friends)
+						fixtures.friends(owner, person);
+					else
+						for (var user : List.of(owner, person))
+							fixtures.guild(user, guild, true);
+					var circle = fixtures.circle(owner);
+					Runnable add = () -> circleService.addMember(owner, circle, person);
+					Runnable block = ownerBlocks ? () -> blockService.block(owner, person)
+							: () -> blockService.block(person, owner);
+
+					var thrown = new Race(jdbcTemplate, transactionTemplate).run(blockFirst ? block : add,
+							blockFirst ? add : block);
+
+					assertThat(fixtures.members(circle)).as(name).isEmpty();
+					if (blockFirst)
+						assertThat(thrown).as(name).isInstanceOf(NoSuchElementException.class);
+					else
+						assertThat(thrown).as(name).isNull();
+				}
 	}
 
 	/**

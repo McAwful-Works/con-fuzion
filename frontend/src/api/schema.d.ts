@@ -1139,11 +1139,15 @@ export interface components {
             guildId: string;
         };
         InvitePreviewInviter: {
-            /** @example https://cdn.discordapp.com/embed/avatars/0.png */
+            /**
+             * @description Discord's generic avatar, the same for every inviter.
+             * @example https://cdn.discordapp.com/embed/avatars/0.png
+             */
             avatarUrl: string;
             /** @example Con Goer */
             displayName: string;
         };
+        /** @description What the invite accept page shows before the user accepts. It names the inviter but reveals neither their user ID nor their Discord ID. */
         InvitePreviewResponse: {
             /** Format: date-time */
             expiresAt: string;
@@ -1259,6 +1263,7 @@ export interface components {
         PersonListResponse: {
             people: components["schemas"]["PersonResponse"][];
         };
+        /** @description Another user's public profile. Users are identified by their Con-Fuzion ID. The avatar's address reveals their Discord ID, to those who can already see them. */
         PersonResponse: {
             /** @example https://cdn.discordapp.com/embed/avatars/0.png */
             avatarUrl: string;

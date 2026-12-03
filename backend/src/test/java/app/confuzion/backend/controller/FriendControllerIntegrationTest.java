@@ -50,12 +50,16 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.context.WebApplicationContext;
 
 import com.jayway.jsonpath.JsonPath;
 
+import app.confuzion.backend.Race;
 import app.confuzion.backend.TestcontainersConfiguration;
 import app.confuzion.backend.exception.LimitExceededException;
+import app.confuzion.backend.service.BlockService;
+import app.confuzion.backend.service.CircleService;
 import app.confuzion.backend.service.FriendService;
 
 /**
@@ -92,6 +96,24 @@ class FriendControllerIntegrationTest {
 	 */
 	@Autowired
 	private FriendService friendService;
+
+	/**
+	 * The {@link BlockService}, for blocks racing an accept.
+	 */
+	@Autowired
+	private BlockService blockService;
+
+	/**
+	 * The {@link CircleService}, for circle adds racing an unfriend.
+	 */
+	@Autowired
+	private CircleService circleService;
+
+	/**
+	 * The {@link TransactionTemplate}, to hold one side of a race open.
+	 */
+	@Autowired
+	private TransactionTemplate transactionTemplate;
 
 	/**
 	 * The {@link MockMvc}, with the security filter chain.
@@ -153,6 +175,101 @@ class FriendControllerIntegrationTest {
 				inviter)).isEqualTo(friend);
 		assertNotFound(get("/api/friends/invites/" + token).with(login(late)));
 		assertNotFound(post("/api/friends/invites/" + token + "/accept").with(login(late)).with(csrf()));
+	}
+
+	/**
+	 * Tests that the preview shows the same generic avatar for every inviter, with
+	 * or without an avatar of their own, and that nothing in it holds the inviter's
+	 * Discord ID. Once accepted, the friend's own avatar shows (D-011).
+	 */
+	@Test
+	void previewHidesTheInvitersAvatar() throws Exception {
+		var friend = fixtures.user("friend", null);
+		for (var avatarHash : new String[] { null, "a_0123456789abcdef" }) {
+			// Enough inviters that their own default avatars would differ.
+			for (var i = 0L; i < 6; i++) {
+				var inviter = fixtures.user("inviter", "Inviter");
+				var discordId = jdbcTemplate.queryForObject("""
+						UPDATE app_user SET avatar_hash = ?, discord_id = discord_id + (?::bigint << 22) WHERE id = ?
+						RETURNING discord_id""", Long.class, avatarHash, i, inviter);
+				var token = fixtures.invite(inviter, "1 day", false);
+
+				var preview = mockMvc.perform(get("/api/friends/invites/" + token).with(login(friend)))
+						.andExpect(status().isOk()).andExpect(jsonPath("$.body.inviter.displayName").value("Inviter"))
+						.andExpect(jsonPath("$.body.inviter.avatarUrl")
+								.value("https://cdn.discordapp.com/embed/avatars/0.png"))
+						.andReturn().getResponse().getContentAsString();
+				assertThat(preview).doesNotContain(Long.toString(discordId));
+				if (avatarHash != null)
+					mockMvc.perform(post("/api/friends/invites/" + token + "/accept").with(login(friend)).with(csrf()))
+							.andExpect(jsonPath("$.body.avatarUrl").value(
+									"https://cdn.discordapp.com/avatars/" + discordId + "/" + avatarHash + ".png"));
+			}
+		}
+	}
+
+	/**
+	 * Tests an accept racing a block, whoever blocks and whichever is first: the
+	 * two never end up friends. An accept that waits for the block is a not-found
+	 * that doesn't use the invite up, and a block that waits for the accept ends
+	 * the friendship and deletes its notification.
+	 */
+	@Test
+	void acceptRacingABlockLeavesNoFriendship() throws Exception {
+		for (var blockFirst : List.of(true, false))
+			for (var inviterBlocks : List.of(true, false)) {
+				var name = "block first %s, inviter blocks %s".formatted(blockFirst, inviterBlocks);
+				var inviter = fixtures.user("inviter", null);
+				var me = fixtures.user("me", null);
+				var token = fixtures.invite(inviter, "1 day", false);
+				Runnable accept = () -> friendService.acceptInvite(me, token);
+				Runnable block = inviterBlocks ? () -> blockService.block(inviter, me)
+						: () -> blockService.block(me, inviter);
+
+				var thrown = new Race(jdbcTemplate, transactionTemplate).run(blockFirst ? block : accept,
+						blockFirst ? accept : block);
+
+				assertThat(fixtures.areFriends(me, inviter)).as(name).isFalse();
+				if (blockFirst)
+					assertThat(thrown).as(name).isInstanceOf(NoSuchElementException.class);
+				else
+					assertThat(thrown).as(name).isNull();
+				assertThat(jdbcTemplate.queryForObject("SELECT used_at IS NULL FROM friend_invite WHERE token_hash = ?",
+						Boolean.class, SocialFixtures.sha256(token))).as(name).isEqualTo(blockFirst);
+				assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM notification WHERE user_id = ?",
+						Long.class, inviter)).as(name).isZero();
+			}
+	}
+
+	/**
+	 * Tests an unfriend racing a circle add, whoever unfriends and whichever is
+	 * first: the ex-friend is never left in the circle. An add that waits for the
+	 * unfriend is a not-found, and an unfriend that waits for the add removes the
+	 * new member.
+	 */
+	@Test
+	void unfriendRacingACircleAddLeavesNoMember() throws Exception {
+		for (var unfriendFirst : List.of(true, false))
+			for (var ownerUnfriends : List.of(true, false)) {
+				var name = "unfriend first %s, owner unfriends %s".formatted(unfriendFirst, ownerUnfriends);
+				var owner = fixtures.user("owner", null);
+				var friend = fixtures.user("friend", null);
+				fixtures.friends(owner, friend);
+				var circle = fixtures.circle(owner);
+				Runnable add = () -> circleService.addMember(owner, circle, friend);
+				Runnable unfriend = ownerUnfriends ? () -> friendService.deleteFriend(owner, friend)
+						: () -> friendService.deleteFriend(friend, owner);
+
+				var thrown = new Race(jdbcTemplate, transactionTemplate).run(unfriendFirst ? unfriend : add,
+						unfriendFirst ? add : unfriend);
+
+				assertThat(fixtures.members(circle)).as(name).isEmpty();
+				assertThat(fixtures.areFriends(owner, friend)).as(name).isFalse();
+				if (unfriendFirst)
+					assertThat(thrown).as(name).isInstanceOf(NoSuchElementException.class);
+				else
+					assertThat(thrown).as(name).isNull();
+			}
 	}
 
 	/**

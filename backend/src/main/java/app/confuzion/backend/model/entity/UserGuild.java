@@ -22,6 +22,8 @@ import java.io.Serializable;
 import java.time.Instant;
 import java.util.UUID;
 
+import org.hibernate.annotations.DynamicUpdate;
+
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
@@ -41,6 +43,8 @@ import lombok.Setter;
 @Entity
 @Table(name = "user_guild")
 @IdClass(UserGuild.Key.class)
+// Write only the changed columns, so a sign-in refreshing the row never writes back the discoverable it read.
+@DynamicUpdate
 @Getter
 @Setter
 @NoArgsConstructor

@@ -127,8 +127,12 @@ Context · Decision · Consequences · Trigger to revisit
     discoverability stays in circles they were already in, until they're removed or blocked.
   - **Unblocking** removes only the caller's own block and restores nothing. `GET /api/blocks` lists only the
     blocks the caller made.
-  - Users are always identified by our `app_user` UUID, never a Discord ID. Circles are private to their owner,
-    members aren't told, and circle URLs use `circle.public_id`. A circle ID that isn't the caller's is a 404.
+  - People are identified by our `app_user` UUID in the API. **An avatar's address reveals the Discord ID** to those
+    who can already see the person (friends, people in a shared discoverable server, guests and hosts), which the owner
+    accepts (2026-11-30). An invite's preview works for anyone who has the link, so it shows Discord's generic avatar,
+    the same for everyone, and the name stays.
+  - Circles are private to their owner, members aren't told, and circle URLs use `circle.public_id`. A circle ID that
+    isn't the caller's is a 404.
   - Removing a friend, a block or a circle member, and blocking an unknown user ID, are all a 204, so they reveal
     nothing about the other user.
 - **For the implementation (#36, and #37 for events):**

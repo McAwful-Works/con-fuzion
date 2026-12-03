@@ -168,7 +168,10 @@ public class SocialRepository {
 
 	/**
 	 * Returns what the accept page shows for a usable invite: unused, unexpired,
-	 * not the caller's own, and with no block either way.
+	 * not the caller's own, and with no block either way. The avatar is always the
+	 * same generic one, never the inviter's: the link works for anyone who has it,
+	 * an avatar's address holds the Discord ID, and even which default avatar
+	 * someone has is derived from it (D-011).
 	 *
 	 * @param tokenHash the SHA-256 of the token
 	 * @param me        the caller's ID
@@ -176,15 +179,14 @@ public class SocialRepository {
 	 */
 	public Optional<InvitePreviewResponse> findUsableInvite(byte[] tokenHash, UUID me) {
 		return jdbc
-				.sql("SELECT " + PERSON_COLUMNS + ", i.expires_at FROM friend_invite i "
+				.sql("SELECT coalesce(u.global_name, u.username) AS display_name, i.expires_at FROM friend_invite i "
 						+ "JOIN app_user u ON u.id = i.inviter_id WHERE i.token_hash = :hash AND i.used_at IS NULL "
 						+ "AND i.expires_at > now() AND i.inviter_id <> :me AND " + NOT_BLOCKED)
-				.param("hash", tokenHash).param("me", me).query((rs, rowNum) -> {
-					var person = PERSON.mapRow(rs, rowNum);
-					return new InvitePreviewResponse(
-							new InvitePreviewResponse.Inviter(person.displayName(), person.avatarUrl()),
-							rs.getObject("expires_at", OffsetDateTime.class).toInstant());
-				}).optional();
+				.param("hash", tokenHash).param("me", me)
+				.query((rs, rowNum) -> new InvitePreviewResponse(
+						new InvitePreviewResponse.Inviter(rs.getString("display_name"), UserService.avatarUrl(0, null)),
+						rs.getObject("expires_at", OffsetDateTime.class).toInstant()))
+				.optional();
 	}
 
 	/**

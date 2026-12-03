@@ -5772,6 +5772,7 @@
         "properties" : {
           "avatarUrl" : {
             "type" : "string",
+            "description" : "Discord's generic avatar, the same for every inviter.",
             "example" : "https://cdn.discordapp.com/embed/avatars/0.png"
           },
           "displayName" : {
@@ -5783,6 +5784,7 @@
       },
       "InvitePreviewResponse" : {
         "type" : "object",
+        "description" : "What the invite accept page shows before the user accepts. It names the inviter but reveals neither their user ID nor their Discord ID.",
         "properties" : {
           "expiresAt" : {
             "type" : "string",
@@ -6000,6 +6002,7 @@
       },
       "PersonResponse" : {
         "type" : "object",
+        "description" : "Another user's public profile. Users are identified by their Con-Fuzion ID. The avatar's address reveals their Discord ID, to those who can already see them.",
         "properties" : {
           "avatarUrl" : {
             "type" : "string",
