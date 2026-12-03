@@ -74,8 +74,12 @@ this file is a one-glance summary. Issues for M2–M7 are written as each milest
 | | Terraform bootstrap (state, GitHub OIDC roles), then the account baseline (CloudTrail, GuardDuty, alarms, budget) (split in two) | done | #103 → #109, #110 |
 | | The bootstrap runbook before its first apply, and the budget's gross cost (`security`) | done | #209 → #211 |
 | | The hooks cover AWS, Terraform and the GitHub API (`security`) | done | #210 → #212 |
+| | From the codebase review: privacy choices hold against concurrent changes, and invites show a generic avatar (`security`) | done | #214 → #220 |
+| | From the codebase review: sign-in fails closed, and the API docs need a session (`security`) | done | #215 → #219 |
+| | From the codebase review: bad input is a 400, pushes stop at sign-out, and an ended event can't be cancelled (`security`) | done | #217 → #218 |
+| | From the codebase review: roles are checked on every request, and the audit log hides reports about the reader (`security`) | todo | #216 |
 | | Network, Aurora, Valkey and the secret containers (waits on the owner applying `infra/bootstrap`) | todo | #104 |
 | | ECS, the ALB, CloudFront, WAF, certificates and alarms | todo | #105 |
 | | Client IP behind CloudFront, Valkey TLS and logging for AWS | todo | #106 |
 | | Build, push and deploy to staging and prod, and the first-deploy runbook | todo | #107 |
-| **M7** Polish + launch gates | accessibility, account deletion, donation links, artist assets (including icons to replace #170's), legal pages, load test, security pass, a manual push check on staging (a real iPhone from the Home Screen, plus Chrome and Firefox, with the production VAPID keys) | todo | — |
+| **M7** Polish + launch gates | accessibility, account deletion, the 90-day purge of ended events and their RSVPs (owner, 2026-12-01), donation links, artist assets (including icons to replace #170's), legal pages, load test, security pass, a manual push check on staging (a real iPhone from the Home Screen, plus Chrome and Firefox, with the production VAPID keys) | todo | — |
