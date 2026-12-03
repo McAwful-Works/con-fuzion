@@ -25,6 +25,7 @@ import io.swagger.v3.oas.annotations.media.Schema.RequiredMode;
 import jakarta.validation.constraints.Future;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 
 /**
@@ -36,5 +37,5 @@ import jakarta.validation.constraints.Size;
  */
 public record SuspendRequest(
 		@Schema(requiredMode = RequiredMode.REQUIRED, description = "When the suspension ends: in the future, and at most 365 days away.") @NotNull @Future Instant until,
-		@Schema(requiredMode = RequiredMode.REQUIRED, minLength = 1, maxLength = 500, description = "Plain text, for the audit log. The user never sees it.") @NotBlank @Size(max = 500) String reason) {
+		@Schema(requiredMode = RequiredMode.REQUIRED, minLength = 1, maxLength = 500, description = "Plain text, for the audit log. The user never sees it.") @NotBlank @Size(max = 500) @Pattern(regexp = CircleRequest.NO_NUL) String reason) {
 }

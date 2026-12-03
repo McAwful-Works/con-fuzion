@@ -21,6 +21,7 @@ package app.confuzion.backend.model.record;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.media.Schema.RequiredMode;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 
 /**
@@ -30,5 +31,5 @@ import jakarta.validation.constraints.Size;
  * @author mcawful
  */
 public record PushEndpointRequest(
-		@Schema(requiredMode = RequiredMode.REQUIRED, maxLength = PushSubscriptionRequest.MAX_ENDPOINT, example = "https://fcm.googleapis.com/fcm/send/abc123") @NotBlank @Size(max = PushSubscriptionRequest.MAX_ENDPOINT) String endpoint) {
+		@Schema(requiredMode = RequiredMode.REQUIRED, maxLength = PushSubscriptionRequest.MAX_ENDPOINT, example = "https://fcm.googleapis.com/fcm/send/abc123") @NotBlank @Size(max = PushSubscriptionRequest.MAX_ENDPOINT) @Pattern(regexp = CircleRequest.NO_NUL) String endpoint) {
 }

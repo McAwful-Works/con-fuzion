@@ -21,6 +21,7 @@ package app.confuzion.backend.model.record;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.media.Schema.RequiredMode;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 
 /**
@@ -31,7 +32,7 @@ import jakarta.validation.constraints.Size;
  * @author mcawful
  */
 public record ResolveReportRequest(@Schema(requiredMode = RequiredMode.REQUIRED) @NotNull Resolution resolution,
-		@Schema(nullable = true, maxLength = 1000, description = "Optional. What was done, as plain text, for other moderators. Never sent to the reporter.") @Size(max = 1000) String resolutionNote) {
+		@Schema(nullable = true, maxLength = 1000, description = "Optional. What was done, as plain text, for other moderators. Never sent to the reporter.") @Size(max = 1000) @Pattern(regexp = CircleRequest.NO_NUL) String resolutionNote) {
 	/**
 	 * How a report is closed.
 	 *

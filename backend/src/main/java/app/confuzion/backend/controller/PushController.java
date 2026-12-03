@@ -38,6 +38,7 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.servlet.http.HttpSession;
 import jakarta.validation.Valid;
 
 /**
@@ -85,6 +86,7 @@ public class PushController {
 	 * Saves a browser's push subscription for the caller.
 	 *
 	 * @param authentication the session's {@link Authentication}
+	 * @param session        the session the request came with
 	 * @param request        the {@link PushSubscriptionRequest}
 	 */
 	@PostMapping("/subscriptions")
@@ -97,9 +99,12 @@ public class PushController {
 	@ApiResponse(responseCode = "204", description = "Saved.")
 	@ApiResponse(responseCode = "400", description = "The endpoint isn't an https URL on a known push service, or a key "
 			+ "isn't the right length of base64url.")
-	public void subscribe(@Parameter(hidden = true) Authentication authentication,
+	@ApiResponse(responseCode = "403", description = "CSRF token missing or invalid. Send the XSRF-TOKEN cookie's value "
+			+ "in the X-XSRF-TOKEN header. Or the user was signed out, suspended or banned while the request was on "
+			+ "its way. Nothing is saved.")
+	public void subscribe(@Parameter(hidden = true) Authentication authentication, HttpSession session,
 			@Valid @RequestBody PushSubscriptionRequest request) {
-		pushService.subscribe(HttpUtil.userId(authentication), request);
+		pushService.subscribe(HttpUtil.userId(authentication), session.getId(), request);
 	}
 
 	/**

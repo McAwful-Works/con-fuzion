@@ -32,6 +32,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.Consumer;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
@@ -41,13 +42,18 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.mock.web.MockHttpSession;
+import org.springframework.session.FindByIndexNameSessionRepository;
+import org.springframework.session.Session;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.web.context.WebApplicationContext;
 
 import app.confuzion.backend.TestcontainersConfiguration;
+import app.confuzion.backend.repository.PushRepository;
 import app.confuzion.backend.service.TestBrowser;
 
 /**
@@ -85,6 +91,25 @@ class PushControllerIntegrationTest {
 	 */
 	@Autowired
 	private JdbcTemplate jdbcTemplate;
+
+	/**
+	 * The {@link PlatformTransactionManager}, for the transactions requests wait
+	 * on.
+	 */
+	@Autowired
+	private PlatformTransactionManager transactionManager;
+
+	/**
+	 * The session repository, for the sessions a subscribe is made in.
+	 */
+	@Autowired
+	private FindByIndexNameSessionRepository<?> sessionRepository;
+
+	/**
+	 * The {@link PushRepository}, for subscribes that haven't committed.
+	 */
+	@Autowired
+	private PushRepository pushRepository;
 
 	/**
 	 * The {@link MockMvc}.
@@ -223,6 +248,192 @@ class PushControllerIntegrationTest {
 	}
 
 	/**
+	 * Tests two subscribes at the cap: one that starts while the other hasn't
+	 * committed waits for it, and then replaces the oldest of what it left, so the
+	 * user still has 10.
+	 *
+	 * @throws Exception on failure
+	 */
+	@Test
+	void testConcurrentSubscribesKeepTheCap() throws Exception {
+		var me = fixtures.user("At the cap");
+		for (var i = 0; i < 10; i++)
+			subscribe(me, endpoint(), "a".repeat(22));
+		var session = session(me);
+
+		try (var held = new HeldTransaction(transactionManager, jdbcTemplate, () -> save(me, endpoint()))) {
+			var waiting = held.startWaiting(() -> subscribe(me, session, endpoint()), 1);
+			assertThat(held.commitThen(waiting)).isEqualTo(204);
+		}
+
+		assertThat(subscriptions(me)).hasSize(10);
+	}
+
+	/**
+	 * Tests a subscribe that waits for a suspension or a ban of the user that
+	 * hasn't committed: it's a plain 403, and nothing is written (D-015). The
+	 * session is left alone here, so only the suspension or ban can refuse it.
+	 *
+	 * @throws Exception on failure
+	 */
+	@Test
+	void testASubscribeWaitingForASuspensionOrBanWritesNothing() throws Exception {
+		for (var barring : List.of(
+				"INSERT INTO banned_account (discord_id, reason) "
+						+ "SELECT discord_id, 'Spam' FROM app_user WHERE id = ?",
+				"UPDATE app_user SET suspended_until = now() + interval '1 day' WHERE id = ?")) {
+			var me = fixtures.user("Barred");
+			var session = session(me);
+
+			try (var held = new HeldTransaction(transactionManager, jdbcTemplate, () -> {
+				pushRepository.lockUser(me);
+				jdbcTemplate.update(barring, me);
+			})) {
+				var waiting = held.startWaiting(() -> subscribe(me, session, endpoint()), 1);
+				assertThat(held.commitThen(waiting)).as(barring).isEqualTo(403);
+			}
+
+			assertThat(subscriptions(me)).as(barring).isEmpty();
+		}
+	}
+
+	/**
+	 * Tests a subscribe that reaches the user's row after "log out everywhere" did:
+	 * its session is gone by then, so it's a 403 and nothing is written.
+	 *
+	 * @throws Exception on failure
+	 */
+	@Test
+	void testASubscribeAfterLogoutEverywhereWritesNothing() throws Exception {
+		var me = fixtures.user("Leaving");
+		var session = session(me);
+		subscribe(me, endpoint(), "a".repeat(22));
+
+		try (var held = new HeldTransaction(transactionManager, jdbcTemplate, () -> pushRepository.lockUser(me))) {
+			// The row's waiters are served in order: the logout, then the subscribe.
+			var logout = held.startWaiting(() -> logoutEverywhere(me), 1);
+			var subscribe = held.startWaiting(() -> subscribe(me, session, endpoint()), 2);
+			assertThat(held.commitThen(logout)).isEqualTo(204);
+			assertThat(held.commitThen(subscribe)).isEqualTo(403);
+		}
+
+		assertThat(subscriptions(me)).isEmpty();
+	}
+
+	/**
+	 * Tests a "log out everywhere" that starts while a subscribe has written its
+	 * row and not committed: it waits, and deletes that row too.
+	 *
+	 * @throws Exception on failure
+	 */
+	@Test
+	void testLogoutEverywhereWaitsForASubscribeInFlight() throws Exception {
+		var me = fixtures.user("Leaving");
+
+		try (var held = new HeldTransaction(transactionManager, jdbcTemplate, () -> save(me, endpoint()))) {
+			var logout = held.startWaiting(() -> logoutEverywhere(me), 1);
+			assertThat(held.commitThen(logout)).isEqualTo(204);
+		}
+
+		assertThat(subscriptions(me)).isEmpty();
+	}
+
+	/**
+	 * Tests that a session that has ended, or never was one, can't subscribe.
+	 *
+	 * @throws Exception on failure
+	 */
+	@Test
+	void testAnEndedSessionCannotSubscribe() throws Exception {
+		var me = fixtures.user("Signed out");
+		var session = session(me);
+		sessionRepository.deleteById(session.getId());
+
+		assertThat(subscribe(me, session, endpoint())).isEqualTo(403);
+		assertThat(subscribe(me, new MockHttpSession(), endpoint())).isEqualTo(403);
+		assertThat(subscriptions(me)).isEmpty();
+	}
+
+	/**
+	 * Does what a subscribe does in its transaction.
+	 *
+	 * @param userId   the user
+	 * @param endpoint the endpoint
+	 */
+	private void save(UUID userId, String endpoint) {
+		pushRepository.lockUser(userId);
+		pushRepository.upsert(userId, endpoint, P256DH, "a".repeat(22));
+		pushRepository.trim(userId, 10);
+	}
+
+	/**
+	 * Saves a session for a user, as signing in does. {@link MockMvc} doesn't run
+	 * the session filter, so a request carries its ID in a {@link MockHttpSession}.
+	 *
+	 * @param userId the user
+	 * @return the session a request of theirs comes with
+	 */
+	private MockHttpSession session(UUID userId) {
+		return new MockHttpSession(null, save(sessionRepository, session -> session
+				.setAttribute(FindByIndexNameSessionRepository.PRINCIPAL_NAME_INDEX_NAME, userId.toString())));
+	}
+
+	/**
+	 * Creates and saves a session.
+	 *
+	 * @param <S>        the repository's session type
+	 * @param repository the repository
+	 * @param setUp      fills the session in
+	 * @return the session's ID
+	 */
+	private static <S extends Session> String save(FindByIndexNameSessionRepository<S> repository,
+			Consumer<Session> setUp) {
+		var session = repository.createSession();
+		setUp.accept(session);
+		repository.save(session);
+		return session.getId();
+	}
+
+	/**
+	 * Logs a user out everywhere.
+	 *
+	 * @param userId the user
+	 * @return the status
+	 * @throws Exception on failure
+	 */
+	private int logoutEverywhere(UUID userId) throws Exception {
+		return mockMvc.perform(post("/api/auth/logout-everywhere").with(login(userId)).with(csrf())).andReturn()
+				.getResponse().getStatus();
+	}
+
+	/**
+	 * Subscribes a user through the API, in a session.
+	 *
+	 * @param userId   the user
+	 * @param session  the session
+	 * @param endpoint the endpoint
+	 * @return the status
+	 * @throws Exception on failure
+	 */
+	private int subscribe(UUID userId, MockHttpSession session, String endpoint) throws Exception {
+		return mockMvc
+				.perform(post("/api/push/subscriptions").session(session).with(login(userId)).with(csrf())
+						.contentType(MediaType.APPLICATION_JSON).content(subscription(endpoint, "a".repeat(22))))
+				.andReturn().getResponse().getStatus();
+	}
+
+	/**
+	 * Returns a subscribe body.
+	 *
+	 * @param endpoint the endpoint
+	 * @param auth     the authentication secret
+	 * @return the JSON
+	 */
+	private static String subscription(String endpoint, String auth) {
+		return "{\"endpoint\":\"" + endpoint + "\",\"keys\":{\"p256dh\":\"" + P256DH + "\",\"auth\":\"" + auth + "\"}}";
+	}
+
+	/**
 	 * Subscribes a user through the API.
 	 *
 	 * @param userId   the user
@@ -231,9 +442,8 @@ class PushControllerIntegrationTest {
 	 * @throws Exception on failure
 	 */
 	private void subscribe(UUID userId, String endpoint, String auth) throws Exception {
-		mockMvc.perform(post("/api/push/subscriptions").with(login(userId)).with(csrf())
-				.contentType(MediaType.APPLICATION_JSON).content("{\"endpoint\":\"" + endpoint
-						+ "\",\"keys\":{\"p256dh\":\"" + P256DH + "\",\"auth\":\"" + auth + "\"}}"))
+		mockMvc.perform(post("/api/push/subscriptions").session(session(userId)).with(login(userId)).with(csrf())
+				.contentType(MediaType.APPLICATION_JSON).content(subscription(endpoint, auth)))
 				.andExpect(status().isNoContent());
 	}
 

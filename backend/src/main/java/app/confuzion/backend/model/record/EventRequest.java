@@ -20,6 +20,7 @@ package app.confuzion.backend.model.record;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
@@ -68,7 +69,7 @@ import jakarta.validation.constraints.Size;
  */
 public record EventRequest(
 		@Schema(requiredMode = RequiredMode.REQUIRED, example = "Cosplay photo walk") @NotNull @Size(min = 1, max = 100) @Pattern(regexp = CircleRequest.TRIMMED) String title,
-		@Schema(requiredMode = RequiredMode.NOT_REQUIRED, nullable = true) @Size(max = 2000) String description,
+		@Schema(requiredMode = RequiredMode.NOT_REQUIRED, nullable = true) @Size(max = 2000) @Pattern(regexp = CircleRequest.NO_NUL) String description,
 		@Schema(requiredMode = RequiredMode.REQUIRED, example = "Hall B fountain") @NotNull @Size(min = 1, max = 200) @Pattern(regexp = CircleRequest.TRIMMED) String location,
 		@Schema(requiredMode = RequiredMode.NOT_REQUIRED, nullable = true, example = "Photoshoot") @Size(min = 1, max = 30) @Pattern(regexp = CircleRequest.TRIMMED) String tag,
 		@Schema(requiredMode = RequiredMode.REQUIRED, description = "In the future when creating, and within a year of now either way. An update may keep a start that has passed, but can't move the start into the past.") @NotNull @Future(groups = EventRequest.Create.class) Instant startsAt,
@@ -114,8 +115,7 @@ public record EventRequest(
 	@Schema(hidden = true)
 	@AssertTrue(message = "endsAt must be after startsAt, and at most 7 days later")
 	public boolean isEndAfterStart() {
-		return endsAt == null || startsAt == null
-				|| endsAt.isAfter(startsAt) && !endsAt.isAfter(startsAt.plus(MAX_LENGTH));
+		return endsAt == null || startsAt == null || isWithin(startsAt, endsAt, MAX_LENGTH);
 	}
 
 	/**
@@ -128,8 +128,23 @@ public record EventRequest(
 	@Schema(hidden = true)
 	@AssertTrue(message = "signupOpensAt must be before startsAt, and at most a year earlier")
 	public boolean isSignupBeforeStart() {
-		return signupOpensAt == null || startsAt == null
-				|| signupOpensAt.isBefore(startsAt) && !signupOpensAt.isBefore(startsAt.minus(MAX_HORIZON));
+		return signupOpensAt == null || startsAt == null || isWithin(signupOpensAt, startsAt, MAX_HORIZON);
+	}
+
+	/**
+	 * Returns whether one time is after another by at most a given length, once
+	 * both are cut to the database's microseconds. It compares the length between
+	 * them, because adding to a time far enough out overflows.
+	 *
+	 * @param from the earlier time
+	 * @param to   the later time
+	 * @param max  the longest they may be apart
+	 * @return {@code true} when {@code to} is after {@code from}, by at most
+	 *         {@code max}
+	 */
+	private static boolean isWithin(Instant from, Instant to, Duration max) {
+		var length = Duration.between(from.truncatedTo(ChronoUnit.MICROS), to.truncatedTo(ChronoUnit.MICROS));
+		return length.isPositive() && length.compareTo(max) <= 0;
 	}
 
 	/**

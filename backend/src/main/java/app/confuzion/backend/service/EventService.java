@@ -411,9 +411,8 @@ public class EventService {
 	@Transactional
 	public void cancelAsModerator(UUID moderatorId, UUID eventId, String reason) {
 		var event = eventRepository.lockByPublicId(eventId).orElseThrow();
-		if (event.getStatus() == Status.CANCELLED || !end(event).isAfter(Instant.now()))
+		if (!cancel(event))
 			return;
-		cancel(event);
 		notificationRepository.insert(event.getHostId(), Type.EVENT_CANCELLED, event.getId(),
 				new NotificationPayload(event.getTitle(), null, null, null, null, null, null, null, reason));
 		auditLogRepository.insert(moderatorId, Action.EVENT_CANCELLED, TargetType.EVENT, eventId.toString(),
@@ -469,17 +468,18 @@ public class EventService {
 	 * Cancels an event that the caller has locked, and tells everyone with an
 	 * active RSVP but the host, in the same transaction (D-014), hidden or not
 	 * (D-015 rule 10). Cancelling it again is a no-op that notifies nobody, and so
-	 * is cancelling one that has already ended.
+	 * is cancelling one that has already ended (rule 11).
 	 *
 	 * @param event the locked {@link Event}
+	 * @return {@code true} when this call cancelled it
 	 */
-	private void cancel(Event event) {
-		if (event.getStatus() == Status.CANCELLED)
-			return;
+	private boolean cancel(Event event) {
+		if (event.getStatus() == Status.CANCELLED || !end(event).isAfter(Instant.now()))
+			return false;
 		eventRepository.cancel(event.getPublicId(), event.getHostId());
-		if (end(event).isAfter(Instant.now()))
-			notificationRepository.insertForActiveRsvps(event.getId(), event.getHostId(), Type.EVENT_CANCELLED,
-					new NotificationPayload(event.getTitle(), null, null, null, null, null, null, null, null));
+		notificationRepository.insertForActiveRsvps(event.getId(), event.getHostId(), Type.EVENT_CANCELLED,
+				new NotificationPayload(event.getTitle(), null, null, null, null, null, null, null, null));
+		return true;
 	}
 
 	/**

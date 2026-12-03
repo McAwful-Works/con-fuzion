@@ -34,5 +34,5 @@ import jakarta.validation.constraints.Size;
  */
 public record BanRequest(
 		@Schema(requiredMode = RequiredMode.REQUIRED, pattern = GuildResponse.SNOWFLAKE_PATTERN, example = "80351110224678912", description = "The Discord user ID, as a string.") @NotNull @Pattern(regexp = GuildResponse.SNOWFLAKE_PATTERN) String discordId,
-		@Schema(requiredMode = RequiredMode.REQUIRED, minLength = 1, maxLength = 500, description = "Plain text, for the audit log and other admins. The user never sees it.") @NotBlank @Size(max = 500) String reason) {
+		@Schema(requiredMode = RequiredMode.REQUIRED, minLength = 1, maxLength = 500, description = "Plain text, for the audit log and other admins. The user never sees it.") @NotBlank @Size(max = 500) @Pattern(regexp = CircleRequest.NO_NUL) String reason) {
 }

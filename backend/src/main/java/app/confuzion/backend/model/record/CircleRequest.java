@@ -41,8 +41,16 @@ public record CircleRequest(
 	public static final int MAX_NAME = 50;
 
 	/**
-	 * Text with no leading or trailing whitespace (and no line breaks), so clients
-	 * trim before sending.
+	 * Text with no leading or trailing whitespace, no line breaks and no NUL
+	 * character (which Postgres can't store), so clients trim before sending. The
+	 * characters are listed because the pattern is also in the OpenAPI document,
+	 * and {@code .} and {@code \s} aren't the same sets in JavaScript as in Java.
 	 */
-	public static final String TRIMMED = "^\\S(.*\\S)?$";
+	public static final String TRIMMED = "^[^\\x00\\t-\\r ]([^\\x00\\n\\r\\x85\\u2028\\u2029]*[^\\x00\\t-\\r ])?$";
+
+	/**
+	 * Any text, line breaks included, without the NUL character, which Postgres
+	 * can't store.
+	 */
+	public static final String NO_NUL = "^[^\\x00]*$";
 }

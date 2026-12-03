@@ -21,12 +21,15 @@ package app.confuzion.backend.service;
 import java.util.NoSuchElementException;
 import java.util.UUID;
 
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.session.SessionRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import app.confuzion.backend.config.VapidKeys;
 import app.confuzion.backend.model.record.PushKeyResponse;
 import app.confuzion.backend.model.record.PushSubscriptionRequest;
+import app.confuzion.backend.repository.EventRepository;
 import app.confuzion.backend.repository.PushRepository;
 
 /**
@@ -49,6 +52,16 @@ public class PushService {
 	private final PushRepository pushRepository;
 
 	/**
+	 * The {@link EventRepository}, for whether a user is banned or suspended.
+	 */
+	private final EventRepository eventRepository;
+
+	/**
+	 * The session repository, for whether the caller is still signed in.
+	 */
+	private final SessionRepository<?> sessionRepository;
+
+	/**
 	 * The {@link VapidKeys}.
 	 */
 	private final VapidKeys vapidKeys;
@@ -56,11 +69,16 @@ public class PushService {
 	/**
 	 * Creates the service.
 	 *
-	 * @param pushRepository the {@link PushRepository}
-	 * @param vapidKeys      the {@link VapidKeys}
+	 * @param pushRepository    the {@link PushRepository}
+	 * @param eventRepository   the {@link EventRepository}
+	 * @param sessionRepository the session repository
+	 * @param vapidKeys         the {@link VapidKeys}
 	 */
-	public PushService(PushRepository pushRepository, VapidKeys vapidKeys) {
+	public PushService(PushRepository pushRepository, EventRepository eventRepository,
+			SessionRepository<?> sessionRepository, VapidKeys vapidKeys) {
 		this.pushRepository = pushRepository;
+		this.eventRepository = eventRepository;
+		this.sessionRepository = sessionRepository;
 		this.vapidKeys = vapidKeys;
 	}
 
@@ -78,14 +96,24 @@ public class PushService {
 	 * Saves a subscription for the caller, as their newest, and drops their oldest
 	 * beyond {@link #MAX_SUBSCRIPTIONS}. The caller's row is locked first, so
 	 * concurrent subscribes can't both slip past the cap.
+	 * <p>
+	 * A suspension, a ban and {@link #unsubscribeAll} take the same lock. So a
+	 * subscribe either commits before them, and they delete its row, or comes after
+	 * them, and is refused here: "log out everywhere" ends the sessions before it
+	 * takes the lock.
 	 *
-	 * @param userId  the caller's ID
-	 * @param request the {@link PushSubscriptionRequest}, already validated against
-	 *                the push service allowlist
+	 * @param userId    the caller's ID
+	 * @param sessionId the ID of the session the request came with
+	 * @param request   the {@link PushSubscriptionRequest}, already validated
+	 *                  against the push service allowlist
+	 * @throws AccessDeniedException when the caller was banned, suspended or signed
+	 *                               out while the request was on its way
 	 */
 	@Transactional
-	public void subscribe(UUID userId, PushSubscriptionRequest request) {
+	public void subscribe(UUID userId, String sessionId, PushSubscriptionRequest request) {
 		pushRepository.lockUser(userId);
+		if (eventRepository.isBarred(userId) || sessionRepository.findById(sessionId) == null)
+			throw new AccessDeniedException("The user is banned, suspended or signed out");
 		pushRepository.upsert(userId, request.endpoint(), request.keys().p256dh(), request.keys().auth());
 		pushRepository.trim(userId, MAX_SUBSCRIPTIONS);
 	}
@@ -104,12 +132,14 @@ public class PushService {
 
 	/**
 	 * Removes every subscription the user has, for "log out everywhere" (D-014 rule
-	 * 18).
+	 * 18), a suspension and a ban. The user's row is locked first, which the last
+	 * two have already done, so a subscribe that hasn't committed yet goes too.
 	 *
 	 * @param userId the user's ID
 	 */
 	@Transactional
 	public void unsubscribeAll(UUID userId) {
+		pushRepository.lockUser(userId);
 		pushRepository.deleteAll(userId);
 	}
 }

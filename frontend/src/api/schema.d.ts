@@ -457,7 +457,7 @@ export interface paths {
         post?: never;
         /**
          * Cancel an event the user hosts
-         * @description Sets its status to CANCELLED and keeps it; it drops out of everyone's feed. Cancelling a cancelled event is also a 204. 404 unless the user is the host.
+         * @description Sets its status to CANCELLED and keeps it; it drops out of everyone's feed. Cancelling a cancelled or ended event is also a 204, and changes nothing. 404 unless the user is the host.
          */
         delete: operations["cancelEvent_1"];
         options?: never;
@@ -5805,7 +5805,7 @@ export interface operations {
                     "application/json": components["schemas"]["ResponseRecordErrorResponseBodyRecord"];
                 };
             };
-            /** @description CSRF token missing or invalid. Send the XSRF-TOKEN cookie's value in the X-XSRF-TOKEN header. */
+            /** @description CSRF token missing or invalid. Send the XSRF-TOKEN cookie's value in the X-XSRF-TOKEN header. Or the user was signed out, suspended or banned while the request was on its way. Nothing is saved. */
             403: {
                 headers: {
                     [name: string]: unknown;

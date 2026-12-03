@@ -139,6 +139,14 @@ class EventControllerTest {
 		return Stream.<MockHttpServletRequestBuilder>of(json(post("/api/events"), body(Map.of())),
 				json(post("/api/events"), body(everyField)),
 				json(post("/api/events"), body(Map.of("audience", audience(EventRequest.MAX_AUDIENCE)))),
+				// Every script and emoji, and line breaks in a description.
+				json(post("/api/events"),
+						body(Map.of("title", "コスプレ 写真 📸👩🏽‍🎤", "location", "Зал Б, у фонтана", "tag", "🎭",
+								"description", "مرحبا\r\n\tנפגשים ליד המזרקה\u2028"))),
+				// The shortest times the database can tell apart.
+				json(post("/api/events"),
+						body(Map.of("endsAt", STARTS_AT.plusNanos(1000).toString(), "signupOpensAt",
+								STARTS_AT.minusNanos(1000).toString()))),
 				// The smallest capacity: the host and one guest.
 				json(post("/api/events"), body(Map.of("capacity", 2))), get("/api/events"),
 				get("/api/events").param("scope", "hosting").param("limit", "50"),
@@ -203,7 +211,16 @@ class EventControllerTest {
 						Instant.now().plus(EventRequest.MAX_HORIZON).plus(1, ChronoUnit.DAYS).toString()),
 				Arguments.of("startsAt", "+1000000000-01-01T00:00:00Z"),
 				Arguments.of("signupOpensAt", STARTS_AT.minus(EventRequest.MAX_HORIZON).minusSeconds(1).toString()),
-				Arguments.of("signupOpensAt", STARTS_AT.toString()), Arguments.of("timeZone", null),
+				Arguments.of("signupOpensAt", STARTS_AT.toString()),
+				// Less than the database's microsecond apart.
+				Arguments.of("endsAt", STARTS_AT.plusNanos(999).toString()),
+				// Past what a timestamptz, or an Instant, can hold.
+				Arguments.of("startsAt", Instant.MAX.toString()), Arguments.of("startsAt", Instant.MIN.toString()),
+				Arguments.of("startsAt", Long.MAX_VALUE), Arguments.of("endsAt", Instant.MAX.toString()),
+				Arguments.of("signupOpensAt", Instant.MIN.toString()), Arguments.of("title", "a\0b"),
+				Arguments.of("title", "\0"), Arguments.of("title", "\0a"), Arguments.of("title", "a\0"),
+				Arguments.of("location", "a\0b"), Arguments.of("tag", "a\0b"), Arguments.of("description", "a\n\0"),
+				Arguments.of("timeZone", "UTC\0"), Arguments.of("timeZone", null),
 				Arguments.of("timeZone", "Mars/Olympus_Mons"), Arguments.of("capacity", 0), Arguments.of("capacity", 1),
 				Arguments.of("capacity", 10001), Arguments.of("locationVisibility", null),
 				Arguments.of("locationVisibility", "EVERYONE"), Arguments.of("audience", null),
@@ -234,6 +251,25 @@ class EventControllerTest {
 		change.put(field, value);
 		assertError(mockMvc, json(post("/api/events"), body(change)), HttpStatus.BAD_REQUEST);
 		assertError(mockMvc, json(patch(EVENT), body(change)), HttpStatus.BAD_REQUEST);
+		verifyNoInteractions(eventService);
+	}
+
+	/**
+	 * Tests that a time so far out that a limit can't be added to it, or taken from
+	 * it, is a 400 like any other bad time. The end must be after such a start, and
+	 * the sign-up before it, for the limit to matter, hence the second in between.
+	 */
+	@Test
+	void testRejectsTimesThatOverflow() throws Exception {
+		var times = List.of(Instant.MIN, Instant.MIN.plusSeconds(1), STARTS_AT, Instant.MAX.minusSeconds(1),
+				Instant.MAX);
+		for (var startsAt : times)
+			for (var other : List.of("endsAt", "signupOpensAt"))
+				for (var time : times) {
+					var body = body(Map.of("startsAt", startsAt.toString(), other, time.toString()));
+					assertError(mockMvc, json(post("/api/events"), body), HttpStatus.BAD_REQUEST);
+					assertError(mockMvc, json(patch(EVENT), body), HttpStatus.BAD_REQUEST);
+				}
 		verifyNoInteractions(eventService);
 	}
 
@@ -275,6 +311,7 @@ class EventControllerTest {
 		verify(eventService).getEvents(USER_ID, "feed", null, 20, filter);
 
 		assertError(mockMvc, get("/api/events").param("q", "x".repeat(101)), HttpStatus.BAD_REQUEST);
+		assertError(mockMvc, get("/api/events").param("q", "a\0b"), HttpStatus.BAD_REQUEST);
 	}
 
 	/**

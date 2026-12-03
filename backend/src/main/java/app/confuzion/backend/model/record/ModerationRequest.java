@@ -21,6 +21,7 @@ package app.confuzion.backend.model.record;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.media.Schema.RequiredMode;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 
 /**
@@ -31,5 +32,5 @@ import jakarta.validation.constraints.Size;
  * @author mcawful
  */
 public record ModerationRequest(
-		@Schema(requiredMode = RequiredMode.REQUIRED, minLength = 1, maxLength = 500, example = "The location isn't a public space.", description = "Plain text. The host reads it in their inbox (and, while the event is hidden, on the event); attendees never do.") @NotBlank @Size(max = 500) String reason) {
+		@Schema(requiredMode = RequiredMode.REQUIRED, minLength = 1, maxLength = 500, example = "The location isn't a public space.", description = "Plain text. The host reads it in their inbox (and, while the event is hidden, on the event); attendees never do.") @NotBlank @Size(max = 500) @Pattern(regexp = CircleRequest.NO_NUL) String reason) {
 }
