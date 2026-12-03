@@ -43,11 +43,13 @@ import jakarta.servlet.ServletResponse;
  * The request sees the session's authentication minus each role the user no
  * longer holds. Nothing is added: a role granted since the sign-in waits for
  * the next one, as does the MFA rule. The session itself is left as it is, so a
- * role granted back counts again. The check runs once per request, only when
- * something reads the authentication and only when it holds one of the two
- * roles, so a plain user's session costs no query. Every {@code /api/admin}
- * rule and every read of the session's roles ({@code HttpUtil.isModerator},
- * {@code HttpUtil.isAdmin}, {@code /api/me}) sees the narrowed authentication.
+ * role granted back counts again. The check runs once per dispatch (an error
+ * dispatch after a refusal is a second one), only when something reads the
+ * authentication and only when it holds one of the two roles, so a plain user's
+ * session costs no query. Every {@code /api/admin} rule and every read of the
+ * session's roles ({@code HttpUtil.isModerator}, {@code HttpUtil.isAdmin},
+ * {@code /api/me}) sees the narrowed authentication. The principal's own
+ * authorities aren't narrowed, so role checks read only the authentication's.
  * <p>
  * It runs on every dispatch, an error dispatch included, so no dispatch sees
  * the session's roles unchecked.
@@ -112,7 +114,8 @@ final class StoredRolesFilter implements Filter {
 		narrowed.setAuthentication(authentication.toBuilder()
 				.authorities(authorities -> authorities.removeIf(
 						held -> GRANTED.contains(held.getAuthority()) && !stored.contains(held.getAuthority())))
-				.build());
+				// The builder marks the token authenticated: keep what it was.
+				.authenticated(authentication.isAuthenticated()).build());
 		return narrowed;
 	}
 }

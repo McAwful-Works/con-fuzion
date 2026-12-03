@@ -79,8 +79,8 @@ public class HttpUtil {
 	 * authorities granted at sign-in, which only a user with Discord MFA on gets
 	 * (D-015), less any role {@code user_role} no longer holds, which
 	 * {@code StoredRolesFilter} takes out on each request. Never look the roles up
-	 * elsewhere, so what a moderator may see always matches what
-	 * {@code SecurityConfig} lets them do.
+	 * elsewhere (the principal's own authorities aren't narrowed), so what a
+	 * moderator may see always matches what {@code SecurityConfig} lets them do.
 	 *
 	 * @param authentication the session's {@link Authentication}
 	 * @return {@code true} for {@code ROLE_MODERATOR} or {@code ROLE_ADMIN}

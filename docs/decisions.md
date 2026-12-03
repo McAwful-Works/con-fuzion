@@ -692,7 +692,7 @@ Context · Decision · Consequences · Trigger to revisit
   - **A session's MODERATOR or ADMIN counts only while `user_role` still holds it.** A role change deletes the user's
     sessions, but a sign-in that read the roles before the change can save its session after that purge. So before
     authorization, a request whose session holds `ROLE_MODERATOR` or `ROLE_ADMIN` reads that user's `user_role` rows
-    once (a plain read, no lock) and drops each role no longer stored (`StoredRolesFilter`). Every `/api/admin` rule,
+    once per dispatch (a plain read, no lock) and drops each role no longer stored (`StoredRolesFilter`). Every `/api/admin` rule,
     the moderator's view of an event and its spots, `/api/me` and every other read of the session's roles see only what
     is left. A session that lost its role gets what a user without it gets: a 403 under `/api/admin` (rule 1), the
     usual 404 elsewhere. Nothing is added: a role granted since the sign-in still waits for the next one, and so does

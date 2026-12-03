@@ -187,8 +187,7 @@ class ReportControllerIntegrationTest {
 		var reporter = fixtures.user("Reporter");
 		var event = fixtures.event(host);
 		// Oldest first, counting from 1. For the reported admin, rows 5 and 6 are
-		// hidden,
-		// right after the page of 8 and 7; for the host, row 4.
+		// hidden, right after the page of 8 and 7; for the host, row 4.
 		var rows = List.of(plainAudit(), resolvedAudit(reporter, "USER", fixtures.user("Someone")), plainAudit(),
 				resolvedAudit(reporter, "EVENT", event.publicId()), resolvedAudit(reporter, "USER", reported),
 				resolvedAudit(reporter, "USER", reported), plainAudit(), plainAudit());
