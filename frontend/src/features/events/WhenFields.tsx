@@ -2,7 +2,14 @@ import { Info } from 'lucide-react';
 import type { Event } from '../../api/events';
 import { Field } from './formFields';
 import { StartPicker } from './StartPicker';
-import { eventTimes, shownZone, utcToZonedLocal, zoneNote, zonedToUtcIso } from './time';
+import {
+  eventTimes,
+  isValidTimeZone,
+  shownZone,
+  utcToZonedLocal,
+  zoneNote,
+  zonedToUtcIso,
+} from './time';
 import { TimeZonePicker } from './TimeZonePicker';
 import { useViewerZone } from './useViewerZone';
 import type { EventFormValues, SectionProps } from './validation';
@@ -24,7 +31,8 @@ export function WhenFields({ values, errors, set, event }: SectionProps & { even
   const pickZone = (zone: string) => {
     // Times shown in the viewer's zone, because this browser doesn't know the event's (#228), keep
     // their instants in the zone picked. Otherwise a new zone keeps the clock times, as typed.
-    if (zoneNote(values.timeZone)) {
+    // The current zone is offered too: picking it again changes nothing.
+    if (zone !== values.timeZone && zoneNote(values.timeZone) && isValidTimeZone(zone)) {
       const from = shownZone(values.timeZone, viewerZone);
       for (const key of ['startsAt', 'endsAt', 'signupOpensAt'] as const) {
         const iso = zonedToUtcIso(values[key], from);

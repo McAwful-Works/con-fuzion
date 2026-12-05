@@ -164,6 +164,22 @@ describe('an event in a time zone this browser doesn’t know', () => {
     expect(sent.startsAt).toBe(lost.startsAt);
   });
 
+  it('changes nothing when the host picks the meetup’s own zone again', async () => {
+    onDesktop();
+    signedIn();
+    renderApp(`/events/${lost.id}/edit`);
+
+    const zone = await screen.findByRole('combobox', { name: 'Time zone' });
+    fireEvent.click(zone);
+    // With nothing typed, the first option is the current zone.
+    fireEvent.keyDown(zone, { key: 'Enter' });
+    expect(screen.queryByRole('listbox')).toBeNull();
+    expect(screen.getByText(NOTE)).toBeInTheDocument();
+    expect(screen.getByLabelText('Starts')).toHaveValue(
+      utcToZonedLocal(lost.startsAt, 'America/Chicago'),
+    );
+  });
+
   it('keeps the meetup’s start when the host picks a zone for it', async () => {
     onDesktop();
     const calls = signedIn();
