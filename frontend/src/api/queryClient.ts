@@ -28,7 +28,12 @@ export function createQueryClient() {
       },
     }),
     mutationCache: new MutationCache({ onError: expire }),
-    defaultOptions: { queries: { retry: shouldRetry } },
+    defaultOptions: {
+      queries: { retry: shouldRetry },
+      // An action tapped without a connection fails at once and says so. The default would hold it until
+      // the connection is back and then send it, long after the person tapped, even from a page they left.
+      mutations: { networkMode: 'always' },
+    },
   });
   return queryClient;
 }

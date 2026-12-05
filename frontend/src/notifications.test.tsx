@@ -6,7 +6,15 @@ import { formatUnread } from './api/notifications';
 import { createQueryClient } from './api/queryClient';
 import { describeNotification } from './features/notifications/describe';
 import { formatDeadline } from './features/rsvp/signup';
-import { envelope, errorEnvelope, jsonResponse, me, mockApi, renderApp } from './test-utils';
+import {
+  envelope,
+  errorEnvelope,
+  jsonResponse,
+  me,
+  mockApi,
+  renderApp,
+  setConnection,
+} from './test-utils';
 import type { RecordedCall } from './test-utils';
 
 type Schemas = components['schemas'];
@@ -600,6 +608,47 @@ describe('the inbox', () => {
       'You’re offline. This needs a connection.',
     );
     expect(calls.some((c) => c.path === `/api/events/${EVENT_ID}`)).toBe(false);
+  });
+
+  it('opened offline shows no error for marking read, sends nothing later, and marks on the next visit', async () => {
+    const items = [note(12), note(9)];
+    const reads: unknown[] = [];
+    const calls = mockApi((call) => {
+      // The service worker's saved copy.
+      if (call.path === '/api/me') return envelope('ME', me);
+      if (!navigator.onLine) throw new TypeError('Failed to fetch');
+      if (call.method === 'POST' && call.path === '/api/notifications/read') {
+        reads.push(call.body);
+        return new Response(null, { status: 204 });
+      }
+      if (call.path.startsWith('/api/notifications')) return page(items, 2);
+      return undefined;
+    });
+    // Loaded earlier in the visit, then the signal drops before the Inbox is opened.
+    const client = createQueryClient();
+    client.setQueryData(['notifications', 'list'], {
+      pages: [{ items, nextCursor: null, unreadCount: 2 }],
+      pageParams: [undefined],
+    });
+    setConnection(false);
+    onlineManager.setOnline(false);
+    const router = renderApp('/inbox', client);
+
+    expect(await screen.findAllByRole('listitem')).toHaveLength(2);
+    // Tried once, and failed at once.
+    await waitFor(() => expect(calls.some((c) => c.path === '/api/notifications/read')).toBe(true));
+    await act(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
+    // Nobody tapped anything: the offline banner says enough.
+    expect(screen.queryByRole('alert')).toBeNull();
+
+    setConnection(true);
+    await act(() => new Promise<void>((resolve) => setTimeout(resolve, 50)));
+    expect(reads).toEqual([]);
+    expect(screen.queryByRole('alert')).toBeNull();
+
+    await act(() => router.navigate('/you'));
+    await act(() => router.navigate('/inbox'));
+    await waitFor(() => expect(reads).toEqual([{ upTo: 12 }]));
   });
 
   it('takes the dots off with Mark all read, and keeps the keyboard on the button', async () => {

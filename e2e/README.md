@@ -54,8 +54,8 @@ terms forbid scripting it. Nothing here touches the real Discord, and no credent
 - `tests/maintenance.spec.mjs` (M5) starts a second jar with `con-fuzion.maintenance=true` (the flag is read at
   startup), checks it and stops it. Its log is `e2e/.run/maintenance/backend.log`, attached to the report on failure.
 - `tests/inbox-offline.spec.mjs` checks what the app says: a meetup opened offline (the signal dropping, and a
-  reload), the Inbox's offer link once the offer is accepted, a new friend's name there, the locked guest list's
-  count and My plans' "upcoming" count.
+  reload), a Leave confirmed offline (it fails at once and isn't sent later), the Inbox's offer link once the offer
+  is accepted, a new friend's name there, the locked guest list's count and My plans' "upcoming" count.
 
 ## Run it locally
 
