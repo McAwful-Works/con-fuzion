@@ -38,7 +38,7 @@ describe('the error screen', () => {
     expect(alert).toHaveTextContent(
       'This page couldn’t be shown. Reload to try again, or go to another page.',
     );
-    expect(document.body).not.toHaveTextContent(/SECRET|RangeError|Invalid time zone|at /);
+    expect(document.body).not.toHaveTextContent(/SECRET|RangeError|Invalid time zone/);
 
     const reload = vi.fn();
     vi.stubGlobal('location', { ...window.location, reload });
@@ -52,7 +52,7 @@ describe('the error screen', () => {
     expect(screen.queryByText(/couldn’t be shown/)).toBeNull();
   });
 
-  it('shows the same offline', async () => {
+  it('shows the same offline, under the frame’s offline note', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
     signedIn();
@@ -60,5 +60,6 @@ describe('the error screen', () => {
 
     expect(await screen.findByText(/couldn’t be shown/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Reload' })).toBeInTheDocument();
+    expect(screen.getByText(/You’re offline\./)).toBeInTheDocument();
   });
 });

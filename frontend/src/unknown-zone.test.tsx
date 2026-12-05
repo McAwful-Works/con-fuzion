@@ -164,6 +164,46 @@ describe('an event in a time zone this browser doesn’t know', () => {
     expect(sent.startsAt).toBe(lost.startsAt);
   });
 
+  it('keeps the meetup’s start when the host picks a zone for it', async () => {
+    onDesktop();
+    const calls = signedIn();
+    renderApp(`/events/${lost.id}/edit`);
+
+    const zone = await screen.findByRole('combobox', { name: 'Time zone' });
+    fireEvent.change(zone, { target: { value: 'tokyo' } });
+    fireEvent.keyDown(zone, { key: 'Enter' });
+    expect(screen.queryByText(NOTE)).toBeNull();
+    // The same instant, now read in Tokyo.
+    expect(screen.getByLabelText('Starts')).toHaveValue(
+      utcToZonedLocal(lost.startsAt, 'Asia/Tokyo'),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+
+    await waitFor(() => expect(calls.some((c) => c.method === 'PATCH')).toBe(true));
+    const sent = calls.find((c) => c.method === 'PATCH')!.body as Schemas['EventRequest'];
+    expect(sent.timeZone).toBe('Asia/Tokyo');
+    // The form holds whole minutes, so a picked zone drops the seconds, as any zone change does.
+    expect(sent.startsAt).toBe(new Date(START.getTime() - 30_000).toISOString());
+  });
+
+  it('asks for another zone when the meetup’s own is one the server refuses', async () => {
+    onDesktop();
+    const calls = signedIn((call) =>
+      call.path === `/api/events/${lost.id}`
+        ? envelope('EVENT', { ...lost, timeZone: 'SystemV/EST5' })
+        : undefined,
+    );
+    renderApp(`/events/${lost.id}/edit`);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Save changes' }));
+    expect(
+      await screen.findByText(
+        'This meetup’s time zone (SystemV/EST5) can’t be used any more. Choose one from the list, such as America/Chicago.',
+      ),
+    ).toBeInTheDocument();
+    expect(calls.some((c) => c.method === 'PATCH')).toBe(false);
+  });
+
   it('shows in the Inbox in your zone with the note, next to the other notifications', async () => {
     const reminder = (id: number, timeZone: string): Schemas['NotificationResponse'] => ({
       id,

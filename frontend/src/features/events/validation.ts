@@ -161,7 +161,9 @@ export function validateEvent(
     zone.length <= 64 &&
     !REFUSED_ZONE.test(zone) &&
     (canonicalTimeZone(zone) !== null || keepsZone);
-  if (!zoneOk) errors.timeZone = 'Choose a time zone from the list, such as America/Chicago.';
+  if (REFUSED_ZONE.test(zone))
+    errors.timeZone = `This meetup’s time zone (${zone}) can’t be used any more. Choose one from the list, such as America/Chicago.`;
+  else if (!zoneOk) errors.timeZone = 'Choose a time zone from the list, such as America/Chicago.';
 
   // Times are read in the zone they're shown in; without a valid zone they can't be read at all.
   const shown = shownZone(zone, viewerZone);
