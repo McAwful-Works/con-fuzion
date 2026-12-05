@@ -5603,6 +5603,7 @@
           },
           "timeZone" : {
             "type" : "string",
+            "description" : "IANA time zone ID. The JDK's own SystemV/* IDs aren't IANA's and are refused.",
             "example" : "America/Chicago",
             "maxLength" : 64
           },
@@ -6634,7 +6635,7 @@
           },
           "timeZone" : {
             "type" : [ "string", "null" ],
-            "description" : "IANA time zone ID",
+            "description" : "IANA time zone ID. The JDK's own SystemV/* IDs aren't IANA's and are refused.",
             "example" : "America/Chicago",
             "maxLength" : 64
           }

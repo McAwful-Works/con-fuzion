@@ -34,6 +34,12 @@ import jakarta.validation.Payload;
  * Bean Validation constraint: the string is an IANA time zone ID that the JDK
  * knows, such as {@code America/Chicago}. {@code null} counts as valid, so add
  * {@code @NotNull} where a value is required.
+ * <p>
+ * The JDK's {@code SystemV/*} IDs are refused (#228). They come from the JDK's
+ * own {@code jdk11_backward} file, not from IANA's database, so browsers that
+ * follow IANA (Safari and Firefox) don't know them, and an event in one
+ * couldn't be shown in its own zone there. Every other ID the JDK lists is an
+ * IANA zone or link. Zones already stored are left as they are.
  *
  * @author mcawful
  */
@@ -47,6 +53,16 @@ public @interface IanaTimeZone {
 	 * {@code app_user.time_zone} is {@code varchar(64)}.
 	 */
 	int MAX_LENGTH = 64;
+
+	/**
+	 * The start of the JDK's non-IANA IDs, such as {@code SystemV/EST5}.
+	 */
+	String REFUSED_PREFIX = "SystemV/";
+
+	/**
+	 * What the contract says about a time zone field.
+	 */
+	String DESCRIPTION = "IANA time zone ID. The JDK's own SystemV/* IDs aren't IANA's and are refused.";
 
 	/**
 	 * The violation message.
@@ -70,13 +86,14 @@ public @interface IanaTimeZone {
 	Class<? extends Payload>[] payload() default {};
 
 	/**
-	 * Checks the value against the JDK's region IDs.
+	 * Checks the value against the JDK's region IDs, less its {@code SystemV} ones.
 	 *
 	 * @author mcawful
 	 */
 	class Validator implements ConstraintValidator<IanaTimeZone, String> {
 		/**
-		 * Returns whether the value is {@code null} or a known IANA time zone ID.
+		 * Returns whether the value is {@code null} or a known IANA time zone ID that
+		 * isn't one of the JDK's {@code SystemV} IDs.
 		 *
 		 * @param value   the value
 		 * @param context the {@link ConstraintValidatorContext}
@@ -84,7 +101,8 @@ public @interface IanaTimeZone {
 		 */
 		@Override
 		public boolean isValid(String value, ConstraintValidatorContext context) {
-			return value == null || value.length() <= MAX_LENGTH && ZoneId.getAvailableZoneIds().contains(value);
+			return value == null || value.length() <= MAX_LENGTH && !value.startsWith(REFUSED_PREFIX)
+					&& ZoneId.getAvailableZoneIds().contains(value);
 		}
 	}
 }

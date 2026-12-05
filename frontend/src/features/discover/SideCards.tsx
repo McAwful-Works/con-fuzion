@@ -4,7 +4,7 @@ import { Link } from 'react-router';
 import { usePlans, type Event } from '../../api/events';
 import { useGuilds } from '../../api/me';
 import { ErrorState } from '../../components/ErrorState';
-import { dayHeading, dayKey, eventTimes } from '../events/time';
+import { dayHeading, dayKey, eventTimes, shownZone } from '../events/time';
 import { useViewerZone } from '../events/useViewerZone';
 import { isOpenOffer, useOfferCountdown } from '../rsvp/offers';
 import { formatCountdown } from '../rsvp/signup';
@@ -63,7 +63,7 @@ function NextUp({ event }: { event: Event }) {
   const viewerZone = useViewerZone();
   // Only the start: it's a glance, and the card and the event page have the rest.
   const times = eventTimes({ ...event, endsAt: null }, viewerZone);
-  const day = dayHeading(dayKey(event.startsAt, event.timeZone));
+  const day = dayHeading(dayKey(event.startsAt, shownZone(event.timeZone, viewerZone)));
   return (
     <li>
       <Link to={`/events/${event.id}`} className="rounded-control flex min-h-11 gap-3 py-1">
@@ -76,6 +76,7 @@ function NextUp({ event }: { event: Event }) {
           {times.viewer && (
             <span className="text-ink-muted block text-sm">Your time: {times.viewer}</span>
           )}
+          {times.note && <span className="text-ink-muted block text-sm">{times.note}</span>}
         </span>
       </Link>
     </li>

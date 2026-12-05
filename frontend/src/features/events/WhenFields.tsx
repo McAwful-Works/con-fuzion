@@ -2,7 +2,7 @@ import { Info } from 'lucide-react';
 import type { Event } from '../../api/events';
 import { Field } from './formFields';
 import { StartPicker } from './StartPicker';
-import { eventTimes, zonedToUtcIso } from './time';
+import { eventTimes, zoneNote, zonedToUtcIso } from './time';
 import { TimeZonePicker } from './TimeZonePicker';
 import { useViewerZone } from './useViewerZone';
 import type { EventFormValues, SectionProps } from './validation';
@@ -25,7 +25,10 @@ export function WhenFields({ values, errors, set, event }: SectionProps & { even
       <TimeZonePicker
         value={values.timeZone}
         onChange={(zone) => set('timeZone', zone)}
-        hint={`Search by city or zone.${event ? '' : ' Defaults to the zone you used last.'}`}
+        hint={
+          zoneNote(values.timeZone) ??
+          `Search by city or zone.${event ? '' : ' Defaults to the zone you used last.'}`
+        }
         error={errors.timeZone}
       />
       <StartPicker values={values} errors={errors} set={set} event={event}>

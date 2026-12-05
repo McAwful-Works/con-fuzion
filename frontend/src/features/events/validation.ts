@@ -14,9 +14,15 @@ import {
   type EventRequest,
 } from '../../api/events';
 import { entryKey, toRequestEntry } from './audience';
-import { canonicalTimeZone, utcToZonedLocal, zonedToUtcIso } from './time';
+import {
+  browserTimeZone,
+  canonicalTimeZone,
+  shownZone,
+  utcToZonedLocal,
+  zonedToUtcIso,
+} from './time';
 
-/** What the form holds. Times are `datetime-local` text read in `timeZone`. */
+/** What the form holds. Times are `datetime-local` text read in `shownZone(timeZone, viewer's)`. */
 export interface EventFormValues {
   title: string;
   description: string;
@@ -51,6 +57,9 @@ const DAY = 24 * 60 * 60 * 1000;
 export const MAX_DURATION_MS = 7 * DAY;
 export const MAX_RANGE_MS = 365 * DAY;
 
+/** Zones the server refuses (#228): the JDK's `SystemV/*` IDs, which aren't IANA's. */
+const REFUSED_ZONE = /^SystemV\//i;
+
 export function emptyValues(timeZone: string): EventFormValues {
   return {
     title: '',
@@ -69,9 +78,12 @@ export function emptyValues(timeZone: string): EventFormValues {
   };
 }
 
-/** The form's starting values for an existing event: times shown in the event's own zone. */
-export function valuesFromEvent(event: Event): EventFormValues {
-  const zone = event.timeZone;
+/**
+ * The form's starting values for an existing event: times in the zone it's shown in (`shownZone`).
+ * The event's own zone stays, even one this browser doesn't know, until the host picks another.
+ */
+export function valuesFromEvent(event: Event, viewerZone: string): EventFormValues {
+  const zone = shownZone(event.timeZone, viewerZone);
   return {
     title: event.title,
     description: event.description ?? '',
@@ -79,7 +91,7 @@ export function valuesFromEvent(event: Event): EventFormValues {
     location: event.location ?? '',
     locationConfirmedOnly: event.locationVisibility === 'CONFIRMED',
     tag: event.tag ?? '',
-    timeZone: zone,
+    timeZone: event.timeZone,
     startsAt: utcToZonedLocal(event.startsAt, zone),
     startPicked: { day: null, time: null },
     endsAt: event.endsAt ? utcToZonedLocal(event.endsAt, zone) : '',
@@ -109,12 +121,14 @@ export interface ValidationResult {
  * of them again; this only saves a round trip and says what's wrong in plain words.
  *
  * `original` is the event being edited. A time left as it was keeps its exact original instant (the
- * form only shows minutes), and an edit may keep a start that has already passed.
+ * form only shows minutes), and an edit may keep a start that has already passed. `viewerZone` is
+ * `useViewerZone`'s: the times are read in it when this browser doesn't know the event's zone.
  */
 export function validateEvent(
   values: EventFormValues,
   now: Date,
   original?: Pick<Event, 'startsAt' | 'endsAt' | 'signupOpensAt' | 'timeZone'>,
+  viewerZone = browserTimeZone(),
 ): ValidationResult {
   const errors: FieldErrors = {};
   const nowMs = now.getTime();
@@ -139,16 +153,24 @@ export function validateEvent(
 
   // The server matches zone names exactly, so `america/chicago` is sent as `America/Chicago`.
   const zone = canonicalTimeZone(values.timeZone) ?? values.timeZone.trim();
-  const zoneOk = zone.length > 0 && zone.length <= 64 && canonicalTimeZone(zone) !== null;
+  // An edit keeps the event's zone, even one this browser doesn't know (#228). One the server no
+  // longer takes can't be kept: the host picks another.
+  const keepsZone = original?.timeZone === values.timeZone;
+  const zoneOk =
+    zone.length > 0 &&
+    zone.length <= 64 &&
+    !REFUSED_ZONE.test(zone) &&
+    (canonicalTimeZone(zone) !== null || keepsZone);
   if (!zoneOk) errors.timeZone = 'Choose a time zone from the list, such as America/Chicago.';
 
-  // Times are read in the event's zone; without a valid zone they can't be read at all.
+  // Times are read in the zone they're shown in; without a valid zone they can't be read at all.
+  const shown = shownZone(zone, viewerZone);
   const sameZone = original?.timeZone === zone;
   const read = (local: string, kept: string | null | undefined): number | null => {
     if (!zoneOk) return null;
     // Unchanged since the form opened: send the original instant, not the minute-rounded one.
-    if (sameZone && kept && utcToZonedLocal(kept, zone) === local) return new Date(kept).getTime();
-    const iso = zonedToUtcIso(local, zone);
+    if (sameZone && kept && utcToZonedLocal(kept, shown) === local) return new Date(kept).getTime();
+    const iso = zonedToUtcIso(local, shown);
     return iso ? new Date(iso).getTime() : null;
   };
 

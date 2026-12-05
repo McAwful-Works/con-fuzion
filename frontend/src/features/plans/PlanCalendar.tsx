@@ -7,7 +7,7 @@ import { MonthGrid } from '../../components/MonthGrid';
 import { dayParts, startClock } from '../events/cardTime';
 import { HIDDEN_LOCATION_TEXT, Pill, viewerStatus } from '../events/EventCard';
 import { findOverlaps } from '../events/schedule';
-import { dayHeading, dayKey, eventTimes } from '../events/time';
+import { dayHeading, dayKey, eventTimes, shownZone } from '../events/time';
 import { useViewerZone } from '../events/useViewerZone';
 
 /** How a plan is marked: by a dot where cells are narrow, by its title's chip where they're wide. */
@@ -74,8 +74,8 @@ export function useCalendarState(plans: Event[] | undefined): CalendarState | un
 }
 
 /** "1 PM", or "13:00" in a 24-hour locale: what fits in a cell, in the event's own zone. */
-function shortTime(event: Event): string {
-  const { time, period } = startClock(event.startsAt, event.timeZone);
+function shortTime(event: Event, viewerZone: string): string {
+  const { time, period } = startClock(event.startsAt, shownZone(event.timeZone, viewerZone));
   return period ? `${time.replace(/:00$/, '')} ${period}` : time;
 }
 
@@ -84,6 +84,7 @@ function shortTime(event: Event): string {
  * 1024px and there, the day list beside the grid leaves cells too narrow for a title.
  */
 function DayMarks({ events }: { events: Event[] }) {
+  const viewerZone = useViewerZone();
   if (events.length === 0) return null;
   return (
     <>
@@ -103,7 +104,7 @@ function DayMarks({ events }: { events: Event[] }) {
             data-chip={kindOf(event)}
             className={`rounded-tag truncate px-1.5 py-0.5 ${KINDS[kindOf(event)].chip}`}
           >
-            {shortTime(event)} {event.title}
+            {shortTime(event, viewerZone)} {event.title}
           </span>
         ))}
         {events.length > 2 && (
@@ -151,14 +152,15 @@ export function PlanMonth({ plans, calendar }: { plans: Event[]; calendar: Calen
 }
 
 function DayPlan({ event, day }: { event: Event; day: string }) {
-  const times = eventTimes({ ...event, endsAt: null }, useViewerZone());
+  const viewerZone = useViewerZone();
+  const times = eventTimes({ ...event, endsAt: null }, viewerZone);
   const [now] = useState(() => Date.now());
   const status =
     event.status === 'CANCELLED'
       ? { text: 'Cancelled', variant: 'pill-full', icon: Ban }
       : viewerStatus(event, now);
   // The event's own date, when it isn't the day it's listed under.
-  const ownDay = dayKey(event.startsAt, event.timeZone);
+  const ownDay = dayKey(event.startsAt, shownZone(event.timeZone, viewerZone));
   const Place = event.locationHidden ? Lock : MapPin;
   return (
     <li>
@@ -184,6 +186,9 @@ function DayPlan({ event, day }: { event: Event; day: string }) {
               <span className="text-ink-muted block text-[0.8125rem]">
                 Your time: {times.viewer}
               </span>
+            )}
+            {times.note && (
+              <span className="text-ink-muted block text-[0.8125rem]">{times.note}</span>
             )}
           </span>
           {status && <Pill {...status} />}

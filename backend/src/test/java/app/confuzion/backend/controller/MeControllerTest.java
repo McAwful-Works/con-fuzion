@@ -179,7 +179,7 @@ class MeControllerTest {
 	 * @param timeZone the bad time zone
 	 */
 	@ParameterizedTest
-	@ValueSource(strings = { "Mars/Olympus_Mons", "america/chicago", "", "CST",
+	@ValueSource(strings = { "Mars/Olympus_Mons", "america/chicago", "", "CST", "SystemV/EST5",
 			"America/Chicago America/Chicago America/Chicago America/Chicago" })
 	void testUpdateMeRejectsBadTimeZone(String timeZone) throws Exception {
 		assertError(json(patch("/api/me"), "{\"timeZone\":\"" + timeZone + "\"}"), HttpStatus.BAD_REQUEST);

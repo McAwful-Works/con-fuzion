@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import type { Event } from '../../api/events';
 import { useSpots, type Spots } from '../../api/rsvp';
 import { HIDDEN_LOCATION_TEXT } from './EventCard';
-import { eventTimes } from './time';
+import { eventTimes, shownZone } from './time';
 import { useViewerZone } from './useViewerZone';
 
 function Fact({ icon: Icon, title, note }: { icon: LucideIcon; title: string; note?: ReactNode }) {
@@ -51,10 +51,11 @@ function SpotsRoom() {
 
 /** When (in the event's zone, plus yours when it differs), where, and the live spot counts. */
 export function EventFacts({ event }: { event: Event }) {
-  const times = eventTimes(event, useViewerZone());
+  const viewerZone = useViewerZone();
+  const times = eventTimes(event, viewerZone);
   const { data: spots, isLoading, isFetchedAfterMount } = useSpots(event);
   const day = new Intl.DateTimeFormat(undefined, {
-    timeZone: event.timeZone,
+    timeZone: shownZone(event.timeZone, viewerZone),
     weekday: 'long',
     month: 'short',
     day: 'numeric',
@@ -64,7 +65,8 @@ export function EventFacts({ event }: { event: Event }) {
       <Fact
         icon={Clock}
         title={`${day} · ${times.event}`}
-        note={times.viewer && `Your time: ${times.viewer}`}
+        // With a note, the times are already in the viewer's zone.
+        note={times.note ?? (times.viewer && `Your time: ${times.viewer}`)}
       />
       <Fact
         icon={event.locationHidden ? Lock : MapPin}

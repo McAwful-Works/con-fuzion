@@ -8,6 +8,8 @@ import { useFriends } from '../../api/social';
 import { CardList } from '../../components/CardList';
 import { ErrorState } from '../../components/ErrorState';
 import { Skeleton } from '../../components/Skeleton';
+import { zoneNote } from '../events/time';
+import { useViewerZone } from '../events/useViewerZone';
 import { isOpenOffer } from '../rsvp/offers';
 import { useNow } from '../rsvp/signup';
 import { describeNotification } from './describe';
@@ -57,6 +59,9 @@ function Entry({ n, now, offer, friendName }: EntryProps) {
   const [gone, setGone] = useState(false);
   const [checking, setChecking] = useState(false);
   const target = targetOf(n);
+  const viewerZone = useViewerZone();
+  // Only a start is shown in the event's zone; the other times are in the device's.
+  const note = n.payload.startsAt && n.payload.timeZone ? zoneNote(n.payload.timeZone) : null;
 
   // An event can be deleted after the notification was made. Look before leaving, and say so here
   // instead of sending the person to a "not found" page. Anything but a 404 just goes on.
@@ -90,8 +95,9 @@ function Entry({ n, now, offer, friendName }: EntryProps) {
       <div className="min-w-0 flex-1 space-y-1">
         <p className="font-semibold break-words">
           {!n.read && <span className="sr-only">New: </span>}
-          {describeNotification(n, now, offer, friendName)}
+          {describeNotification(n, now, offer, friendName, viewerZone)}
         </p>
+        {note && <p className="text-ink-muted text-sm">{note}</p>}
         {gone ? (
           <p role="status" className="text-sm font-medium">
             This event is no longer available.
