@@ -635,8 +635,9 @@ describe('the inbox', () => {
     const router = renderApp('/inbox', client);
 
     expect(await screen.findAllByRole('listitem')).toHaveLength(2);
-    // Tried once, and failed at once.
-    await waitFor(() => expect(calls.some((c) => c.path === '/api/notifications/read')).toBe(true));
+    // Tried once, and failed at once: `calls` has every attempt, `reads` only what reached the server.
+    const attempts = () => calls.filter((c) => c.path === '/api/notifications/read');
+    await waitFor(() => expect(attempts()).toHaveLength(1));
     await act(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
     // Nobody tapped anything: the offline banner says enough.
     expect(screen.queryByRole('alert')).toBeNull();

@@ -129,6 +129,9 @@ export function useSignOut(everywhere: boolean) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async () => {
+      // Offline the sign-out can't reach the server, so the person stays signed in: don't drop this browser's
+      // push subscription for a session that goes on. `ErrorState` words a non-`ApiError` offline as such.
+      if (!navigator.onLine) throw new TypeError('Failed to fetch');
       // D-014 rule 18: this browser stops getting pushes before the session that owns them ends.
       await dropSubscriptionBeforeSignOut();
       return api<void>(everywhere ? SIGN_OUT_EVERYWHERE_PATH : SIGN_OUT_PATH, { method: 'POST' });
