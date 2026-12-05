@@ -995,9 +995,10 @@ class SecurityConfigIntegrationTest {
 	/**
 	 * Tests that a banned Discord ID, and an account whose suspension hasn't ended,
 	 * are refused at sign-in with the same neutral redirect and no session (D-015
-	 * rule 5). A banned ID with no account doesn't get one. Each refusal writes a
-	 * {@code SIGN_IN_REFUSED} row with no actor, and an ended suspension doesn't
-	 * stop a sign-in.
+	 * rule 5). A banned ID with no account doesn't get one. A refusal writes a
+	 * {@code SIGN_IN_REFUSED} row with no actor, and a repeat within the hour is
+	 * refused the same way without another row. An ended suspension doesn't stop a
+	 * sign-in.
 	 */
 	@Test
 	void bannedOrSuspendedSignInIsRefused() throws Exception {
@@ -1011,6 +1012,10 @@ class SecurityConfigIntegrationTest {
 		assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM app_user WHERE discord_id = ?", Long.class,
 				Long.parseLong(banned))).isZero();
 		assertThat(auditDetails("SIGN_IN_REFUSED", banned, true)).containsExactly("{\"cause\": \"ACCOUNT_BANNED\"}");
+		refused = login();
+		assertThat(refused.location()).isEqualTo(SecurityConfig.LOGIN_REFUSED_URL);
+		assertThat(send("GET", "/api/me", refused.session(), null).statusCode()).isEqualTo(401);
+		assertThat(auditDetails("SIGN_IN_REFUSED", banned, true)).hasSize(1);
 
 		var suspended = "100000000000000131";
 		DISCORD.reset(suspended, "suspended", true);

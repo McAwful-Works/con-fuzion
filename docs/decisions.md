@@ -538,8 +538,10 @@ Context · Decision · Consequences · Trigger to revisit
      204s that change nothing. Unbanning undoes nothing the ban did.
   5. **A refused sign-in** (a banned Discord ID, or `suspended_until > now()`) lands on `/welcome?login=refused`, the
      same for both, so the page shows one neutral message that doesn't say which or mention reports (#87). It writes
-     `SIGN_IN_REFUSED` (no actor, target `DISCORD_ACCOUNT`, `cause` `ACCOUNT_BANNED` or `USER_SUSPENDED`). The user's
-     existing sessions were already purged by the suspension or ban.
+     `SIGN_IN_REFUSED` (no actor, target `DISCORD_ACCOUNT`, `cause` `ACCOUNT_BANNED` or `USER_SUSPENDED`), at most one
+     per Discord ID and cause per hour (owner, 2026-12-04, #227), so someone scripting sign-ins can't bury the
+     moderators' rows. Every attempt is refused; only the row is skipped. A ban after a suspension writes its own row.
+     The user's existing sessions were already purged by the suspension or ban.
   6. **Reporting** (`POST /api/reports {targetType, targetId, reason, note}`) is a **204** whether the report is new
      or the caller already has an `OPEN` report on that target; a repeat changes nothing (the first note stands) and
      doesn't count towards the cap. The cap is 10 reports created in the last 24 hours (429 `REPORT_LIMIT`). A `USER`
@@ -609,7 +611,7 @@ Context · Decision · Consequences · Trigger to revisit
         |---|---|---|
         | `ROLES_CHANGED` | `USER` | `roles` (the new set) |
         | `SESSIONS_PURGED` | `USER` | `cause` (`ROLES_CHANGED`, `USER_SUSPENDED` or `ACCOUNT_BANNED`), `sessions` |
-        | `SIGN_IN_REFUSED` | `DISCORD_ACCOUNT` | `cause` (`ACCOUNT_BANNED` or `USER_SUSPENDED`) |
+        | `SIGN_IN_REFUSED` | `DISCORD_ACCOUNT` | `cause` (`ACCOUNT_BANNED` or `USER_SUSPENDED`); one per ID and cause per hour (rule 5) |
         | `REPORT_RESOLVED` | `REPORT` | `resolution`, `note` |
         | `EVENT_HIDDEN`, `EVENT_CANCELLED` | `EVENT` | `reason` |
         | `EVENT_UNHIDDEN` | `EVENT` | nothing |
@@ -644,8 +646,11 @@ Context · Decision · Consequences · Trigger to revisit
     grant can't slip in between.
   - **Every write path** writes its audit row through `AuditLogRepository.insert`, in the same transaction as its
     change, so a change that rolls back leaves no row. The one exception is `SIGN_IN_REFUSED`, which records no change:
-    it commits on its own before the sign-in is refused, since the refusal rolls the login back. Nothing else writes
-    `audit_log`, and M7's account deletion never touches it, the bans, or the reports' target IDs.
+    it commits on its own before the sign-in is refused, since the refusal rolls the login back. Two refusals don't
+    share an account lock (a banned ID may have no account), so before its hourly check each takes a
+    transaction-scoped advisory lock on the Discord ID and cause and holds it until it commits; the check is a new
+    statement, so a second refusal sees the first one's row and writes none. The hour is the database's `now()`.
+    Nothing else writes `audit_log`, and M7's account deletion never touches it, the bans, or the reports' target IDs.
 - **As built (owner-confirmed 2026-11-25, #85):**
   - **Reports about the viewer are invisible to them, whatever their role.** A moderator or admin who is the reported
     user, or hosts the reported event, gets no `REPORT_RECEIVED`, and the queue, read and resolve answer as if the

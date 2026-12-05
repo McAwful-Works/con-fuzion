@@ -88,6 +88,31 @@ public class AuditLogRepository {
 	}
 
 	/**
+	 * Returns whether a {@code SIGN_IN_REFUSED} row for this Discord ID and cause
+	 * was written in the last hour, by the database's clock (D-015 rule 5). It
+	 * first takes a transaction-scoped advisory lock on the ID and cause, held
+	 * until the caller's transaction ends, so two refusals at once check and insert
+	 * one after the other. Call it in a transaction. The check is its own
+	 * statement, so it sees a row that another refusal committed while this one
+	 * waited.
+	 *
+	 * @param discordId the Discord user ID
+	 * @param cause     {@link Action#ACCOUNT_BANNED} or
+	 *                  {@link Action#USER_SUSPENDED}
+	 * @return {@code true} when there is such a row
+	 */
+	public boolean lockRecentSignInRefusal(long discordId, Action cause) {
+		var targetId = Long.toString(discordId);
+		jdbc.sql("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))")
+				.param("key", "SIGN_IN_REFUSED:" + targetId + ":" + cause.name()).query().listOfRows();
+		return jdbc.sql("""
+				SELECT EXISTS (SELECT 1 FROM audit_log WHERE action = 'SIGN_IN_REFUSED'
+					AND target_type = 'DISCORD_ACCOUNT' AND target_id = :targetId AND details ->> 'cause' = :cause
+					AND created_at > now() - interval '1 hour')""").param("targetId", targetId)
+				.param("cause", cause.name()).query(Boolean.class).single();
+	}
+
+	/**
 	 * Returns a page of the log, newest first. This is the only read of the log.
 	 * <p>
 	 * A row about a report ({@code REPORT_RESOLVED}) is left out when the report is
