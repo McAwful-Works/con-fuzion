@@ -1178,12 +1178,15 @@ class SecurityConfigIntegrationTest {
 	void auditLogPagesNewestFirst() throws Exception {
 		DISCORD.reset(ADMIN_ID, "admin", true);
 		var admin = login().session();
+		// Two IDs, since a repeat within the hour writes no row (D-015 rule 5).
+		var earlier = "100000000000000161";
 		var banned = "100000000000000160";
-		jdbcTemplate.update("INSERT INTO banned_account (discord_id, reason) VALUES (?, 'Spam')",
-				Long.parseLong(banned));
-		DISCORD.reset(banned, "banned_again", true);
-		login();
-		login();
+		for (var id : List.of(earlier, banned)) {
+			jdbcTemplate.update("INSERT INTO banned_account (discord_id, reason) VALUES (?, 'Spam')",
+					Long.parseLong(id));
+			DISCORD.reset(id, "banned_again", true);
+			login();
+		}
 
 		var first = send("GET", "/api/admin/audit?limit=1", admin, null);
 		assertThat(first.statusCode()).isEqualTo(200);
@@ -1201,7 +1204,7 @@ class SecurityConfigIntegrationTest {
 				null);
 		assertThat(JsonPath.<List<Integer>>read(next.body(), "$.body.items[*].id")).isNotEmpty()
 				.allMatch(id -> id < firstId).isSortedAccordingTo(Comparator.reverseOrder());
-		assertThat(JsonPath.<String>read(next.body(), "$.body.items[0].targetId")).isEqualTo(banned);
+		assertThat(JsonPath.<String>read(next.body(), "$.body.items[0].targetId")).isEqualTo(earlier);
 		assertError(send("GET", "/api/admin/audit?cursor=AAAA", admin, null), 400, "BAD_REQUEST");
 	}
 
