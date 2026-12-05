@@ -112,3 +112,41 @@ test('62. the Inbox names a new friend, and a cancelled meetup isn’t counted a
   await expect(inviter.page.getByText('1 upcoming')).toBeVisible();
   await expect(inviter.page.getByRole('link', { name: /^Rained off/ })).toBeVisible();
 });
+
+test('70. Leave confirmed with no signal fails at once, and isn’t sent once the signal is back', async ({
+  join,
+}) => {
+  const { con, host, guests } = await crowd(join, 1);
+  const [me] = guests;
+  const id = await createEvent(host, {
+    title: `Stay put ${me.user.id.slice(-6)}`,
+    audience: { guilds: [con.name] },
+  });
+  await joinEvent(me, id, 'Joined');
+  // Answers the server gave to a Leave. A request the browser couldn't send has none.
+  const leaves = [];
+  me.page.on('response', (response) => {
+    const { pathname } = new URL(response.url());
+    if (response.request().method() === 'DELETE' && pathname === `/api/events/${id}/rsvp`) {
+      leaves.push(response.status());
+    }
+  });
+
+  await panel(me).getByRole('button', { name: 'Leave', exact: true }).click();
+  const dialog = me.page.getByRole('alertdialog');
+  await me.context.setOffline(true);
+  await dialog.getByRole('button', { name: 'Leave', exact: true }).click();
+  await expect(dialog.getByRole('alert')).toHaveText(OFFLINE);
+  await expect(dialog.getByRole('button', { name: 'Leave', exact: true })).toBeEnabled();
+
+  // Back online, the page asks for the spots again: a held Leave would have gone by then.
+  const spots = me.page.waitForResponse((r) => r.url().endsWith(`/api/events/${id}/spots`));
+  await me.context.setOffline(false);
+  await spots;
+  expect(leaves).toEqual([]);
+  await openEvent(me, id);
+  await expect(panel(me).getByText('Joined', { exact: true })).toBeVisible();
+
+  await leaveEvent(me);
+  expect(leaves).toEqual([204]);
+});

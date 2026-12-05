@@ -303,6 +303,20 @@ describe('signing out', () => {
     expect(browser.subscription.unsubscribe).toHaveBeenCalled();
   });
 
+  it('keeps this browser’s subscription when signing out offline, which keeps the session', async () => {
+    const browser = pushBrowser({ permission: 'granted', subscribed: true });
+    const calls = pushApi();
+
+    renderApp('/settings');
+    const signOut = await screen.findByRole('button', { name: 'Sign out' });
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    fireEvent.click(signOut);
+
+    expect(await screen.findByText('You’re offline. This needs a connection.')).toBeInTheDocument();
+    expect(browser.subscription.unsubscribe).not.toHaveBeenCalled();
+    expect(calls.filter((c) => c.method !== 'GET')).toEqual([]);
+  });
+
   it('still signs out when the subscription can’t be removed', async () => {
     pushBrowser({ permission: 'granted', subscribed: true });
     const calls = pushApi(({ method, path }) => {

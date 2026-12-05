@@ -79,12 +79,21 @@ export interface RecordedCall {
   body: unknown;
 }
 
-/** `handler` answers each call; an unhandled call fails the test loudly. Returns the recorded calls. */
-export function mockApi(handler: (call: RecordedCall) => Response | undefined) {
+/**
+ * `handler` answers each call; an unhandled call fails the test loudly. Returns the recorded calls.
+ * With `failsOffline`, a call made while `navigator.onLine` is false fails as the browser's does, and
+ * isn't recorded, because it never reached the server. Without it, the calls are answered anyway, as
+ * the service worker's saved copies are.
+ */
+export function mockApi(
+  handler: (call: RecordedCall) => Response | undefined,
+  { failsOffline = false } = {},
+) {
   const calls: RecordedCall[] = [];
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (failsOffline && !navigator.onLine) throw new TypeError('Failed to fetch');
       const call: RecordedCall = {
         method: init?.method ?? 'GET',
         path: String(input),
@@ -99,9 +108,23 @@ export function mockApi(handler: (call: RecordedCall) => Response | undefined) {
   return calls;
 }
 
+/**
+ * The signal dropping or coming back, as the browser reports it: `navigator.onLine` and the `offline`
+ * or `online` event, which `useOnline` and TanStack Query's `onlineManager` both follow.
+ */
+export function setConnection(online: boolean) {
+  vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(online);
+  window.dispatchEvent(new Event(online ? 'online' : 'offline'));
+}
+
 export function renderApp(path: string, queryClient = createQueryClient()) {
   const router = createMemoryRouter(routes, { initialEntries: [path] });
-  queryClient.setDefaultOptions({ queries: { retry: false }, mutations: { retry: false } });
+  // `setDefaultOptions` replaces them all, so the app's own mutation defaults are kept.
+  const { mutations } = queryClient.getDefaultOptions();
+  queryClient.setDefaultOptions({
+    queries: { retry: false },
+    mutations: { ...mutations, retry: false },
+  });
   render(
     <QueryClientProvider client={queryClient}>
       <RouterProvider router={router} />
