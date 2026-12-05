@@ -21,6 +21,7 @@ import {
 } from './PhoneSteps';
 import { SpotsFields } from './SpotsFields';
 import { lastUsedTimeZone, rememberTimeZone } from './time';
+import { useViewerZone } from './useViewerZone';
 import {
   emptyValues,
   sameValues,
@@ -125,9 +126,10 @@ export function EventForm({
   error,
   onSubmit,
 }: Props) {
+  const viewerZone = useViewerZone();
   // A new event starts in the zone the last one used, else the default the page worked out.
   const [initial] = useState<EventFormValues>(() =>
-    event ? valuesFromEvent(event) : emptyValues(lastUsedTimeZone() ?? defaultTimeZone),
+    event ? valuesFromEvent(event, viewerZone) : emptyValues(lastUsedTimeZone() ?? defaultTimeZone),
   );
   const [values, setValues] = useState(initial);
   const saved = useRef(false);
@@ -149,7 +151,7 @@ export function EventForm({
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    const result = validateEvent(values, new Date(), event);
+    const result = validateEvent(values, new Date(), event, viewerZone);
     // A phone's Next, and Enter before Review: only this step's fields hold it back.
     if (!desktop && !review) {
       const here = stepErrors(result.errors, step);

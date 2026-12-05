@@ -1,7 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import type { Event } from '../../api/events';
 import { audienceSummary, circleEntry, friendsEntry, guildEntry, userEntry } from './audience';
-import { dayKey, eventTimes, groupByDay, utcToZonedLocal, zonedToUtcIso } from './time';
+import {
+  dayKey,
+  eventTimes,
+  groupByDay,
+  shownZone,
+  utcToZonedLocal,
+  zonedToUtcIso,
+  zoneNote,
+} from './time';
 import { emptyValues, validateEvent, valuesFromEvent, type EventFormValues } from './validation';
 
 const NOW = new Date('2030-06-01T12:00:00Z');
@@ -76,7 +84,34 @@ const base: Event = {
   timeZone: 'America/Chicago',
 };
 
+// No engine knows this one. jsdom's Node does know `SystemV/EST5`, which Safari and Firefox don't.
+const UNKNOWN = 'Nope/Nowhere';
+
+describe('the zone an event is shown in', () => {
+  it('is the event’s own when this browser knows it, else the viewer’s, else UTC', () => {
+    expect(shownZone('Asia/Tokyo', 'America/Chicago')).toBe('Asia/Tokyo');
+    expect(shownZone(UNKNOWN, 'America/Chicago')).toBe('America/Chicago');
+    expect(shownZone(UNKNOWN, 'Also/Unknown')).toBe('UTC');
+    expect(shownZone('', 'America/Chicago')).toBe('America/Chicago');
+  });
+
+  it('is noted, with the zone’s name, only when it isn’t the event’s own', () => {
+    expect(zoneNote('Asia/Tokyo')).toBeNull();
+    expect(zoneNote(UNKNOWN)).toBe(
+      'Shown in your time zone: this browser doesn’t know the meetup’s zone (Nope/Nowhere).',
+    );
+  });
+});
+
 describe('event times', () => {
+  it('shows an event in a zone this browser doesn’t know in the viewer’s, with the note', () => {
+    const times = eventTimes({ ...base, timeZone: UNKNOWN }, 'America/Chicago');
+    expect(times.event).toMatch(/3:00\sPM – 5:00\sPM CDT/);
+    expect(times.viewer).toBeNull();
+    expect(times.note).toContain('(Nope/Nowhere)');
+    expect(eventTimes(base, 'America/Chicago').note).toBeNull();
+  });
+
   it('shows only the event’s zone when the viewer is in it', () => {
     const times = eventTimes(base, 'America/Chicago');
     expect(times.event).toMatch(/3:00.*3:00|3:00 PM/);
@@ -104,11 +139,19 @@ describe('grouping the feed by day', () => {
     const evening = { ...base, id: 'a', startsAt: '2030-07-02T03:00:00Z', endsAt: null };
     const afternoon = { ...base, id: 'b', startsAt: '2030-07-01T20:00:00Z', endsAt: null };
     const tokyo = { ...base, id: 'c', timeZone: 'Asia/Tokyo', startsAt: '2030-07-02T03:00:00Z' };
-    const groups = groupByDay([afternoon, evening, tokyo]);
+    const groups = groupByDay([afternoon, evening, tokyo], 'UTC');
     expect(groups.map((g) => [g.key, g.events.map((e) => e.id)])).toEqual([
       ['2030-07-01', ['b', 'a']],
       ['2030-07-02', ['c']],
     ]);
+  });
+});
+
+describe('grouping the feed by day, with an unknown zone', () => {
+  it('puts it on the viewer’s day for it', () => {
+    // 03:00 UTC on the 2nd is the evening of the 1st in Chicago.
+    const lost = { ...base, id: 'x', timeZone: UNKNOWN, startsAt: '2030-07-02T03:00:00Z' };
+    expect(groupByDay([lost], 'America/Chicago').map((g) => g.key)).toEqual(['2030-07-01']);
   });
 });
 
@@ -186,7 +229,7 @@ describe('form validation', () => {
   });
 
   it('starts an edit from the event’s own offer window and sends it back', () => {
-    const values = valuesFromEvent({ ...base, confirmWindowMinutes: 90 });
+    const values = valuesFromEvent({ ...base, confirmWindowMinutes: 90 }, 'America/Chicago');
     expect(values.confirmWindowMinutes).toBe('90');
     expect(emptyValues('America/Chicago').confirmWindowMinutes).toBe('30');
   });
@@ -315,5 +358,34 @@ describe('form validation', () => {
     };
     const { request } = validateEvent(valid({ startsAt: '2030-06-10T15:00' }), NOW, original);
     expect(request?.startsAt).toBe('2030-06-10T20:00:30.123Z');
+  });
+
+  it('edits an event in an unknown zone in the viewer’s, and keeps the zone', () => {
+    const lost = { ...base, timeZone: UNKNOWN, startsAt: '2030-06-10T20:00:30.123Z', endsAt: null };
+    const values = valuesFromEvent(lost, 'America/Chicago');
+    expect(values.timeZone).toBe(UNKNOWN);
+    expect(values.startsAt).toBe('2030-06-10T15:00');
+    const form = { ...values, audience: [friendsEntry()] };
+    const kept = validateEvent(form, NOW, lost, 'America/Chicago');
+    expect(kept.errors).toEqual({});
+    expect(kept.request?.timeZone).toBe(UNKNOWN);
+    expect(kept.request?.startsAt).toBe('2030-06-10T20:00:30.123Z');
+    // A changed time is read in the zone it's shown in.
+    const moved = validateEvent(
+      { ...form, startsAt: '2030-06-10T16:00' },
+      NOW,
+      lost,
+      'America/Chicago',
+    );
+    expect(moved.request?.startsAt).toBe('2030-06-10T21:00:00.000Z');
+    // Picking a zone sends that one.
+    const picked = validateEvent({ ...form, timeZone: 'Asia/Tokyo' }, NOW, lost, 'America/Chicago');
+    expect(picked.request?.timeZone).toBe('Asia/Tokyo');
+  });
+
+  it('doesn’t keep a zone the server refuses, even one this browser knows', () => {
+    const old = { ...base, timeZone: 'SystemV/EST5' };
+    const values = { ...valuesFromEvent(old, 'America/Chicago'), audience: [friendsEntry()] };
+    expect(validateEvent(values, NOW, old, 'America/Chicago').errors.timeZone).toBeDefined();
   });
 });

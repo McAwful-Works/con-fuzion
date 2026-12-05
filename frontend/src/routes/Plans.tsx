@@ -8,7 +8,8 @@ import { NeedsAnswer } from '../features/discover/SideCards';
 import { EventCard } from '../features/events/EventCard';
 import { EventDays, LoadingCards } from '../features/events/EventFeed';
 import { findOverlaps } from '../features/events/schedule';
-import { dayHeading, dayKey } from '../features/events/time';
+import { dayHeading, dayKey, shownZone } from '../features/events/time';
+import { useViewerZone } from '../features/events/useViewerZone';
 import { DayPlans, PlanMonth, useCalendarState } from '../features/plans/PlanCalendar';
 import { NudgeCard } from '../features/push/NudgeCard';
 import { isOpenOffer, useOfferCountdown } from '../features/rsvp/offers';
@@ -214,12 +215,14 @@ function PlanList({ plans, segment }: { plans: Event[]; segment: Segment }) {
 /** Under the card of a spot held for you: how long it still is. */
 function OfferCountdown({ event, day = false }: { event: Event; day?: boolean }) {
   const { gone, left } = useOfferCountdown(event);
+  const viewerZone = useViewerZone();
   if (gone) return null;
   return (
     <li className="bg-offer text-offer-ink rounded-control -mt-1 flex items-start gap-2 px-3.5 py-2.5 text-sm font-bold">
       <Timer aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
       <span className="min-w-0">
-        {day && `${dayHeading(dayKey(event.startsAt, event.timeZone))} · `}A spot is held for you
+        {day && `${dayHeading(dayKey(event.startsAt, shownZone(event.timeZone, viewerZone)))} · `}A
+        spot is held for you
         {left !== null && (
           <>
             {' for '}

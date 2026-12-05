@@ -1061,7 +1061,10 @@ export interface components {
             startsAt: string;
             /** @example Photoshoot */
             tag?: string | null;
-            /** @example America/Chicago */
+            /**
+             * @description IANA time zone ID. The JDK's own SystemV/* IDs aren't IANA's and are refused.
+             * @example America/Chicago
+             */
             timeZone: string;
             /** @example Cosplay photo walk */
             title: string;
@@ -1547,7 +1550,7 @@ export interface components {
             /** @description Whether new notifications are also pushed to the user's subscribed browsers (D-014). Off, they still reach the inbox, and subscriptions are kept. Subscribing a browser doesn't turn this on: the client sends both. */
             pushEnabled?: boolean | null;
             /**
-             * @description IANA time zone ID
+             * @description IANA time zone ID. The JDK's own SystemV/* IDs aren't IANA's and are refused.
              * @example America/Chicago
              */
             timeZone?: string | null;

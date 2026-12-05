@@ -3,7 +3,8 @@ import { EVENT_CAPACITY_MAX, EVENT_CAPACITY_MIN, type Event } from '../../api/ev
 import { useMe, type Me } from '../../api/me';
 import { dayParts } from './cardTime';
 import { EventCard } from './EventCard';
-import { dayKey, isValidTimeZone, zonedToUtcIso } from './time';
+import { dayKey, shownZone, zonedToUtcIso } from './time';
+import { useViewerZone } from './useViewerZone';
 import type { EventFormValues } from './validation';
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -59,9 +60,11 @@ function previewEvent(
  */
 export function EventPreview({ values, original }: { values: EventFormValues; original?: Event }) {
   const user = useMe().data;
+  const viewerZone = useViewerZone();
   const [now] = useState(() => Date.now());
   if (!user) return null;
-  const zone = isValidTimeZone(values.timeZone) ? values.timeZone : 'UTC';
+  // The zone the form's times are read in.
+  const zone = shownZone(values.timeZone, viewerZone);
   const chosen = zonedToUtcIso(values.startsAt, zone);
   const day = chosen ? dayKey(chosen, zone) : values.startPicked.day;
   const parts = day ? dayParts(day) : null;

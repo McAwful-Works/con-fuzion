@@ -27,6 +27,23 @@ export function isValidTimeZone(zone: string): boolean {
   return canonicalTimeZone(zone) !== null;
 }
 
+/**
+ * The zone an event's times are shown in: its own when this browser knows it, else the viewer's,
+ * else UTC. The server takes any zone the JDK knows, and an engine or an older device's time-zone
+ * data may not have it (#228). Every place that shows an event's times asks this first.
+ */
+export function shownZone(eventZone: string, viewerZone: string): string {
+  if (isValidTimeZone(eventZone)) return eventZone;
+  return isValidTimeZone(viewerZone) ? viewerZone : 'UTC';
+}
+
+/** What to say when an event's own zone isn't the one its times are shown in. Null when it is. */
+export function zoneNote(eventZone: string): string | null {
+  return isValidTimeZone(eventZone)
+    ? null
+    : `Shown in your time zone: this browser doesn’t know the meetup’s zone (${eventZone}).`;
+}
+
 /** The zones the picker offers: UTC, which engines leave off their list, then the browser's own. */
 export function knownTimeZones(): string[] {
   const supported = (Intl as { supportedValuesOf?: (key: string) => string[] }).supportedValuesOf;
@@ -222,24 +239,29 @@ export interface EventTimes {
   event: string;
   /** The time in the viewer's zone, only when it reads differently from the event's. */
   viewer: string | null;
+  /** `zoneNote`: the event's own zone isn't known here, so `event` is in the viewer's. */
+  note: string | null;
 }
 
 /**
- * The times to show for an event: always in the event's zone (so "3 PM" means 3 PM where the con
- * is), and also in the viewer's zone when that reads differently.
+ * The times to show for an event: in the event's zone (so "3 PM" means 3 PM where the con is), and
+ * also in the viewer's zone when that reads differently. In the viewer's alone, with a note, when
+ * this browser doesn't know the event's zone.
  */
 export function eventTimes(
   event: Pick<Event, 'startsAt' | 'endsAt' | 'timeZone'>,
   viewerZone: string,
 ): EventTimes {
-  const own = range(event.startsAt, event.endsAt, event.timeZone, false);
-  if (viewerZone === event.timeZone || !isValidTimeZone(viewerZone)) {
-    return { event: own, viewer: null };
+  const zone = shownZone(event.timeZone, viewerZone);
+  const own = range(event.startsAt, event.endsAt, zone, false);
+  const note = zoneNote(event.timeZone);
+  if (viewerZone === zone || !isValidTimeZone(viewerZone)) {
+    return { event: own, viewer: null, note };
   }
   // Add the date when the viewer's day for the start isn't the event's day.
-  const otherDay = dayKey(event.startsAt, viewerZone) !== dayKey(event.startsAt, event.timeZone);
+  const otherDay = dayKey(event.startsAt, viewerZone) !== dayKey(event.startsAt, zone);
   const theirs = range(event.startsAt, event.endsAt, viewerZone, otherDay);
-  return { event: own, viewer: theirs === own ? null : theirs };
+  return { event: own, viewer: theirs === own ? null : theirs, note };
 }
 
 export interface DayGroup {
@@ -249,14 +271,14 @@ export interface DayGroup {
 }
 
 /**
- * Groups events (already sorted by start) by the day they start on in their own time zone. Events
- * in different zones can start on the same calendar day in a different order than the instants, so
- * the days are sorted by date and each day keeps the server's order.
+ * Groups events (already sorted by start) by the day they start on in the zone they're shown in
+ * (`shownZone`). Events in different zones can start on the same calendar day in a different order
+ * than the instants, so the days are sorted by date and each day keeps the server's order.
  */
-export function groupByDay(events: Event[]): DayGroup[] {
+export function groupByDay(events: Event[], viewerZone: string): DayGroup[] {
   const groups = new Map<string, DayGroup>();
   for (const event of events) {
-    const key = dayKey(event.startsAt, event.timeZone);
+    const key = dayKey(event.startsAt, shownZone(event.timeZone, viewerZone));
     const group = groups.get(key);
     if (group) group.events.push(event);
     else groups.set(key, { key, heading: dayHeading(key), events: [event] });
