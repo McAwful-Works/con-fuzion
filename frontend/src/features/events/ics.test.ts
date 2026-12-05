@@ -122,6 +122,13 @@ describe('the .ics file', () => {
     expect(text).toContain(`SUMMARY:${'a'.repeat(67)}\r\n ${'a'.repeat(74)}\r\n a\r\n`);
   });
 
+  it('keeps UTC times and the real zone’s name for a zone this browser doesn’t know (#228)', () => {
+    const text = lines(file({ timeZone: 'Nope/Nowhere', description: null }));
+    expect(text).toContain('DTSTART:20300701T200000Z');
+    expect(text).toContain('DTEND:20300701T220000Z');
+    expect(text).toContain('DESCRIPTION:Event time zone: Nope/Nowhere');
+  });
+
   it('says only the time zone when there is no description', () => {
     expect(lines(file({ description: null }))).toContain(
       'DESCRIPTION:Event time zone: America/Chicago',
@@ -178,6 +185,13 @@ describe('the Google Calendar link', () => {
       dates: '20300701T200000Z/20300701T220000Z',
       details: 'Bring props.\n\nEvent time zone: America/Chicago',
       location: 'Hall B fountain',
+    });
+  });
+
+  it('keeps UTC times and the real zone’s name for a zone this browser doesn’t know (#228)', () => {
+    expect(params({ timeZone: 'Nope/Nowhere' })).toMatchObject({
+      dates: '20300701T200000Z/20300701T220000Z',
+      details: 'Bring props.\n\nEvent time zone: Nope/Nowhere',
     });
   });
 
