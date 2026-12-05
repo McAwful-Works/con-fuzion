@@ -132,7 +132,10 @@ public class UserService {
 	 * Returns why a Discord ID may not sign in, if it may not: a ban, or a
 	 * suspension that hasn't ended (D-015 rule 5). A refusal writes
 	 * {@code SIGN_IN_REFUSED} and commits it in this method's own transaction,
-	 * before the sign-in fails, since the failed sign-in records nothing else.
+	 * before the sign-in fails, since the failed sign-in records nothing else. It
+	 * writes no row when the ID has one with the same cause from the last hour, so
+	 * repeated attempts can't bury the moderators' rows; the sign-in is refused
+	 * either way.
 	 *
 	 * @param discordId the Discord user ID
 	 * @return {@link Action#ACCOUNT_BANNED} or {@link Action#USER_SUSPENDED}, or
@@ -144,8 +147,9 @@ public class UserService {
 		if (refusal == null)
 			return Optional.empty();
 		var cause = Action.valueOf(refusal);
-		auditLogRepository.insert(null, Action.SIGN_IN_REFUSED, TargetType.DISCORD_ACCOUNT, Long.toString(discordId),
-				new AuditDetails(null, null, null, null, null, cause, null));
+		if (!auditLogRepository.lockRecentSignInRefusal(discordId, cause))
+			auditLogRepository.insert(null, Action.SIGN_IN_REFUSED, TargetType.DISCORD_ACCOUNT,
+					Long.toString(discordId), new AuditDetails(null, null, null, null, null, cause, null));
 		return Optional.of(cause);
 	}
 
