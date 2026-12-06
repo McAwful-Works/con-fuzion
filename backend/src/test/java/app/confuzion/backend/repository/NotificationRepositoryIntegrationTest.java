@@ -24,8 +24,12 @@ import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.Collections;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -33,6 +37,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import app.confuzion.backend.TestcontainersConfiguration;
@@ -44,7 +49,8 @@ import app.confuzion.backend.model.record.NotificationResponse.Type;
 /**
  * Tests {@link NotificationRepository#insert} against Postgres: the row it
  * writes, a payload with only the type's own fields, and whether it is queued
- * for push.
+ * for push. Also tests that {@link NotificationRepository#markRead} and
+ * {@link PushRepository#markPushStatus} can't deadlock on the same rows.
  *
  * @author mcawful
  */
@@ -60,10 +66,59 @@ class NotificationRepositoryIntegrationTest {
 	private NotificationRepository notificationRepository;
 
 	/**
+	 * The {@link PushRepository}, whose {@code markPushStatus} updates the same
+	 * rows as {@code markRead}.
+	 */
+	@Autowired
+	private PushRepository pushRepository;
+
+	/**
 	 * The {@link JdbcTemplate}.
 	 */
 	@Autowired
 	private JdbcTemplate jdbcTemplate;
+
+	/**
+	 * Tests that marking a user's notifications read and setting their push status
+	 * from the push sender, run against each other again and again on the same
+	 * rows, never deadlock: both lock the rows in ID order. Each runs in its own
+	 * transaction, as in the app, so the rows it writes are committed, and deleted
+	 * at the end.
+	 */
+	@Test
+	@Transactional(propagation = Propagation.NOT_SUPPORTED)
+	void markReadAndMarkPushStatusDontDeadlock() throws Exception {
+		var userId = jdbcTemplate.queryForObject(
+				"INSERT INTO app_user (discord_id, username) VALUES (?, 'reader') RETURNING id", UUID.class,
+				System.nanoTime());
+
+		try (var executor = Executors.newFixedThreadPool(2)) {
+			for (var round = 0; round < 20; round++) {
+				var ids = jdbcTemplate.queryForList("""
+						INSERT INTO notification (user_id, type, payload, push_status)
+						SELECT ?, 'FRIEND_ACCEPTED', '{}', 'SENT' FROM generate_series(1, 500) RETURNING id""",
+						Long.class, userId);
+				var start = new CyclicBarrier(2);
+				var read = executor.submit(() -> {
+					start.await();
+					return notificationRepository.markRead(userId, Collections.max(ids));
+				});
+				var push = executor.submit(() -> {
+					start.await();
+					return pushRepository.markPushStatus(ids, "FAILED");
+				});
+
+				assertThat(read.get(30, TimeUnit.SECONDS)).as("round %d", round).isEqualTo(500);
+				assertThat(push.get(30, TimeUnit.SECONDS)).as("round %d", round).isEqualTo(500);
+			}
+			assertThat(jdbcTemplate.queryForObject(
+					"SELECT count(*) FROM notification WHERE user_id = ? AND (read_at IS NULL OR push_status <> 'FAILED')",
+					Integer.class, userId)).isZero();
+		} finally {
+			jdbcTemplate.update("DELETE FROM notification WHERE user_id = ?", userId);
+			jdbcTemplate.update("DELETE FROM app_user WHERE id = ?", userId);
+		}
+	}
 
 	/**
 	 * Tests that an event notification is stored unread, for its event, with only

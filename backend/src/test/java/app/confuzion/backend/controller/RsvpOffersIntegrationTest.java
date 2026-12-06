@@ -32,6 +32,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -53,6 +54,7 @@ import org.springframework.web.context.WebApplicationContext;
 
 import com.jayway.jsonpath.JsonPath;
 
+import app.confuzion.backend.StatementCounting;
 import app.confuzion.backend.TestcontainersConfiguration;
 import app.confuzion.backend.controller.EventFixtures.SeededEvent;
 import app.confuzion.backend.service.OfferExpiryJob;
@@ -70,7 +72,7 @@ import tools.jackson.databind.json.JsonMapper;
 @Tag("integration")
 @SpringBootTest(properties = { "con-fuzion.rate-limiter.token.capacity=10000",
 		"con-fuzion.rate-limiter.join.capacity=10000" })
-@Import(TestcontainersConfiguration.class)
+@Import({ TestcontainersConfiguration.class, StatementCounting.class })
 class RsvpOffersIntegrationTest {
 	/**
 	 * Writes edit bodies.
@@ -390,6 +392,53 @@ class RsvpOffersIntegrationTest {
 	}
 
 	/**
+	 * Tests that a raise that promotes 50 people takes as many statements as one
+	 * that promotes one person, so their notifications are written in one
+	 * statement, and that each of them still gets its own {@code SPOT_OFFERED} with
+	 * their deadline, then {@code SPOT_CONFIRMED} when the capacity becomes
+	 * unlimited, queued for push only with push on and a subscription.
+	 */
+	@Test
+	void testARaiseNotifiesEveryonePromotedInOneStatement() throws Exception {
+		// Seeded without joins: each join would add an audience row, which the
+		// edit's full replace then deletes one statement at a time.
+		var one = full(event(2));
+		var many = full(event(2));
+		var alone = waitlisted(one);
+		var waitlisted = new ArrayList<UUID>();
+		for (var i = 0; i < 50; i++)
+			waitlisted.add(waitlisted(many));
+		var pushed = waitlisted.getFirst();
+		jdbcTemplate.update("UPDATE app_user SET push_enabled = true WHERE id = ?", pushed);
+		jdbcTemplate.update("INSERT INTO push_subscription (user_id, endpoint, p256dh, auth) VALUES (?, ?, 'k', 'a')",
+				pushed, "https://fcm.googleapis.com/fcm/send/" + UUID.randomUUID());
+
+		assertThat(statements(edit(many, 52))).isEqualTo(statements(edit(one, 3)));
+		for (var guest : waitlisted) {
+			assertThat(fixtures.rsvpStatus(many.id(), guest)).isEqualTo("OFFERED");
+			assertThat(notifications(guest)).containsExactly("SPOT_OFFERED");
+			assertThat(jdbcTemplate.queryForList(
+					"SELECT jsonb_object_keys(payload) FROM notification WHERE user_id = ?", String.class, guest))
+					.containsExactlyInAnyOrder("eventTitle", "offerExpiresAt");
+			assertThat(jdbcTemplate.queryForObject(
+					"SELECT CAST(payload->>'offerExpiresAt' AS timestamptz) FROM notification WHERE user_id = ?",
+					Timestamp.class, guest).toInstant()).isEqualTo(offerExpiresAt(many, guest));
+		}
+
+		assertThat(statements(edit(many, null))).isEqualTo(statements(edit(one, null)));
+		for (var guest : waitlisted) {
+			assertThat(fixtures.rsvpStatus(many.id(), guest)).isEqualTo("CONFIRMED");
+			assertThat(notifications(guest)).containsExactly("SPOT_OFFERED", "SPOT_CONFIRMED");
+			assertThat(jdbcTemplate.queryForObject(
+					"SELECT payload::text FROM notification WHERE user_id = ? AND type = 'SPOT_CONFIRMED'",
+					String.class, guest)).isEqualTo("{\"eventTitle\": \"Seeded\"}");
+			assertThat(jdbcTemplate.queryForList("SELECT push_status FROM notification WHERE user_id = ?", String.class,
+					guest)).containsOnly(guest.equals(pushed) ? "PENDING" : "NONE");
+		}
+		assertThat(notifications(alone)).containsExactly("SPOT_OFFERED", "SPOT_CONFIRMED");
+	}
+
+	/**
 	 * Tests that making the capacity unlimited confirms no open offer while the
 	 * event is hidden by moderators (D-015 rule 10), or once it has started (D-014
 	 * rule 17): the offer stays as it is, and the person is told nothing.
@@ -503,6 +552,32 @@ class RsvpOffersIntegrationTest {
 	}
 
 	/**
+	 * Fills a seeded event of capacity 2 with a confirmed guest, written directly.
+	 *
+	 * @param event the event
+	 * @return the event
+	 */
+	private SeededEvent full(SeededEvent event) {
+		jdbcTemplate.update("INSERT INTO rsvp (event_id, user_id, status) VALUES (?, ?, 'CONFIRMED')", event.id(),
+				fixtures.user("Guest"));
+		jdbcTemplate.update("UPDATE event SET confirmed_count = 2 WHERE id = ?", event.id());
+		return event;
+	}
+
+	/**
+	 * Adds a guest to the back of an event's waitlist, written directly.
+	 *
+	 * @param event the event
+	 * @return the guest
+	 */
+	private UUID waitlisted(SeededEvent event) {
+		var guest = fixtures.user("Guest");
+		jdbcTemplate.update("INSERT INTO rsvp (event_id, user_id, status) VALUES (?, ?, 'WAITLISTED')", event.id(),
+				guest);
+		return guest;
+	}
+
+	/**
 	 * Joins an event and checks the status the join returns.
 	 *
 	 * @param userId the user
@@ -581,6 +656,19 @@ class RsvpOffersIntegrationTest {
 		body.put("audience", List.of(Map.of("type", "FRIENDS")));
 		return patch(path(event)).contentType(MediaType.APPLICATION_JSON).content(JSON.writeValueAsString(body))
 				.with(login(host)).with(csrf());
+	}
+
+	/**
+	 * Performs a request that should succeed, and returns how many statements it
+	 * took.
+	 *
+	 * @param request the request, already built
+	 * @return the statement count
+	 */
+	private int statements(MockHttpServletRequestBuilder request) throws Exception {
+		StatementCounting.STATEMENTS.set(0);
+		assertThat(status(request)).isEqualTo(200);
+		return StatementCounting.STATEMENTS.get();
 	}
 
 	/**

@@ -24,9 +24,11 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 
 import org.junit.jupiter.api.Tag;
@@ -36,6 +38,8 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import app.confuzion.backend.TestcontainersConfiguration;
 
@@ -72,6 +76,12 @@ class ReminderJobIntegrationTest {
 	 */
 	@Autowired
 	private JdbcTemplate jdbcTemplate;
+
+	/**
+	 * The {@link PlatformTransactionManager}, to hold an event locked.
+	 */
+	@Autowired
+	private PlatformTransactionManager transactionManager;
 
 	/**
 	 * Tests that the host and every confirmed attendee get one reminder with the
@@ -150,6 +160,44 @@ class ReminderJobIntegrationTest {
 					+ "moderation_reason = NULL WHERE id = ?", event);
 			assertThat(notificationService.remind(event)).isEqualTo(1);
 		}
+	}
+
+	/**
+	 * Tests that the job returns at once, reminding nobody, while another
+	 * transaction holds the event locked, as a join or an edit does, and reminds it
+	 * on the next run once that transaction has ended.
+	 */
+	@Test
+	void testSkipsAnEventAnotherTransactionHoldsAndRemindsItLater() throws Exception {
+		var host = user(false);
+		var event = event(host, "now() + interval '30 minutes'", "PUBLISHED");
+		rsvp(event, host, "CONFIRMED");
+		var locked = new CountDownLatch(1);
+		var release = new CountDownLatch(1);
+
+		try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+			var holder = executor.submit(() -> new TransactionTemplate(transactionManager).executeWithoutResult(tx -> {
+				jdbcTemplate.queryForObject("SELECT id FROM event WHERE id = ? FOR NO KEY UPDATE", Long.class, event);
+				locked.countDown();
+				try {
+					release.await(30, TimeUnit.SECONDS);
+				} catch (InterruptedException e) {
+					Thread.currentThread().interrupt();
+				}
+			}));
+			try {
+				assertThat(locked.await(10, TimeUnit.SECONDS)).isTrue();
+
+				CompletableFuture.runAsync(reminderJob::sendDueReminders, executor).get(5, TimeUnit.SECONDS);
+				assertThat(count(host, event)).isZero();
+			} finally {
+				release.countDown();
+			}
+			holder.get(10, TimeUnit.SECONDS);
+		}
+
+		reminderJob.sendDueReminders();
+		assertThat(count(host, event)).isEqualTo(1);
 	}
 
 	/**

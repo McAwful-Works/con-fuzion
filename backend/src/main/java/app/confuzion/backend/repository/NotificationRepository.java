@@ -25,6 +25,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.jdbc.support.SqlArrayValue;
 import org.springframework.stereotype.Repository;
 
 import app.confuzion.backend.model.record.NotificationPayload;
@@ -34,8 +35,9 @@ import tools.jackson.databind.json.JsonMapper;
 /**
  * Native SQL for notifications (plan B8, D-014). Every trigger writes its
  * notification through {@link #insert}, or {@link #insertForActiveRsvps} for an
- * event's whole audience, or {@link #insertRemoved} for someone the host
- * removed, in the same transaction as the change it reports.
+ * event's whole audience, or {@link #insertEach} for everyone a freed or added
+ * spot moved up, or {@link #insertRemoved} for someone the host removed, in the
+ * same transaction as the change it reports.
  *
  * @author mcawful
  */
@@ -95,6 +97,38 @@ public class NotificationRepository {
 				FROM app_user u WHERE u.id = :userId
 				RETURNING id""").param("userId", userId).param("type", type.name()).param("eventId", eventId)
 				.param("payload", jsonMapper.writeValueAsString(payload)).query(Long.class).single();
+	}
+
+	/**
+	 * Writes several notifications about one event in one statement, each as
+	 * {@link #insert} would, in the order given. A long list costs one statement,
+	 * not one per person, so the event lock its caller holds isn't held for one
+	 * round trip per row. A recipient who doesn't exist gets nothing.
+	 *
+	 * @param eventId    the event's internal ID
+	 * @param recipients who gets what
+	 * @return how many notifications were written
+	 */
+	public int insertEach(long eventId, List<Recipient> recipients) {
+		if (recipients.isEmpty())
+			return 0;
+		return jdbc.sql("""
+				INSERT INTO notification (user_id, type, event_id, payload, push_status)
+				SELECT u.id, r.type, :eventId, CAST(r.payload AS jsonb),
+					""" + PUSH_STATUS + """
+
+				FROM unnest(CAST(:userIds AS uuid[]), CAST(:types AS text[]), CAST(:payloads AS text[]))
+					WITH ORDINALITY AS r (user_id, type, payload, n)
+					JOIN app_user u ON u.id = r.user_id
+				ORDER BY r.n""").param("eventId", eventId)
+				.param("userIds",
+						new SqlArrayValue("uuid",
+								(Object[]) recipients.stream().map(Recipient::userId).toArray(UUID[]::new)))
+				.param("types", new SqlArrayValue("text",
+						(Object[]) recipients.stream().map(r -> r.type().name()).toArray(String[]::new)))
+				.param("payloads", new SqlArrayValue("text", (Object[]) recipients.stream()
+						.map(r -> jsonMapper.writeValueAsString(r.payload())).toArray(String[]::new)))
+				.update();
 	}
 
 	/**
@@ -210,15 +244,21 @@ public class NotificationRepository {
 
 	/**
 	 * Marks a user's unread notifications read, up to and including an ID. Only the
-	 * user's own rows can match.
+	 * user's own rows can match. The rows are locked in ID order before they're
+	 * updated, the order {@link PushRepository#markPushStatus} takes too, so the
+	 * two can't deadlock. Updating them straight through the inbox index would lock
+	 * them newest first.
 	 *
 	 * @param userId the user's ID
 	 * @param upTo   the newest ID to mark
 	 * @return how many were marked
 	 */
 	public int markRead(UUID userId, long upTo) {
-		return jdbc.sql("UPDATE notification SET read_at = now() WHERE user_id = :userId AND id <= :upTo "
-				+ "AND read_at IS NULL").param("userId", userId).param("upTo", upTo).update();
+		return jdbc.sql("""
+				WITH unread AS (SELECT id FROM notification WHERE user_id = :userId AND id <= :upTo AND read_at IS NULL
+					ORDER BY id FOR NO KEY UPDATE)
+				UPDATE notification n SET read_at = now() FROM unread WHERE n.id = unread.id""").param("userId", userId)
+				.param("upTo", upTo).update();
 	}
 
 	/**
@@ -246,8 +286,9 @@ public class NotificationRepository {
 	 * Locks an event if it is still due a reminder: published, not hidden by
 	 * moderators, not started, and within the lead time. The lock lasts until the
 	 * transaction ends, so a cancel, an edit or a block can't interleave with the
-	 * reminders. An event that something else holds locked is skipped, and the next
-	 * run picks it up.
+	 * reminders. An event that another transaction holds locked is skipped at once
+	 * ({@code SKIP LOCKED}), so the one scheduler thread never waits on a busy
+	 * event, and the next run picks it up.
 	 *
 	 * @param eventId the event's internal ID
 	 * @param lead    how long before the start a reminder goes out
@@ -255,11 +296,11 @@ public class NotificationRepository {
 	 */
 	public Optional<DueEvent> lockDueEvent(long eventId, Duration lead) {
 		return jdbc.sql("""
-					SELECT title, starts_at, time_zone FROM event
-					WHERE id = :eventId AND status = 'PUBLISHED' AND NOT hidden_by_moderation
-						AND starts_at > statement_timestamp()
-				AND starts_at <= statement_timestamp() + CAST(:leadSeconds AS bigint) * interval '1 second'
-					FOR NO KEY UPDATE""").param("eventId", eventId).param("leadSeconds", lead.toSeconds())
+				SELECT title, starts_at, time_zone FROM event
+				WHERE id = :eventId AND status = 'PUBLISHED' AND NOT hidden_by_moderation
+					AND starts_at > statement_timestamp()
+					AND starts_at <= statement_timestamp() + CAST(:leadSeconds AS bigint) * interval '1 second'
+				FOR NO KEY UPDATE SKIP LOCKED""").param("eventId", eventId).param("leadSeconds", lead.toSeconds())
 				.query((rs, row) -> new DueEvent(rs.getString("title"), rs.getTimestamp("starts_at").toInstant(),
 						rs.getString("time_zone")))
 				.optional();
@@ -315,5 +356,16 @@ public class NotificationRepository {
 	 * @author mcawful
 	 */
 	public record DueEvent(String title, Instant startsAt, String timeZone) {
+	}
+
+	/**
+	 * One notification for {@link #insertEach}.
+	 *
+	 * @param userId  the recipient's user ID
+	 * @param type    what happened
+	 * @param payload what the notification says
+	 * @author mcawful
+	 */
+	public record Recipient(UUID userId, NotificationResponse.Type type, NotificationPayload payload) {
 	}
 }

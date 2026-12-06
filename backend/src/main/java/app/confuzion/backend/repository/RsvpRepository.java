@@ -399,20 +399,20 @@ public class RsvpRepository {
 	/**
 	 * Tells each person who moved up (D-014 rule 8): {@code SPOT_OFFERED} with the
 	 * deadline, or {@code SPOT_CONFIRMED}. A payload never holds a location or a
-	 * name.
+	 * name. However many moved up, it's one statement, since the caller holds the
+	 * event lock.
 	 *
 	 * @param eventId  the event's internal ID
 	 * @param promoted who moved up
 	 */
 	private void notifyPromoted(long eventId, List<Promoted> promoted) {
-		for (var person : promoted)
-			if (person.offerExpiresAt() != null)
-				notificationRepository.insert(person.userId(), NotificationResponse.Type.SPOT_OFFERED, eventId,
+		notificationRepository.insertEach(eventId, promoted.stream().map(person -> person.offerExpiresAt() != null
+				? new NotificationRepository.Recipient(person.userId(), NotificationResponse.Type.SPOT_OFFERED,
 						new NotificationPayload(person.eventTitle(), person.offerExpiresAt(), null, null, null, null,
-								null, null, null));
-			else
-				notificationRepository.insert(person.userId(), NotificationResponse.Type.SPOT_CONFIRMED, eventId,
-						new NotificationPayload(person.eventTitle(), null, null, null, null, null, null, null, null));
+								null, null, null))
+				: new NotificationRepository.Recipient(person.userId(), NotificationResponse.Type.SPOT_CONFIRMED,
+						new NotificationPayload(person.eventTitle(), null, null, null, null, null, null, null, null)))
+				.toList());
 	}
 
 	/**
