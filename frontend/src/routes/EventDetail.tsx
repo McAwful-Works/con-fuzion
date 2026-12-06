@@ -9,7 +9,12 @@ import { Skeleton } from '../components/Skeleton';
 import { AddToCalendar, useCanAddToCalendar } from '../features/events/AddToCalendar';
 import { EventFacts } from '../features/events/EventFacts';
 import { EventHero } from '../features/events/EventHero';
-import { CANCELLED_NOTE, useCancelOutcome, useHasEnded } from '../features/events/useHasEnded';
+import {
+  CANCELLED_NOTE,
+  useCancelOutcome,
+  useHasEnded,
+  type Reload,
+} from '../features/events/useHasEnded';
 import { ReportSheet } from '../features/reports/ReportSheet';
 import { AttendeeList, LockedGuestList } from '../features/rsvp/AttendeeList';
 import { RsvpPanel } from '../features/rsvp/RsvpPanel';
@@ -31,14 +36,13 @@ export function EventNotFound() {
  * The host's tools: Add to calendar, Edit, Change who can see it, and Cancel behind a confirmation.
  * An event that has ended offers none of them.
  */
-function HostActions({ event }: { event: Event }) {
+function HostActions({ event, load }: { event: Event; load: Reload }) {
   const cancel = useCancelEvent(event.id);
   const calendar = useCanAddToCalendar(event);
   const ended = useHasEnded(event);
   // A cancel waits for the event to load again, which says how it went. A cancelled event says so
-  // itself, and has no tools.
-  const query = useEvent(event.id);
-  const outcome = useCancelOutcome(query, cancel.isSuccess ? cancel.submittedAt : null);
+  // itself, and has no tools. `load` is from the page's own query: a second reader would fetch again.
+  const outcome = useCancelOutcome(load, cancel.isSuccess ? cancel.submittedAt : null);
   const said = outcome === CANCELLED_NOTE ? null : outcome;
   const [asking, setAsking] = useState(false);
   const noteRef = useRef<HTMLParagraphElement>(null);
@@ -144,7 +148,7 @@ function ReportEvent({ event }: { event: Event }) {
   );
 }
 
-function EventPage({ event }: { event: Event }) {
+function EventPage({ event, load }: { event: Event; load: Reload }) {
   const cancelled = event.status === 'CANCELLED';
   // Only the host and confirmed attendees get the list; anyone else would get a 404.
   const seesGuests = event.isHost || event.myStatus === 'CONFIRMED';
@@ -193,7 +197,7 @@ function EventPage({ event }: { event: Event }) {
           // `empty:hidden`: the host of an ended event has nothing to put in it.
           className="border-outline empty:hidden bg-bar lg:card sticky bottom-0 z-10 -mx-4 mt-auto -mb-6 max-h-[70dvh] overflow-y-auto border-t-2 px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] backdrop-blur has-[[data-calendar-menu]]:overflow-visible lg:top-8 lg:bottom-auto lg:m-0 lg:max-h-[calc(100dvh-4rem)] lg:p-5"
         >
-          {event.isHost ? <HostActions event={event} /> : <RsvpPanel event={event} />}
+          {event.isHost ? <HostActions event={event} load={load} /> : <RsvpPanel event={event} />}
         </div>
       )}
     </article>
@@ -228,5 +232,15 @@ export function EventDetail() {
   if (!query.data) return <ErrorState error={query.error} onRetry={() => void query.refetch()} />;
 
   // Keyed by event, so an open confirmation or tab never carries over to another one.
-  return <EventPage key={query.data.id} event={query.data} />;
+  return (
+    <EventPage
+      key={query.data.id}
+      event={query.data}
+      load={{
+        data: query.data,
+        dataUpdatedAt: query.dataUpdatedAt,
+        errorUpdatedAt: query.errorUpdatedAt,
+      }}
+    />
+  );
 }

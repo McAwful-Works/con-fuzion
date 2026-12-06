@@ -39,12 +39,33 @@ export function usePushKey(enabled: boolean) {
   return useQuery({ ...pushKeyQuery, enabled });
 }
 
-/** Whether this browser holds a push subscription right now. */
+/**
+ * Whether the load's sync couldn't make the server agree with this browser. It lives in the query cache
+ * so that sign-out clears it, and so that turning push on again can reset it.
+ */
+export const syncFailedKey = ['push', 'sync-failed'] as const;
+
+function useSyncFailed(): boolean {
+  const { data } = useQuery({
+    queryKey: syncFailedKey,
+    queryFn: () => false,
+    initialData: false,
+    staleTime: Infinity,
+  });
+  return data;
+}
+
+/**
+ * Whether this browser holds a push subscription the server is known to have. After a sync that
+ * failed it doesn't count, so push shows as off and a tap can turn it on again.
+ */
 export function useHasSubscription(enabled: boolean) {
+  const failed = useSyncFailed();
   return useQuery({
     queryKey: subscriptionKey,
     enabled,
     queryFn: async () => (await currentSubscription()) !== null,
+    select: (held) => held && !failed,
   });
 }
 

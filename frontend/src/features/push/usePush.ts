@@ -9,6 +9,7 @@ import {
   saveSubscription,
   setPushEnabled,
   subscriptionKey,
+  syncFailedKey,
   syncSubscription,
 } from '../../api/push';
 import { pushSupport, subscribeFromTap } from './browserPush';
@@ -42,7 +43,10 @@ export function useTurnPushOn() {
     },
     onSettled: () => queryClient.invalidateQueries({ queryKey: subscriptionKey }),
     onSuccess: (result) => {
-      if (result === 'on') void queryClient.invalidateQueries({ queryKey: meKey });
+      if (result === 'on') {
+        queryClient.setQueryData(syncFailedKey, false);
+        void queryClient.invalidateQueries({ queryKey: meKey });
+      }
     },
   });
 }
@@ -74,6 +78,9 @@ export function useSyncPush(me: Me | undefined) {
     scope: pushScope,
     mutationFn: (pushEnabled: boolean) =>
       syncSubscription(pushEnabled, () => queryClient.fetchQuery(pushKeyQuery)),
+    onSuccess: () => queryClient.setQueryData(syncFailedKey, false),
+    // The server may have no row for this browser: don't say push is on until a tap fixes it.
+    onError: () => queryClient.setQueryData(syncFailedKey, true),
     onSettled: () => queryClient.invalidateQueries({ queryKey: subscriptionKey }),
   });
 

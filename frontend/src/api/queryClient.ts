@@ -1,6 +1,7 @@
 import { MutationCache, QueryCache, QueryClient } from '@tanstack/react-query';
 import { ApiError, shouldRetry } from './client';
 import { endOfflineSession } from './offlineCache';
+import { syncFailedKey } from './push';
 
 /**
  * A 401 from any call means the session is gone. Marking `/api/me` stale makes the auth gate
@@ -35,5 +36,7 @@ export function createQueryClient() {
       mutations: { networkMode: 'always' },
     },
   });
+  // Set by the load's push sync, often with nothing showing push: it mustn't be collected while it says so.
+  queryClient.setQueryDefaults(syncFailedKey, { gcTime: Infinity });
   return queryClient;
 }

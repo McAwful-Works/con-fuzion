@@ -1,5 +1,7 @@
 import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createQueryClient } from './api/queryClient';
+import { syncFailedKey } from './api/push';
 import { decodeKey, pushSupport } from './features/push/browserPush';
 import {
   envelope,
@@ -300,6 +302,31 @@ describe('once per load, after /api/me answers', () => {
     await router.navigate('/you');
     await screen.findByRole('button', { name: 'Turn off push' });
     expect(writesOf(calls)).toEqual(['POST /api/push/subscriptions']);
+  });
+
+  it('shows push as not on when the server couldn’t be told, until a tap turns it on', async () => {
+    const browser = pushBrowser({ permission: 'granted', subscribed: true });
+    // Only the load's send fails: the tap's goes through.
+    let sends = 0;
+    pushApi(
+      ({ method, path }) =>
+        method === 'POST' && path === '/api/push/subscriptions' && ++sends === 1
+          ? jsonResponse(errorEnvelope, 500)
+          : undefined,
+      undefined,
+      true,
+    );
+
+    const queryClient = createQueryClient();
+    renderApp('/settings', queryClient);
+    await tapTurnOn();
+    // Nothing is showing push on the other pages, so nothing would keep the flag from being collected.
+    // (It was set before the tap cleared it: only the lifetime is checked.)
+    expect(queryClient.getQueryCache().find({ queryKey: syncFailedKey })?.gcTime).toBe(Infinity);
+    // The browser keeps its subscription; it's the server that may not have it.
+    expect(browser.subscription.unsubscribe).not.toHaveBeenCalled();
+    expect(await screen.findByRole('button', { name: 'Turn off push' })).toBeInTheDocument();
+    expect(sends).toBe(2);
   });
 
   it('removes a subscription left in the browser when push is off for the person signed in', async () => {
