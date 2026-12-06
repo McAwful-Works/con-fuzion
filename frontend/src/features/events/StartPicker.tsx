@@ -6,7 +6,7 @@ import { MonthGrid } from '../../components/MonthGrid';
 import { byStartDay, counted, KINDS, kindOf } from '../plans/PlanCalendar';
 import { dayParts } from './cardTime';
 import { Field, FieldError } from './formFields';
-import { dayHeading, dayKey, isValidTimeZone } from './time';
+import { dayHeading, dayKey, shownZone } from './time';
 import { useViewerZone } from './useViewerZone';
 import type { EventFormValues, SectionProps } from './validation';
 
@@ -64,12 +64,12 @@ export function StartPicker({
   const errorId = useId();
   const agendaId = useId();
   const viewerZone = useViewerZone();
-  const zone = isValidTimeZone(values.timeZone) ? values.timeZone : viewerZone;
+  const zone = shownZone(values.timeZone, viewerZone);
   const [now] = useState(() => new Date().toISOString());
   // Where the event is: a day is past once it's over there.
   const today = dayKey(now, zone);
   // An edit may keep a start that has passed, so its day can always be picked again.
-  const original = event && dayKey(event.startsAt, event.timeZone);
+  const original = event && dayKey(event.startsAt, shownZone(event.timeZone, viewerZone));
 
   const { day, time } = values.startsAt ? split(values.startsAt) : values.startPicked;
   const [month, setMonth] = useState(() => monthOf(day ?? today));
@@ -190,14 +190,15 @@ export function StartPicker({
                 <ul className="space-y-1 text-sm">
                   {agenda.map((p) => {
                     // The plan's own date and zone, where they differ from what's being picked.
-                    const ownDay = dayKey(p.startsAt, p.timeZone);
+                    const own = shownZone(p.timeZone, viewerZone);
+                    const ownDay = dayKey(p.startsAt, own);
                     const note = NOTES[kindOf(p)];
                     return (
                       <li key={p.id} className="flex gap-2">
                         <Dot plan={p} className="mt-1.5" />
                         <span className="min-w-0 break-words">
                           {ownDay !== day && `${dayHeading(ownDay)} · `}
-                          {clock(p.startsAt, p.timeZone, p.timeZone !== zone)} · {p.title}{' '}
+                          {clock(p.startsAt, own, own !== zone)} · {p.title}{' '}
                           {note && <span className="text-ink-muted">({note})</span>}
                         </span>
                       </li>

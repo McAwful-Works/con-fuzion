@@ -22,6 +22,7 @@ import static app.confuzion.backend.controller.ErrorEnvelopeAssert.assertError;
 import static app.confuzion.backend.controller.ErrorEnvelopeAssert.json;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
@@ -221,10 +222,11 @@ class EventControllerTest {
 				Arguments.of("title", "\0"), Arguments.of("title", "\0a"), Arguments.of("title", "a\0"),
 				Arguments.of("location", "a\0b"), Arguments.of("tag", "a\0b"), Arguments.of("description", "a\n\0"),
 				Arguments.of("timeZone", "UTC\0"), Arguments.of("timeZone", null),
-				Arguments.of("timeZone", "Mars/Olympus_Mons"), Arguments.of("capacity", 0), Arguments.of("capacity", 1),
-				Arguments.of("capacity", 10001), Arguments.of("locationVisibility", null),
-				Arguments.of("locationVisibility", "EVERYONE"), Arguments.of("audience", null),
-				Arguments.of("audience", List.of()), Arguments.of("audience", audience(EventRequest.MAX_AUDIENCE + 1)),
+				Arguments.of("timeZone", "Mars/Olympus_Mons"), Arguments.of("timeZone", "SystemV/EST5"),
+				Arguments.of("capacity", 0), Arguments.of("capacity", 1), Arguments.of("capacity", 10001),
+				Arguments.of("locationVisibility", null), Arguments.of("locationVisibility", "EVERYONE"),
+				Arguments.of("audience", null), Arguments.of("audience", List.of()),
+				Arguments.of("audience", audience(EventRequest.MAX_AUDIENCE + 1)),
 				Arguments.of("audience", Collections.singletonList(null)),
 				Arguments.of("audience", List.of(Map.of("type", "FRIENDS"), Map.of("type", "FRIENDS"))),
 				Arguments.of("audience", List.of(Map.of())), Arguments.of("audience", List.of(Map.of("type", "TEAM"))),
@@ -271,6 +273,22 @@ class EventControllerTest {
 					assertError(mockMvc, json(patch(EVENT), body), HttpStatus.BAD_REQUEST);
 				}
 		verifyNoInteractions(eventService);
+	}
+
+	/**
+	 * Tests that create takes a zone that's newer than some devices' time-zone data
+	 * (tzdata 2025b): an app that doesn't know it shows the event in the viewer's
+	 * zone instead (#228).
+	 */
+	@Test
+	void testCreateAcceptsNewerZone() throws Exception {
+		when(eventService.createEvent(eq(USER_ID), any())).thenReturn(RESPONSE);
+
+		mockMvc.perform(
+				json(post("/api/events"), body(Map.of("timeZone", "America/Coyhaique"))).principal(AUTHENTICATION))
+				.andExpect(status().isCreated());
+		verify(eventService).createEvent(eq(USER_ID),
+				argThat(request -> "America/Coyhaique".equals(request.timeZone())));
 	}
 
 	/**

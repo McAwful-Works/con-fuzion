@@ -16,7 +16,7 @@ import { Link } from 'react-router';
 import type { Event } from '../../api/events';
 import { startClock } from './cardTime';
 import { EventCover } from './EventCover';
-import { eventTimes } from './time';
+import { eventTimes, shownZone } from './time';
 import { useViewerZone } from './useViewerZone';
 
 export const HIDDEN_LOCATION_TEXT = 'Location shared with confirmed attendees';
@@ -107,7 +107,7 @@ function Line({ icon: Icon, children }: { icon: LucideIcon; children: ReactNode 
 export function EventCard({ event, overlaps = [] }: { event: Event; overlaps?: Event[] }) {
   const viewerZone = useViewerZone();
   const times = eventTimes(event, viewerZone);
-  const clock = startClock(event.startsAt, event.timeZone);
+  const clock = startClock(event.startsAt, shownZone(event.timeZone, viewerZone));
   const [now] = useState(() => Date.now());
   const cancelled = event.status === 'CANCELLED';
   const mine = viewerStatus(event, now);
@@ -152,6 +152,7 @@ export function EventCard({ event, overlaps = [] }: { event: Event; overlaps?: E
             <Line icon={Clock}>
               {times.event}
               {times.viewer && <span className="block">Your time: {times.viewer}</span>}
+              {times.note && <span className="block">{times.note}</span>}
             </Line>
             <Line icon={event.locationHidden ? Lock : MapPin}>
               {event.locationHidden ? HIDDEN_LOCATION_TEXT : event.location}

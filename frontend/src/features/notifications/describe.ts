@@ -1,5 +1,5 @@
 import type { Notification } from '../../api/notifications';
-import { canonicalTimeZone, clock } from '../events/time';
+import { browserTimeZone, clock, shownZone } from '../events/time';
 import { formatDeadline } from '../rsvp/signup';
 
 type Change = NonNullable<Notification['payload']['changes']>[number];
@@ -18,25 +18,26 @@ function listChanges(changes: Change[]): string {
 }
 
 /**
- * A start in the event's zone, as on the event page. In the device's own for a notification from before
- * payloads had a zone (#175), or a zone this browser doesn't know.
+ * A start in the zone the event page shows it in (`shownZone`). In the viewer's own for a notification
+ * from before payloads had a zone (#175), or a zone this browser doesn't know.
  */
-function formatStart(iso: string, timeZone: string | undefined): string {
-  const zone = canonicalTimeZone(timeZone ?? '');
-  return zone ? clock(iso, zone, true, true) : formatDeadline(iso);
+function formatStart(iso: string, timeZone: string | undefined, viewerZone: string): string {
+  return clock(iso, shownZone(timeZone ?? '', viewerZone), true, true);
 }
 
 /**
  * What a notification says, from its payload (D-014 rule 8): the event title as it was when the
  * notification was made, plus what happened. No location or name is ever in a payload; `offerOpen`
  * (an offer that can still be answered) and `friendName` (who accepted an invite) are the Inbox's own
- * lookups. The name and the title are user text, so they only ever go into plain text.
+ * lookups. The name and the title are user text, so they only ever go into plain text. `viewerZone`
+ * is `useViewerZone`'s.
  */
 export function describeNotification(
   n: Notification,
   nowMs: number,
   offerOpen: boolean,
   friendName?: string,
+  viewerZone = browserTimeZone(),
 ): string {
   const { eventTitle, offerExpiresAt, startsAt, timeZone, changes, reason } = n.payload;
   const title = eventTitle ? `“${eventTitle}”` : 'An event';
@@ -53,7 +54,7 @@ export function describeNotification(
       return `You’re confirmed for ${title}.`;
     case 'EVENT_CHANGED':
       return `${title} changed: ${listChanges(changes ?? [])}.${
-        startsAt ? ` It now starts ${formatStart(startsAt, timeZone)}.` : ''
+        startsAt ? ` It now starts ${formatStart(startsAt, timeZone, viewerZone)}.` : ''
       }`;
     case 'EVENT_CANCELLED':
       // A reason comes only with the host's copy of a moderator's cancel (D-015 rule 11).
@@ -72,7 +73,7 @@ export function describeNotification(
       return 'A new report is waiting for review.';
     case 'EVENT_REMINDER':
       return startsAt
-        ? `${title} starts soon, ${formatStart(startsAt, timeZone)}.`
+        ? `${title} starts soon, ${formatStart(startsAt, timeZone, viewerZone)}.`
         : `${title} starts soon.`;
     case 'FRIEND_ACCEPTED':
       return friendName

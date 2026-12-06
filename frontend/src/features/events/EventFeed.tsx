@@ -7,6 +7,7 @@ import { Skeleton } from '../../components/Skeleton';
 import { dayParts } from './cardTime';
 import { EventCard } from './EventCard';
 import { groupByDay } from './time';
+import { useViewerZone } from './useViewerZone';
 
 /** Card-shaped blocks while the first page loads. */
 export function LoadingCards() {
@@ -27,7 +28,7 @@ export function LoadingCards() {
   );
 }
 
-/** Event cards under a heading for each day, the day being the one in each event's own time zone. */
+/** Event cards under a heading for each day, the day being the one in the zone each event is shown in. */
 export function EventDays({
   events,
   overlaps,
@@ -39,7 +40,7 @@ export function EventDays({
   /** A list item to put right after an event's card. */
   after?: (event: Event) => ReactNode;
 }) {
-  return groupByDay(events).map((day) => {
+  return groupByDay(events, useViewerZone()).map((day) => {
     const { weekday, date } = dayParts(day.key);
     return (
       <section key={day.key} aria-labelledby={`day-${day.key}`} className="space-y-3">

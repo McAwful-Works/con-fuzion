@@ -14,6 +14,7 @@ export function EventTimes({ event }: { event: Pick<Event, 'startsAt' | 'endsAt'
         {times.viewer && (
           <span className="text-ink-muted block text-sm">Your time: {times.viewer}</span>
         )}
+        {times.note && <span className="text-ink-muted block text-sm">{times.note}</span>}
       </span>
     </p>
   );
