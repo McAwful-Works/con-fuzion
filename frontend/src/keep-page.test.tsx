@@ -3,7 +3,7 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createQueryClient } from './api/queryClient';
 import type { components } from './api/schema';
-import { ENDED_NOTE } from './features/events/useHasEnded';
+import { ENDED_NOTE, UNKNOWN_NOTE } from './features/events/useHasEnded';
 import {
   envelope,
   errorEnvelope,
@@ -371,7 +371,7 @@ describe('an ended meetup', () => {
     expect(screen.queryByText(ENDED_NOTE)).toBeNull();
   });
 
-  it('says nothing when the event couldn’t be loaded again after the host’s Cancel', async () => {
+  it('says what it can when the event couldn’t be loaded again after the host’s Cancel', async () => {
     serve(({ method, path }) => {
       if (path !== `/api/events/${mine.id}`) return undefined;
       if (method === 'DELETE') {
@@ -386,7 +386,26 @@ describe('an ended meetup', () => {
       within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Cancel event' }),
     );
 
-    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    expect(await screen.findByText(UNKNOWN_NOTE)).toHaveFocus();
     expect(screen.queryByText(ENDED_NOTE)).toBeNull();
+  });
+
+  it('keeps an open confirmation as the end passes, and says it had ended if it’s sent', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+    const event = { ...mine, startsAt: from(-HOUR), endsAt: from(10_000) };
+    serve(({ method, path }) => {
+      if (path !== `/api/events/${mine.id}`) return undefined;
+      return method === 'DELETE' ? new Response(null, { status: 204 }) : envelope('EVENT', event);
+    });
+    renderApp(`/events/${mine.id}`);
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancel event' }));
+
+    act(() => vi.advanceTimersByTime(30_000));
+    const panel = within(screen.getByRole('alertdialog'));
+    fireEvent.click(panel.getByRole('button', { name: 'Cancel event' }));
+
+    expect(await screen.findByText(ENDED_NOTE)).toHaveFocus();
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Cancel event' })).toBeNull();
   });
 });

@@ -9,7 +9,7 @@ import { Skeleton } from '../components/Skeleton';
 import { AddToCalendar, useCanAddToCalendar } from '../features/events/AddToCalendar';
 import { EventFacts } from '../features/events/EventFacts';
 import { EventHero } from '../features/events/EventHero';
-import { ENDED_NOTE, useHasEnded } from '../features/events/useHasEnded';
+import { cancelOutcome, useHasEnded } from '../features/events/useHasEnded';
 import { ReportSheet } from '../features/reports/ReportSheet';
 import { AttendeeList, LockedGuestList } from '../features/rsvp/AttendeeList';
 import { RsvpPanel } from '../features/rsvp/RsvpPanel';
@@ -35,21 +35,21 @@ function HostActions({ event }: { event: Event }) {
   const cancel = useCancelEvent(event.id);
   const calendar = useCanAddToCalendar(event);
   const ended = useHasEnded(event);
-  // A cancel waits for the event to load again. When that worked and the event is still on, the
-  // server found it had ended: a 204 that changes nothing (D-015 rule 11).
-  const { dataUpdatedAt } = useEvent(event.id);
-  const unchanged =
-    cancel.isSuccess && event.status !== 'CANCELLED' && dataUpdatedAt >= cancel.submittedAt;
+  // A cancel waits for the event to load again, which says how it went. A cancelled event says so
+  // itself, and has no tools.
+  const query = useEvent(event.id);
+  const outcome = cancel.isSuccess ? cancelOutcome(query, cancel.submittedAt) : null;
+  const said = outcome === 'Event cancelled.' ? null : outcome;
   const [asking, setAsking] = useState(false);
   const noteRef = useRef<HTMLParagraphElement>(null);
   // The confirmation, which had focus, has gone.
   useEffect(() => {
-    if (unchanged) noteRef.current?.focus();
-  }, [unchanged]);
+    if (said) noteRef.current?.focus();
+  }, [said]);
   const edit = `/events/${event.id}/edit`;
-  const note = unchanged && (
+  const note = said && (
     <p ref={noteRef} tabIndex={-1} role="status" className="font-medium">
-      {ENDED_NOTE}
+      {said}
     </p>
   );
 

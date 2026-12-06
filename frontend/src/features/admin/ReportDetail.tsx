@@ -11,7 +11,7 @@ import {
   type Resolution,
 } from '../../api/admin';
 import { useEvent } from '../../api/events';
-import { ENDED_NOTE, useHasEnded } from '../events/useHasEnded';
+import { cancelOutcome, useHasEnded } from '../events/useHasEnded';
 import { ErrorState } from '../../components/ErrorState';
 import { Skeleton } from '../../components/Skeleton';
 import { useDesktop } from '../../components/shell/useDesktop';
@@ -52,16 +52,10 @@ function EventActions({ eventId }: { eventId: string }) {
   // One message for all three, so an earlier "hidden" can't sit beside a later "unhidden".
   const [done, setDone] = useState('');
   const clear = () => setDone('');
-  // A cancel is a 204 whether or not it changed anything, so the event, loaded again after it, says
-  // which. Nothing is said until that answer is in.
-  const reloaded = event.dataUpdatedAt >= cancel.submittedAt;
-  const cancelResult = cancelled
-    ? 'Event cancelled.'
-    : !reloaded && event.errorUpdatedAt < cancel.submittedAt
-      ? ''
-      : state && reloaded
-        ? ENDED_NOTE
-        : 'Done. If the event had already ended, nothing changed.';
+  // When the last cancel was answered. The event, loaded again after that, says how it went, and
+  // nothing is said until it's in.
+  const [cancelAnswered, setCancelAnswered] = useState(0);
+  const cancelResult = cancelOutcome(event, cancelAnswered) ?? '';
   const gone = () => {
     // Not in place of an action's own message while it's true: its button goes a moment after it.
     const ours = cancelled ? CANCEL_SENT : hidden ? 'Event hidden.' : 'Event unhidden.';
@@ -70,6 +64,8 @@ function EventActions({ eventId }: { eventId: string }) {
   };
   const finish = (close: () => void, message: string) => ({
     onSuccess: () => {
+      // Its own invalidation has already started the load that will say how it went.
+      if (message === CANCEL_SENT) setCancelAnswered(Date.now());
       close();
       // The button may be gone, now that the action is done.
       doneRef.current?.focus();
