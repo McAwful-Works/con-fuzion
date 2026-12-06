@@ -19,6 +19,8 @@
 package app.confuzion.backend.service;
 
 import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.net.Authenticator;
 import java.net.CookieHandler;
 import java.net.ProxySelector;
@@ -192,11 +194,23 @@ final class StubPushService extends HttpClient {
 	}
 
 	/**
-	 * Records a request and answers it.
+	 * Stops the real client of {@link #forwardTo}, if any, and its connections.
+	 */
+	@Override
+	public void close() {
+		if (real != null)
+			real.shutdownNow();
+	}
+
+	/**
+	 * Records a request and answers it. With {@link #forwardTo} set, it sends it on
+	 * to that server through the real client instead, and waits as long as that
+	 * does.
 	 *
-	 * @param <T>         the body type, unused: the body is always {@code null}
+	 * @param <T>         the body type, unused unless forwarded: the body is
+	 *                    otherwise always {@code null}
 	 * @param request     the request
-	 * @param bodyHandler unused
+	 * @param bodyHandler the body handler, used only when forwarding
 	 * @return the answer
 	 * @throws InterruptedException when interrupted during the delay
 	 */
@@ -204,6 +218,14 @@ final class StubPushService extends HttpClient {
 	public <T> HttpResponse<T> send(HttpRequest request, HttpResponse.BodyHandler<T> bodyHandler)
 			throws InterruptedException {
 		received.add(new Received(request.uri(), request.headers(), read(request), request.timeout()));
+		var server = forwardTo;
+		if (server != null) {
+			try {
+				return real.send(forwarded(request, server), bodyHandler);
+			} catch (IOException e) {
+				throw new UncheckedIOException(e);
+			}
+		}
 		maxInFlight.accumulateAndGet(inFlight.incrementAndGet(), Math::max);
 		try {
 			if (!delay.isZero())
@@ -236,8 +258,7 @@ final class StubPushService extends HttpClient {
 		var server = forwardTo;
 		if (server != null) {
 			received.add(new Received(request.uri(), request.headers(), read(request), request.timeout()));
-			return real.sendAsync(HttpRequest.newBuilder(request, (name, value) -> true).uri(server).build(),
-					bodyHandler);
+			return real.sendAsync(forwarded(request, server), bodyHandler);
 		}
 		var answer = new CompletableFuture<HttpResponse<T>>();
 		var thread = Thread.ofVirtual().start(() -> {
@@ -252,6 +273,17 @@ final class StubPushService extends HttpClient {
 				thread.interrupt();
 		});
 		return answer;
+	}
+
+	/**
+	 * Returns a copy of a request that goes to a local server instead.
+	 *
+	 * @param request the request
+	 * @param server  the server's URL
+	 * @return the copy, with the same method, headers, body and timeout
+	 */
+	private static HttpRequest forwarded(HttpRequest request, URI server) {
+		return HttpRequest.newBuilder(request, (name, value) -> true).uri(server).build();
 	}
 
 	/**

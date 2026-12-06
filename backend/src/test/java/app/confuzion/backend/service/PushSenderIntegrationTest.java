@@ -454,7 +454,7 @@ class PushSenderIntegrationTest {
 		// row goes to the stalled server.
 		sender().run();
 		stub = new StubPushService();
-		try (var server = new StallingServer()) {
+		try (var server = new StallingServer(); var forwarding = stub) {
 			stub.forwardTo(server.uri());
 			var user = user(true);
 			var endpoint = subscribe(user, "https://fcm.googleapis.com/fcm/send/", new TestBrowser());
@@ -482,7 +482,7 @@ class PushSenderIntegrationTest {
 	void testAStalledSendCantHoldARunPastItsEnd() throws Exception {
 		sender().run();
 		stub = new StubPushService();
-		try (var server = new StallingServer()) {
+		try (var server = new StallingServer(); var forwarding = stub) {
 			stub.forwardTo(server.uri());
 			var user = user(true);
 			subscribe(user, "https://fcm.googleapis.com/fcm/send/", new TestBrowser());

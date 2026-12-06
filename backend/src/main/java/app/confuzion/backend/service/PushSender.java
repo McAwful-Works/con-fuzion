@@ -336,9 +336,9 @@ public class PushSender {
 			}
 			if (outcomes.contains(Outcome.ACCEPTED))
 				continue;
-			var onlyPaused = outcomes.contains(Outcome.DEFERRED)
+			var onlyHeldBack = outcomes.contains(Outcome.DEFERRED)
 					&& outcomes.stream().allMatch(o -> o == Outcome.DEFERRED || o == Outcome.GONE);
-			(onlyPaused ? heldBack : failed).add(rows.get(i).id());
+			(onlyHeldBack ? heldBack : failed).add(rows.get(i).id());
 		}
 		uninterrupted(() -> {
 			pushRepository.markPushStatus(heldBack, "PENDING");
@@ -641,7 +641,8 @@ public class PushSender {
 		ACCEPTED,
 
 		/**
-		 * The push service is rate limiting, so it wasn't sent and can be tried again.
+		 * It wasn't sent, or was cut off, and can be tried again: the push service is
+		 * rate limiting, the run ran out of time, or the task is shutting down.
 		 */
 		DEFERRED,
 
