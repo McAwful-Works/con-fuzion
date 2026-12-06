@@ -22,9 +22,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.NoSuchElementException;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
@@ -40,6 +42,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import app.confuzion.backend.Race;
 import app.confuzion.backend.TestcontainersConfiguration;
+import app.confuzion.backend.model.record.AuditEntryResponse.Action;
 import app.confuzion.backend.model.record.DiscordGuild;
 import app.confuzion.backend.model.record.DiscordUser;
 import app.confuzion.backend.model.record.UpdateGuildsRequest;
@@ -48,7 +51,8 @@ import app.confuzion.backend.model.record.UpdateGuildsRequest;
  * Tests the login upsert and guild sync in {@link UserService} against
  * Postgres: inserts, updates and deletes, the kept {@code discoverable} choice
  * (also when it changes during the sync), and keeping the last known servers
- * when Discord returned none.
+ * when Discord returned none, and the hourly {@code SIGN_IN_REFUSED} row of a
+ * refused sign-in.
  *
  * @author mcawful
  */
@@ -56,6 +60,12 @@ import app.confuzion.backend.model.record.UpdateGuildsRequest;
 @SpringBootTest
 @Import(TestcontainersConfiguration.class)
 class UserServiceIntegrationTest {
+	/**
+	 * The details of a {@code SIGN_IN_REFUSED} row for a ban, as Postgres prints
+	 * them.
+	 */
+	private static final String BANNED = "{\"cause\": \"ACCOUNT_BANNED\"}";
+
 	/**
 	 * The {@link UserService}.
 	 */
@@ -289,6 +299,93 @@ class UserServiceIntegrationTest {
 				assertThat(rows).as(name).filteredOn(row -> !row.get("guild_name").equals("B"))
 						.extracting(row -> row.get("discoverable")).containsOnly(dropsC);
 			}
+	}
+
+	/**
+	 * Tests that a refused sign-in writes {@code SIGN_IN_REFUSED} only when the
+	 * Discord ID has no row with the same cause from the last hour (D-015 rule 5),
+	 * and is refused every time: a repeat writes nothing, a row older than an hour
+	 * doesn't count, and a ban after a suspension writes its own row.
+	 */
+	@Test
+	void aRefusalWritesOneRowPerCausePerHour() {
+		var banned = "500000000000000010";
+		jdbcTemplate.update("INSERT INTO banned_account (discord_id, reason) VALUES (?, 'Spam')",
+				Long.parseLong(banned));
+		assertThat(userService.signInRefusal(Long.parseLong(banned))).contains(Action.ACCOUNT_BANNED);
+		assertThat(userService.signInRefusal(Long.parseLong(banned))).contains(Action.ACCOUNT_BANNED);
+		assertThat(refusals(banned)).containsExactly(BANNED);
+
+		var returning = "500000000000000011";
+		jdbcTemplate.update("INSERT INTO banned_account (discord_id, reason) VALUES (?, 'Spam')",
+				Long.parseLong(returning));
+		insertRefusal(returning, "59 minutes");
+		assertThat(userService.signInRefusal(Long.parseLong(returning))).contains(Action.ACCOUNT_BANNED);
+		assertThat(refusals(returning)).hasSize(1);
+		var late = "500000000000000012";
+		jdbcTemplate.update("INSERT INTO banned_account (discord_id, reason) VALUES (?, 'Spam')", Long.parseLong(late));
+		insertRefusal(late, "61 minutes");
+		assertThat(userService.signInRefusal(Long.parseLong(late))).contains(Action.ACCOUNT_BANNED);
+		assertThat(refusals(late)).containsExactly(BANNED, BANNED);
+
+		var suspended = "500000000000000013";
+		userService.recordLogin(user(suspended, "suspended", false), List.of());
+		jdbcTemplate.update("UPDATE app_user SET suspended_until = now() + interval '1 day' WHERE discord_id = ?",
+				Long.parseLong(suspended));
+		assertThat(userService.signInRefusal(Long.parseLong(suspended))).contains(Action.USER_SUSPENDED);
+		assertThat(userService.signInRefusal(Long.parseLong(suspended))).contains(Action.USER_SUSPENDED);
+		jdbcTemplate.update("INSERT INTO banned_account (discord_id, reason) VALUES (?, 'Spam')",
+				Long.parseLong(suspended));
+		assertThat(userService.signInRefusal(Long.parseLong(suspended))).contains(Action.ACCOUNT_BANNED);
+		assertThat(userService.signInRefusal(Long.parseLong(suspended))).contains(Action.ACCOUNT_BANNED);
+		assertThat(refusals(suspended)).containsExactly("{\"cause\": \"USER_SUSPENDED\"}", BANNED);
+	}
+
+	/**
+	 * Tests that two refusals of one Discord ID at the same moment write one row:
+	 * the second waits for the first's advisory lock, then sees its committed row.
+	 * Both are refused.
+	 */
+	@Test
+	void twoRefusalsAtOnceWriteOneRow() throws Exception {
+		var banned = "500000000000000014";
+		jdbcTemplate.update("INSERT INTO banned_account (discord_id, reason) VALUES (?, 'Spam')",
+				Long.parseLong(banned));
+		var results = Collections.synchronizedList(new ArrayList<Optional<Action>>());
+
+		var thrown = new Race(jdbcTemplate, transactionTemplate).run(
+				() -> results.add(userService.signInRefusal(Long.parseLong(banned))),
+				() -> results.add(userService.signInRefusal(Long.parseLong(banned))));
+
+		assertThat(thrown).isNull();
+		assertThat(results).containsOnly(Optional.of(Action.ACCOUNT_BANNED)).hasSize(2);
+		assertThat(refusals(banned)).containsExactly(BANNED);
+	}
+
+	/**
+	 * Writes a {@code SIGN_IN_REFUSED} row for a ban, dated some time ago.
+	 *
+	 * @param discordId the Discord ID
+	 * @param age       how long ago, as a Postgres interval
+	 */
+	private void insertRefusal(String discordId, String age) {
+		jdbcTemplate.update("""
+				INSERT INTO audit_log (action, target_type, target_id, details, created_at)
+				VALUES ('SIGN_IN_REFUSED', 'DISCORD_ACCOUNT', ?, CAST(? AS jsonb), now() - CAST(? AS interval))""",
+				discordId, BANNED, age);
+	}
+
+	/**
+	 * Returns the details of a Discord ID's {@code SIGN_IN_REFUSED} rows, oldest
+	 * first.
+	 *
+	 * @param discordId the Discord ID
+	 * @return the details, as text
+	 */
+	private List<String> refusals(String discordId) {
+		return jdbcTemplate.queryForList(
+				"SELECT details::text FROM audit_log WHERE action = 'SIGN_IN_REFUSED' AND target_id = ? ORDER BY id",
+				String.class, discordId);
 	}
 
 	/**
