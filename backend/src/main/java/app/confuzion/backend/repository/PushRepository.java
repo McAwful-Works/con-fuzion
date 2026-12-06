@@ -196,7 +196,10 @@ public class PushRepository {
 	}
 
 	/**
-	 * Sets the {@code push_status} of some notifications.
+	 * Sets the {@code push_status} of some notifications. The rows are locked in
+	 * ID order before they're updated, the order
+	 * {@link NotificationRepository#markRead} takes too, so the two can't deadlock
+	 * on one person's rows, whichever plan the database picks.
 	 *
 	 * @param ids    the notification IDs
 	 * @param status {@code FAILED}, or {@code PENDING} to put a row back
@@ -205,8 +208,10 @@ public class PushRepository {
 	public int markPushStatus(Collection<Long> ids, String status) {
 		if (ids.isEmpty())
 			return 0;
-		return jdbc.sql("UPDATE notification SET push_status = :status WHERE id IN (:ids)").param("status", status)
-				.param("ids", ids).update();
+		return jdbc.sql("""
+				WITH marked AS (SELECT id FROM notification WHERE id IN (:ids) ORDER BY id FOR NO KEY UPDATE)
+				UPDATE notification n SET push_status = :status FROM marked WHERE n.id = marked.id""")
+				.param("status", status).param("ids", ids).update();
 	}
 
 	/**
