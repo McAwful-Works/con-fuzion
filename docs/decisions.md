@@ -456,8 +456,10 @@ Context · Decision · Consequences · Trigger to revisit
   - **D-013's lock order is unchanged:** every write that changes who holds a spot, the expiry job included, takes the
     event row lock first. The expiry job finds due offers through `rsvp_offer_expiry_idx`, locks each event with
     `SKIP LOCKED` so several tasks share the work, and re-checks the offer under the lock.
-  - **Every trigger writes through `NotificationRepository.insert`,** in the same transaction as the change it reports
-    (plan B8). It sets `push_status` (rule 12). `RSVP_REMOVED` goes through `insertRemoved`, which always sets `NONE`.
+  - **Every trigger writes through `NotificationRepository`,** in the same transaction as the change it reports
+    (plan B8): `insert` for one person, or `insertEach`, `insertForActiveRsvps`, `insertForModerators` and
+    `insertReminders` for many in one statement. Each sets `push_status` (rule 12). `RSVP_REMOVED` goes through
+    `insertRemoved`, which always sets `NONE`.
   - **#67's sender** re-checks the endpoint's host with `java.net.URI.getHost()` against rule 13's list before each
     send and doesn't follow redirects, so the allowlist holds even if the request pattern is loosened later. A
     `PENDING` row whose user has turned push off, or has no subscription left, by send time ends as `FAILED`. #67

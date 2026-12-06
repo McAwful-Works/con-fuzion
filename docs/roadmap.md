@@ -81,7 +81,11 @@ this file is a one-glance summary. Issues for M2–M7 are written as each milest
 | | From the codebase review: one `SIGN_IN_REFUSED` row per Discord ID and cause per hour (owner, 2026-12-04; `security`) | done | #227 → #231 |
 | | From the codebase review: an event in a time zone the browser doesn't know no longer breaks the app | done | #228 → #232 |
 | | From the codebase review: an action tapped offline fails at once instead of running later | done | #229 → #233 |
-| | From the codebase review: failed refetches keep the page, edits start from a fresh copy, ended meetups aren't "cancelled" | todo | #230 |
+| | From the codebase review: failed refetches keep the page, edits start from a fresh copy, ended meetups aren't "cancelled" | done | #230 → #240 |
+| | From the codebase review: a stalled push service can't stop the jobs, and pushes expire when their moment passes (`security`) | done | #235 → #241 |
+| | From the codebase review: the reminder job skips busy meetups, promotions write in one statement, and Inbox reads can't deadlock | done | #236 → #239 |
+| | From the codebase review: push on this device means the server pushes here, and only to the person signed in (`security`) | done | #237 → #238 |
+| | From the reviews of #238 and #240: a host's event page loads once, the edit form can't hang, and push isn't shown on when unconfirmed | todo | #242 |
 | | Network, Aurora, Valkey and the secret containers (waits on the owner applying `infra/bootstrap`) | todo | #104 |
 | | ECS, the ALB, CloudFront, WAF, certificates and alarms | todo | #105 |
 | | Client IP behind CloudFront, Valkey TLS and logging for AWS | todo | #106 |
