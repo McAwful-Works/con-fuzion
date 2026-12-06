@@ -77,7 +77,11 @@ this file is a one-glance summary. Issues for M2–M7 are written as each milest
 | | From the codebase review: privacy choices hold against concurrent changes, and invites show a generic avatar (`security`) | done | #214 → #220 |
 | | From the codebase review: sign-in fails closed, and the API docs need a session (`security`) | done | #215 → #219 |
 | | From the codebase review: bad input is a 400, pushes stop at sign-out, and an ended event can't be cancelled (`security`) | done | #217 → #218 |
-| | From the codebase review: roles are checked on every request, and the audit log hides reports about the reader (`security`) | todo | #216 |
+| | From the codebase review: roles are checked on every request, and the audit log hides reports about the reader (`security`) | done | #216 → #226 |
+| | From the codebase review: one `SIGN_IN_REFUSED` row per Discord ID and cause per hour (owner, 2026-12-04; `security`) | done | #227 → #231 |
+| | From the codebase review: an event in a time zone the browser doesn't know no longer breaks the app | done | #228 → #232 |
+| | From the codebase review: an action tapped offline fails at once instead of running later | done | #229 → #233 |
+| | From the codebase review: failed refetches keep the page, edits start from a fresh copy, ended meetups aren't "cancelled" | todo | #230 |
 | | Network, Aurora, Valkey and the secret containers (waits on the owner applying `infra/bootstrap`) | todo | #104 |
 | | ECS, the ALB, CloudFront, WAF, certificates and alarms | todo | #105 |
 | | Client IP behind CloudFront, Valkey TLS and logging for AWS | todo | #106 |
