@@ -19,19 +19,32 @@
 package app.confuzion.backend.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
+import java.io.IOException;
+import java.net.InetAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
+import java.net.URI;
+import java.net.URISyntaxException;
+import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Supplier;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
@@ -366,7 +379,9 @@ class PushSenderIntegrationTest {
 
 	/**
 	 * Tests that a run interrupted mid-send (a shutdown) puts its rows back to
-	 * {@code PENDING} instead of losing them, and claims nothing more.
+	 * {@code PENDING} instead of losing them, and claims nothing more. It runs on a
+	 * virtual thread, as the scheduler's tasks do: an interrupted virtual thread
+	 * can't use its database connection.
 	 *
 	 * @throws Exception on failure
 	 */
@@ -383,7 +398,7 @@ class PushSenderIntegrationTest {
 			rows.add(friendAccepted(user));
 		stub.delay(Duration.ofSeconds(30));
 
-		try (var executor = Executors.newSingleThreadExecutor()) {
+		try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
 			var running = executor.submit(sender()::run);
 			var deadline = Instant.now().plusSeconds(10);
 			while (stub.receivedBy(endpoint).isEmpty() && Instant.now().isBefore(deadline))
@@ -412,32 +427,149 @@ class PushSenderIntegrationTest {
 		var endpoint = subscribe(user, "https://fcm.googleapis.com/fcm/send/", new TestBrowser());
 		for (var i = 0; i < PushSender.BATCH_SIZE * 2; i++)
 			friendAccepted(user);
-		var calls = new AtomicLong();
 		var start = Instant.now();
-		var sender = sender(new Clock() {
-			@Override
-			public Instant instant() {
-				// Every reading is a budget later than the last.
-				return start.plus(PushSender.RUN_BUDGET.multipliedBy(calls.getAndIncrement()));
-			}
-
-			@Override
-			public java.time.ZoneId getZone() {
-				return java.time.ZoneOffset.UTC;
-			}
-
-			@Override
-			public Clock withZone(java.time.ZoneId zone) {
-				return this;
-			}
-		});
+		// The budget passes once the first batch has reached the push service.
+		var sender = sender(clock(() -> stub.receivedBy(endpoint).size() < PushSender.BATCH_SIZE ? start
+				: start.plus(PushSender.RUN_BUDGET)));
 
 		sender.run();
-		var first = stub.receivedBy(endpoint).size();
-		assertThat(first).isPositive().isLessThanOrEqualTo(PushSender.BATCH_SIZE);
+		assertThat(stub.receivedBy(endpoint)).hasSize(PushSender.BATCH_SIZE);
 
 		sender.run();
-		assertThat(stub.receivedBy(endpoint).size()).isGreaterThan(first);
+		assertThat(stub.receivedBy(endpoint)).hasSize(PushSender.BATCH_SIZE * 2);
+	}
+
+	/**
+	 * Tests that a push service that sends a response's headers and then stalls its
+	 * body, a real local server reached through the sender's own client, holds a
+	 * send for {@link PushSender#REQUEST_TIMEOUT} only. {@code
+	 * HttpRequest.timeout} stops at the headers, so a blocking send would wait for
+	 * ever. The row ends {@code FAILED}.
+	 *
+	 * @throws Exception on failure
+	 */
+	@Test
+	void testAStalledBodyTimesOut() throws Exception {
+		// Other tests leave older PENDING rows: send them first, so only this test's
+		// row goes to the stalled server.
+		sender().run();
+		stub = new StubPushService();
+		try (var server = new StallingServer()) {
+			stub.forwardTo(server.uri());
+			var user = user(true);
+			var endpoint = subscribe(user, "https://fcm.googleapis.com/fcm/send/", new TestBrowser());
+			var row = friendAccepted(user);
+			var started = System.nanoTime();
+
+			assertTimeoutPreemptively(PushSender.REQUEST_TIMEOUT.plusSeconds(10), sender()::run);
+
+			assertThat(Duration.ofNanos(System.nanoTime() - started))
+					.isLessThan(PushSender.REQUEST_TIMEOUT.plusSeconds(5));
+			assertThat(stub.receivedBy(endpoint)).hasSize(1);
+			assertThat(server.headersSent()).isOne();
+			assertThat(pushStatus(row)).isEqualTo("FAILED");
+		}
+	}
+
+	/**
+	 * Tests that a push service that stalls its body can't hold a run past its end
+	 * ({@link PushSender#RUN_BUDGET} and then {@link PushSender#REQUEST_TIMEOUT}):
+	 * the send is cut off there, and its row goes back to {@code PENDING}.
+	 *
+	 * @throws Exception on failure
+	 */
+	@Test
+	void testAStalledSendCantHoldARunPastItsEnd() throws Exception {
+		sender().run();
+		stub = new StubPushService();
+		try (var server = new StallingServer()) {
+			stub.forwardTo(server.uri());
+			var user = user(true);
+			subscribe(user, "https://fcm.googleapis.com/fcm/send/", new TestBrowser());
+			var row = friendAccepted(user);
+			var start = Instant.now();
+			var readings = new AtomicLong();
+			// The run starts now, and every later reading is a second before its end.
+			var sender = sender(clock(() -> readings.getAndIncrement() == 0 ? start
+					: start.plus(PushSender.RUN_BUDGET).plus(PushSender.REQUEST_TIMEOUT).minusSeconds(1)));
+			var started = System.nanoTime();
+
+			assertTimeoutPreemptively(Duration.ofSeconds(15), sender::run);
+
+			assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofSeconds(5));
+			assertThat(server.headersSent()).isOne();
+			assertThat(pushStatus(row)).isEqualTo("PENDING");
+		}
+	}
+
+	/**
+	 * Tests that no more than {@link PushSender#MAX_SENDS_AT_ONCE} sends are in
+	 * flight at once, in a batch that has twice as many.
+	 */
+	@Test
+	void testNoMoreThanTheLimitAreInFlight() {
+		sender().run();
+		stub = new StubPushService();
+		var user = user(true);
+		var chrome = subscribe(user, "https://fcm.googleapis.com/fcm/send/", new TestBrowser());
+		var firefox = subscribe(user, "https://updates.push.services.mozilla.com/wpush/v2/", new TestBrowser());
+		for (var i = 0; i < PushSender.BATCH_SIZE; i++)
+			friendAccepted(user);
+		stub.delay(Duration.ofMillis(300));
+
+		sender().run();
+
+		assertThat(stub.receivedBy(chrome)).hasSize(PushSender.BATCH_SIZE);
+		assertThat(stub.receivedBy(firefox)).hasSize(PushSender.BATCH_SIZE);
+		assertThat(stub.maxInFlight()).isPositive().isLessThanOrEqualTo(PushSender.MAX_SENDS_AT_ONCE);
+	}
+
+	/**
+	 * Tests each push's lifetime: an offer's lasts until its deadline and a
+	 * reminder's until the start, both at most {@link PushSender#TTL}, and an offer
+	 * past its deadline and a reminder past its start aren't sent and end
+	 * {@code FAILED}. A reminder a few minutes before the start says it starts
+	 * soon.
+	 *
+	 * @throws Exception on failure
+	 */
+	@Test
+	void testAPushLivesUntilItsMomentPasses() throws Exception {
+		var user = user(true);
+		var browser = new TestBrowser();
+		var endpoint = subscribe(user, "https://fcm.googleapis.com/fcm/send/", browser);
+		var event = event(user).id();
+		var now = Instant.now();
+		notificationRepository.insert(user, Type.SPOT_OFFERED, event, new NotificationPayload("Soon",
+				now.plus(Duration.ofMinutes(20)), null, null, null, null, null, null, null));
+		notificationRepository.insert(user, Type.SPOT_OFFERED, event, new NotificationPayload("Later",
+				now.plus(Duration.ofDays(1)), null, null, null, null, null, null, null));
+		notificationRepository.insert(user, Type.EVENT_REMINDER, event, new NotificationPayload("Close walk", null,
+				now.plus(Duration.ofMinutes(5)), "UTC", null, null, null, null, null));
+		var lateOffer = notificationRepository.insert(user, Type.SPOT_OFFERED, event, new NotificationPayload("Gone",
+				now.minus(Duration.ofMinutes(1)), null, null, null, null, null, null, null));
+		// One reminder per person per event: this one is about another event.
+		var lateReminder = notificationRepository.insert(user, Type.EVENT_REMINDER, event(user).id(),
+				new NotificationPayload("Started", null, now.minus(Duration.ofMinutes(1)), "UTC", null, null, null,
+						null, null));
+
+		sender().run();
+
+		var ttls = new HashMap<String, Long>();
+		for (var received : stub.receivedBy(endpoint)) {
+			@SuppressWarnings("unchecked")
+			Map<String, Object> message = JSON.readValue(browser.decrypt(received.body()), Map.class);
+			ttls.put((String) message.get("text"), Long.parseLong(received.headers().firstValue("TTL").orElseThrow()));
+		}
+		assertThat(ttls).hasSize(3);
+		assertThat(ttls.get("A spot opened up for you at Soon. Accept it before the offer runs out."))
+				.isBetween(Duration.ofMinutes(20).toSeconds() - 30, Duration.ofMinutes(20).toSeconds());
+		assertThat(ttls.get("A spot opened up for you at Later. Accept it before the offer runs out."))
+				.isEqualTo(PushSender.TTL.toSeconds());
+		assertThat(ttls.get("Close walk starts soon.")).isBetween(Duration.ofMinutes(5).toSeconds() - 30,
+				Duration.ofMinutes(5).toSeconds());
+		assertThat(pushStatus(lateOffer)).isEqualTo("FAILED");
+		assertThat(pushStatus(lateReminder)).isEqualTo("FAILED");
 	}
 
 	/**
@@ -541,6 +673,31 @@ class PushSenderIntegrationTest {
 	}
 
 	/**
+	 * Returns a UTC clock that reads a supplier.
+	 *
+	 * @param now the time each reading gives
+	 * @return the {@link Clock}
+	 */
+	private static Clock clock(Supplier<Instant> now) {
+		return new Clock() {
+			@Override
+			public Instant instant() {
+				return now.get();
+			}
+
+			@Override
+			public ZoneId getZone() {
+				return ZoneOffset.UTC;
+			}
+
+			@Override
+			public Clock withZone(ZoneId zone) {
+				return this;
+			}
+		};
+	}
+
+	/**
 	 * Adds a user.
 	 *
 	 * @param pushEnabled whether push is on
@@ -620,5 +777,109 @@ class PushSenderIntegrationTest {
 	 * @author mcawful
 	 */
 	private record Event(long id, UUID publicId) {
+	}
+
+	/**
+	 * A local HTTP server that reads each request's headers, answers with a 201's
+	 * headers and a {@code Content-Length}, and then never sends the body, holding
+	 * the connection open until it's closed.
+	 *
+	 * @author mcawful
+	 */
+	private static final class StallingServer implements AutoCloseable {
+		/**
+		 * The listening socket, on the loopback address.
+		 */
+		private final ServerSocket listener = new ServerSocket(0, 50, InetAddress.getLoopbackAddress());
+
+		/**
+		 * Every connection accepted, to close at the end.
+		 */
+		private final List<Socket> connections = new CopyOnWriteArrayList<>();
+
+		/**
+		 * How many responses' headers were sent.
+		 */
+		private final AtomicInteger headersSent = new AtomicInteger();
+
+		/**
+		 * Starts listening.
+		 *
+		 * @throws IOException when the socket can't be opened
+		 */
+		StallingServer() throws IOException {
+			Thread.ofVirtual().start(this::serve);
+		}
+
+		/**
+		 * Returns the server's URL.
+		 *
+		 * @return the URL
+		 * @throws URISyntaxException never
+		 */
+		URI uri() throws URISyntaxException {
+			return new URI("http", null, listener.getInetAddress().getHostAddress(), listener.getLocalPort(), "/push",
+					null, null);
+		}
+
+		/**
+		 * Returns how many responses' headers were sent.
+		 *
+		 * @return the count
+		 */
+		int headersSent() {
+			return headersSent.get();
+		}
+
+		/**
+		 * Accepts connections until closed.
+		 */
+		private void serve() {
+			try {
+				while (true) {
+					var connection = listener.accept();
+					connections.add(connection);
+					Thread.ofVirtual().start(() -> stall(connection));
+				}
+			} catch (IOException closed) {
+				// Closed at the end of the test.
+			}
+		}
+
+		/**
+		 * Reads a request's headers, then sends a response's headers and stalls.
+		 *
+		 * @param connection the connection
+		 */
+		private void stall(Socket connection) {
+			try {
+				var in = connection.getInputStream();
+				var last = 0;
+				while (last != 0x0d0a0d0a) {
+					var next = in.read();
+					if (next < 0)
+						return;
+					last = (last << 8) | next;
+				}
+				var out = connection.getOutputStream();
+				out.write("HTTP/1.1 201 Created\r\nContent-Length: 1024\r\n\r\n".getBytes(StandardCharsets.US_ASCII));
+				out.flush();
+				headersSent.incrementAndGet();
+			} catch (IOException closed) {
+				// Closed at the end of the test.
+			}
+		}
+
+		/**
+		 * Closes the listener and every connection.
+		 *
+		 * @throws IOException when one can't be closed
+		 */
+		@Override
+		public void close() throws IOException {
+			listener.close();
+			for (var connection : connections)
+				connection.close();
+		}
 	}
 }
