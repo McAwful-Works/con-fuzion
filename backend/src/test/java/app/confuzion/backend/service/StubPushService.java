@@ -19,6 +19,8 @@
 package app.confuzion.backend.service;
 
 import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.net.Authenticator;
 import java.net.CookieHandler;
 import java.net.ProxySelector;
@@ -42,6 +44,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Executor;
 import java.util.concurrent.Flow;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.SSLParameters;
@@ -53,7 +56,8 @@ import tools.jackson.databind.json.JsonMapper;
  * A stand-in for the push services, for tests: an in-process {@link HttpClient}
  * that records every request it gets and answers 201, or whatever a test sets
  * for an endpoint. Requests keep their real https URLs on the allowed hosts, so
- * the sender's own host check runs unchanged, and nothing leaves the JVM.
+ * the sender's own host check runs unchanged, and nothing leaves the JVM unless
+ * a test forwards it to a local server ({@link #forwardTo}).
  * {@link #verifyVapid} checks a request's VAPID JWT the way a push service
  * would (RFC 8292).
  *
@@ -79,6 +83,47 @@ final class StubPushService extends HttpClient {
 	 * How long each answer takes.
 	 */
 	private volatile Duration delay = Duration.ZERO;
+
+	/**
+	 * How many answers are being worked on now.
+	 */
+	private final AtomicInteger inFlight = new AtomicInteger();
+
+	/**
+	 * The most answers worked on at once.
+	 */
+	private final AtomicInteger maxInFlight = new AtomicInteger();
+
+	/**
+	 * The real server every request goes to instead, or {@code null} to answer
+	 * here.
+	 */
+	private volatile URI forwardTo;
+
+	/**
+	 * The push sender's own client, for {@link #forwardTo}.
+	 */
+	private volatile HttpClient real;
+
+	/**
+	 * Sends every request on to a real server, through the push sender's own
+	 * {@link HttpClient}, after the sender's host check has passed.
+	 *
+	 * @param server the server's URL
+	 */
+	void forwardTo(URI server) {
+		real = PushSender.httpClient();
+		forwardTo = server;
+	}
+
+	/**
+	 * Returns the most answers that were being worked on at once.
+	 *
+	 * @return the count
+	 */
+	int maxInFlight() {
+		return maxInFlight.get();
+	}
 
 	/**
 	 * Makes an endpoint get a status, with an optional {@code Retry-After}.
@@ -149,11 +194,23 @@ final class StubPushService extends HttpClient {
 	}
 
 	/**
-	 * Records a request and answers it.
+	 * Stops the real client of {@link #forwardTo}, if any, and its connections.
+	 */
+	@Override
+	public void close() {
+		if (real != null)
+			real.shutdownNow();
+	}
+
+	/**
+	 * Records a request and answers it. With {@link #forwardTo} set, it sends it on
+	 * to that server through the real client instead, and waits as long as that
+	 * does.
 	 *
-	 * @param <T>         the body type, unused: the body is always {@code null}
+	 * @param <T>         the body type, unused unless forwarded: the body is
+	 *                    otherwise always {@code null}
 	 * @param request     the request
-	 * @param bodyHandler unused
+	 * @param bodyHandler the body handler, used only when forwarding
 	 * @return the answer
 	 * @throws InterruptedException when interrupted during the delay
 	 */
@@ -161,8 +218,21 @@ final class StubPushService extends HttpClient {
 	public <T> HttpResponse<T> send(HttpRequest request, HttpResponse.BodyHandler<T> bodyHandler)
 			throws InterruptedException {
 		received.add(new Received(request.uri(), request.headers(), read(request), request.timeout()));
-		if (!delay.isZero())
-			Thread.sleep(delay);
+		var server = forwardTo;
+		if (server != null) {
+			try {
+				return real.send(forwarded(request, server), bodyHandler);
+			} catch (IOException e) {
+				throw new UncheckedIOException(e);
+			}
+		}
+		maxInFlight.accumulateAndGet(inFlight.incrementAndGet(), Math::max);
+		try {
+			if (!delay.isZero())
+				Thread.sleep(delay);
+		} finally {
+			inFlight.decrementAndGet();
+		}
 		var answer = answers.getOrDefault(request.uri().toString(), new Answer(201, null));
 		var headers = answer.retryAfter() == null ? Map.<String, List<String>>of()
 				: Map.of("Retry-After", List.of(answer.retryAfter()));
@@ -170,26 +240,54 @@ final class StubPushService extends HttpClient {
 	}
 
 	/**
-	 * Sends on the calling thread.
+	 * Answers on a virtual thread of its own, as the real client answers on its own
+	 * threads, so a caller can stop waiting, and stops answering when the caller
+	 * cancels, as the real client aborts the exchange. Left sleeping, a cancelled
+	 * answer's long delay was seen to hold back short timers in later tests on JDK
+	 * 25. With {@link #forwardTo} set, it records the request and sends it on to
+	 * that server through the real client.
 	 *
 	 * @param <T>         the body type
 	 * @param request     the request
-	 * @param bodyHandler unused
+	 * @param bodyHandler the body handler
 	 * @return the answer
 	 */
 	@Override
 	public <T> CompletableFuture<HttpResponse<T>> sendAsync(HttpRequest request,
 			HttpResponse.BodyHandler<T> bodyHandler) {
-		try {
-			return CompletableFuture.completedFuture(send(request, bodyHandler));
-		} catch (InterruptedException e) {
-			Thread.currentThread().interrupt();
-			return CompletableFuture.failedFuture(e);
+		var server = forwardTo;
+		if (server != null) {
+			received.add(new Received(request.uri(), request.headers(), read(request), request.timeout()));
+			return real.sendAsync(forwarded(request, server), bodyHandler);
 		}
+		var answer = new CompletableFuture<HttpResponse<T>>();
+		var thread = Thread.ofVirtual().start(() -> {
+			try {
+				answer.complete(send(request, bodyHandler));
+			} catch (InterruptedException | RuntimeException e) {
+				answer.completeExceptionally(e);
+			}
+		});
+		answer.whenComplete((response, failure) -> {
+			if (answer.isCancelled())
+				thread.interrupt();
+		});
+		return answer;
 	}
 
 	/**
-	 * Sends on the calling thread.
+	 * Returns a copy of a request that goes to a local server instead.
+	 *
+	 * @param request the request
+	 * @param server  the server's URL
+	 * @return the copy, with the same method, headers, body and timeout
+	 */
+	private static HttpRequest forwarded(HttpRequest request, URI server) {
+		return HttpRequest.newBuilder(request, (name, value) -> true).uri(server).build();
+	}
+
+	/**
+	 * Sends as {@link #sendAsync(HttpRequest, HttpResponse.BodyHandler)} does.
 	 *
 	 * @param <T>                the body type
 	 * @param request            the request

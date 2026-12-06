@@ -18,11 +18,11 @@
  */
 package app.confuzion.backend.service;
 
-import java.io.IOException;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.net.http.HttpResponse.BodyHandlers;
 import java.time.Clock;
 import java.time.Duration;
@@ -36,10 +36,14 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
@@ -68,8 +72,13 @@ import tools.jackson.databind.json.JsonMapper;
  * every subscription their recipient has (plan B8, D-014). Every task runs it:
  * a batch is claimed with {@code SKIP LOCKED} and marked {@code SENT} in one
  * statement, so two senders never push the same row, and no row lock is held
- * while the pushes go out. Sends run in parallel on virtual threads, each
- * bounded by a connect and a request timeout.
+ * while the pushes go out. Sends run in parallel on virtual threads, at most
+ * {@link #MAX_SENDS_AT_ONCE} at a time, and each whole exchange, the response
+ * body included, is bounded by {@link #REQUEST_TIMEOUT}.
+ * <p>
+ * A push lives at the push service for {@link #TTL}, or only until its moment
+ * passes: an offer's deadline, or a reminder's start. A row whose moment has
+ * passed isn't sent and ends {@code FAILED}; the inbox still has it.
  * <p>
  * A row stays {@code SENT} when at least one browser took it, and ends
  * {@code FAILED} when none did, the user has push off or no subscription left,
@@ -77,15 +86,16 @@ import tools.jackson.databind.json.JsonMapper;
  * for is deleted. A 429 pauses sends to that push service for its
  * {@code Retry-After} on this task, and a row that only the pause held back
  * goes back to {@code PENDING}, as does every row of a batch when the task is
- * interrupted (shutting down) or the database fails before anything was sent. A
- * run walks the queue once, so rows held back at its head never stall the rest,
- * and stops after {@link #RUN_BUDGET}: scheduled jobs share one scheduler
- * thread, so a slow push service mustn't hold up the offer expiry and the
- * reminders. Delivery is at most once (D-014): a task that dies mid-batch
+ * interrupted (shutting down), the run runs out of time, or the database fails
+ * before anything was sent. A run walks the queue once, so rows held back at
+ * its head never stall the rest, claims no batch after {@link #RUN_BUDGET}, and
+ * stops its sends {@link #REQUEST_TIMEOUT} after that: scheduled jobs share one
+ * scheduler thread, so a slow push service mustn't hold up the offer expiry and
+ * the reminders. Delivery is at most once (D-014): a task that dies mid-batch
  * leaves those rows {@code SENT}, and the inbox still has them. The exception
- * is a send interrupted at shutdown after its request went out: the row goes
- * back to {@code PENDING} and is sent again, which the service worker's
- * notification tag folds into the first.
+ * is a send cut off at shutdown or by the run's end after its request went out:
+ * the row goes back to {@code PENDING} and is sent again, which the service
+ * worker's notification tag folds into the first.
  * <p>
  * Subscriptions are read once per batch, so an endpoint that moves to another
  * user during a batch (D-014 rule 13) can still get one push meant for its
@@ -113,12 +123,19 @@ public class PushSender {
 	static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(5);
 
 	/**
-	 * How long to wait for a push service to answer.
+	 * How long one send may take, from the request to the end of the response's
+	 * body.
 	 */
 	static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(10);
 
 	/**
-	 * How long a push service keeps a message for a browser that's offline.
+	 * The most sends in flight at once in a batch, so a batch never opens more
+	 * streams to one push service than it allows.
+	 */
+	static final int MAX_SENDS_AT_ONCE = 50;
+
+	/**
+	 * The longest a push service keeps a message for a browser that's offline.
 	 */
 	static final Duration TTL = Duration.ofHours(6);
 
@@ -133,8 +150,9 @@ public class PushSender {
 	static final Duration MAX_RETRY_AFTER = Duration.ofHours(1);
 
 	/**
-	 * How long a run keeps claiming batches. The batch in flight finishes, so a run
-	 * holds the scheduler thread for at most this plus one batch's timeouts.
+	 * How long a run keeps claiming batches. Sends still in flight
+	 * {@link #REQUEST_TIMEOUT} after it are cut off, so a run holds the scheduler
+	 * thread for at most the two together, plus its database writes.
 	 */
 	static final Duration RUN_BUDGET = Duration.ofSeconds(30);
 
@@ -241,27 +259,29 @@ public class PushSender {
 	/**
 	 * Sends what's pending, a batch at a time, walking the queue once from the
 	 * oldest row, until {@link #RUN_BUDGET} has passed or the thread is
-	 * interrupted. The next run starts from the oldest row again. It runs five
-	 * seconds after the last run ended, or as {@code con-fuzion.push.send-interval}
-	 * (an ISO-8601 duration) says. With no VAPID keys, push is off and it does
-	 * nothing.
+	 * interrupted. Sends still in flight {@link #REQUEST_TIMEOUT} after the budget
+	 * are cut off and their rows go back to {@code PENDING}. The next run starts
+	 * from the oldest row again. It runs five seconds after the last run ended, or
+	 * as {@code con-fuzion.push.send-interval} (an ISO-8601 duration) says. With no
+	 * VAPID keys, push is off and it does nothing.
 	 */
 	@Scheduled(fixedDelayString = "${con-fuzion.push.send-interval:PT5S}", initialDelayString = "${con-fuzion.push.send-interval:PT5S}")
 	public void run() {
 		var keyPair = vapidKeys.keyPair();
 		if (keyPair.isEmpty())
 			return;
-		var deadline = clock.instant().plus(RUN_BUDGET);
+		var claimUntil = clock.instant().plus(RUN_BUDGET);
+		var stopAt = claimUntil.plus(REQUEST_TIMEOUT);
 		var afterId = 0L;
 		List<Pending> rows;
 		do {
 			rows = pushRepository.claimPending(afterId, BATCH_SIZE);
 			if (rows.isEmpty())
 				return;
-			sendBatch(keyPair.get(), rows);
+			sendBatch(keyPair.get(), rows, stopAt);
 			afterId = rows.getLast().id();
 		} while (rows.size() == BATCH_SIZE && !Thread.currentThread().isInterrupted()
-				&& clock.instant().isBefore(deadline));
+				&& clock.instant().isBefore(claimUntil));
 	}
 
 	/**
@@ -269,8 +289,9 @@ public class PushSender {
 	 *
 	 * @param keyPair the VAPID key pair
 	 * @param rows    the claimed rows, already {@code SENT}
+	 * @param stopAt  when sends still in flight are cut off
 	 */
-	private void sendBatch(VAPIDKeyPair keyPair, List<Pending> rows) {
+	private void sendBatch(VAPIDKeyPair keyPair, List<Pending> rows, Instant stopAt) {
 		var userIds = rows.stream().filter(Pending::pushEnabled).map(Pending::userId).collect(Collectors.toSet());
 		Map<UUID, List<Subscription>> subscriptions;
 		try {
@@ -278,12 +299,13 @@ public class PushSender {
 					.collect(Collectors.groupingBy(Subscription::userId));
 		} catch (RuntimeException e) {
 			// Nothing was sent yet, so the whole batch can wait for the next run.
-			pushRepository.markPushStatus(rows.stream().map(Pending::id).toList(), "PENDING");
+			uninterrupted(() -> pushRepository.markPushStatus(rows.stream().map(Pending::id).toList(), "PENDING"));
 			throw e;
 		}
 
 		var sends = new ArrayList<List<Send>>();
 		var failed = new ArrayList<Long>();
+		var permits = new Semaphore(MAX_SENDS_AT_ONCE);
 		try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
 			for (var row : rows) {
 				var message = message(row);
@@ -294,8 +316,9 @@ public class PushSender {
 					sends.add(List.of());
 					continue;
 				}
+				var push = new Push(message, moment(row), stopAt, permits);
 				sends.add(mine.stream().map(subscription -> new Send(subscription,
-						executor.submit(() -> send(keyPair, subscription, message)))).toList());
+						executor.submit(() -> sendWhenFree(keyPair, subscription, push)))).toList());
 			}
 		}
 
@@ -313,13 +336,15 @@ public class PushSender {
 			}
 			if (outcomes.contains(Outcome.ACCEPTED))
 				continue;
-			var onlyPaused = outcomes.contains(Outcome.DEFERRED)
+			var onlyHeldBack = outcomes.contains(Outcome.DEFERRED)
 					&& outcomes.stream().allMatch(o -> o == Outcome.DEFERRED || o == Outcome.GONE);
-			(onlyPaused ? heldBack : failed).add(rows.get(i).id());
+			(onlyHeldBack ? heldBack : failed).add(rows.get(i).id());
 		}
-		pushRepository.markPushStatus(heldBack, "PENDING");
-		pushRepository.markPushStatus(failed, "FAILED");
-		pushRepository.deleteByIds(gone);
+		uninterrupted(() -> {
+			pushRepository.markPushStatus(heldBack, "PENDING");
+			pushRepository.markPushStatus(failed, "FAILED");
+			pushRepository.deleteByIds(gone);
+		});
 		var sent = rows.size() - failed.size() - heldBack.size();
 		// A paused push service puts the same rows back on every run, so that alone
 		// isn't worth a line.
@@ -329,23 +354,96 @@ public class PushSender {
 	}
 
 	/**
+	 * Runs database writes with the thread's interrupt cleared, and restores it
+	 * after. A batch interrupted at shutdown still has to put its rows back, and an
+	 * interrupted virtual thread (the scheduler's) can't use its database
+	 * connection.
+	 *
+	 * @param writes the writes
+	 */
+	private static void uninterrupted(Runnable writes) {
+		var interrupted = Thread.interrupted();
+		try {
+			writes.run();
+		} finally {
+			if (interrupted)
+				Thread.currentThread().interrupt();
+		}
+	}
+
+	/**
+	 * Returns when a notification stops being useful: an offer's deadline, or a
+	 * reminder's start.
+	 *
+	 * @param row the notification
+	 * @return the moment, or {@code null} for a type that has none
+	 */
+	private static Instant moment(Pending row) {
+		return switch (row.type()) {
+		case SPOT_OFFERED -> row.payload().offerExpiresAt();
+		case EVENT_REMINDER -> row.payload().startsAt();
+		default -> null;
+		};
+	}
+
+	/**
+	 * Waits for one of the batch's permits, then sends. A send that gets none
+	 * before the run's end waits for the next run.
+	 *
+	 * @param keyPair      the VAPID key pair
+	 * @param subscription the subscription
+	 * @param push         what to send, and the batch's limits
+	 * @return how it went
+	 */
+	private Outcome sendWhenFree(VAPIDKeyPair keyPair, Subscription subscription, Push push) {
+		try {
+			if (!push.permits().tryAcquire(Duration.between(clock.instant(), push.stopAt()).toNanos(),
+					TimeUnit.NANOSECONDS))
+				return Outcome.DEFERRED;
+		} catch (InterruptedException e) {
+			Thread.currentThread().interrupt();
+			return Outcome.DEFERRED;
+		}
+		try {
+			return send(keyPair, subscription, push);
+		} finally {
+			push.permits().release();
+		}
+	}
+
+	/**
 	 * Sends one notification to one subscription.
 	 *
 	 * @param keyPair      the VAPID key pair
 	 * @param subscription the subscription
-	 * @param message      the push message
+	 * @param push         what to send, and the batch's limits
 	 * @return how it went
 	 */
-	private Outcome send(VAPIDKeyPair keyPair, Subscription subscription, byte[] message) {
+	private Outcome send(VAPIDKeyPair keyPair, Subscription subscription, Push push) {
 		var host = allowedHost(subscription.endpoint());
 		if (host == null) {
 			LOGGER.warn("Push subscription {} isn't on an allowed push service, so nothing was sent",
 					subscription.id());
 			return Outcome.FAILED;
 		}
+		var now = clock.instant();
+		var ttl = TTL;
+		if (push.moment() != null) {
+			var left = Duration.between(now, push.moment());
+			if (!left.isPositive())
+				return Outcome.FAILED;
+			if (left.compareTo(ttl) < 0)
+				ttl = left;
+		}
 		var paused = pausedUntil.get(host);
-		if (paused != null && clock.instant().isBefore(paused))
+		if (paused != null && now.isBefore(paused))
 			return Outcome.DEFERRED;
+		var wait = Duration.between(now, push.stopAt());
+		if (!wait.isPositive())
+			return Outcome.DEFERRED;
+		var cutOff = wait.compareTo(REQUEST_TIMEOUT) < 0;
+		if (!cutOff)
+			wait = REQUEST_TIMEOUT;
 
 		HttpRequest request;
 		try {
@@ -356,8 +454,8 @@ public class PushSender {
 			target.setEndpoint(subscription.endpoint());
 			target.setKeys(keys);
 			request = StandardHttpClientRequestPreparer.getBuilder().pushSubscription(target).vapidJWTSubject(subject)
-					.vapidJWTExpiresAfter(12, TimeUnit.HOURS).ttl(TTL.toSeconds(), TimeUnit.SECONDS)
-					.pushMessage(message).build(keyPair).toRequestBuilder().timeout(REQUEST_TIMEOUT).build();
+					.vapidJWTExpiresAfter(12, TimeUnit.HOURS).ttl(ttl.toSeconds(), TimeUnit.SECONDS)
+					.pushMessage(push.message()).build(keyPair).toRequestBuilder().timeout(REQUEST_TIMEOUT).build();
 		} catch (RuntimeException e) {
 			// The exception's message can quote the keys, so only its type is logged.
 			LOGGER.warn("Push subscription {} couldn't be encrypted for ({})", subscription.id(),
@@ -365,16 +463,22 @@ public class PushSender {
 			return Outcome.FAILED;
 		}
 
+		// HttpRequest.timeout stops at the response's headers, so a push service that
+		// sends them and then stalls would hold a blocking send for ever: wait on the
+		// whole exchange instead, and cancel it when the time is up.
+		CompletableFuture<HttpResponse<Void>> exchange = null;
 		try {
-			var response = http.send(request, BodyHandlers.discarding());
+			exchange = http.sendAsync(request, BodyHandlers.discarding());
+			var response = exchange.get(wait.toNanos(), TimeUnit.NANOSECONDS);
 			var status = response.statusCode();
 			if (status >= 200 && status < 300)
 				return Outcome.ACCEPTED;
 			if (status == 404 || status == 410)
 				return Outcome.GONE;
 			if (status == 429) {
-				var now = clock.instant();
-				var until = now.plus(retryAfter(response.headers().firstValue("Retry-After").orElse(null), now));
+				var answered = clock.instant();
+				var until = answered
+						.plus(retryAfter(response.headers().firstValue("Retry-After").orElse(null), answered));
 				// Parallel sends to one host can all get a 429: log only when the pause grows.
 				var previous = pausedUntil.get(host);
 				pausedUntil.merge(host, until, (a, b) -> a.isAfter(b) ? a : b);
@@ -384,11 +488,24 @@ public class PushSender {
 			}
 			LOGGER.warn("Push to subscription {} got HTTP {}", subscription.id(), status);
 			return Outcome.FAILED;
-		} catch (IOException | RuntimeException e) {
+		} catch (TimeoutException e) {
+			exchange.cancel(true);
+			// The run's end, rather than the send's own timeout: put the row back.
+			if (cutOff)
+				return Outcome.DEFERRED;
+			LOGGER.warn("Push to subscription {} timed out", subscription.id());
+			return Outcome.FAILED;
+		} catch (ExecutionException e) {
+			var cause = e.getCause() == null ? e : e.getCause();
+			LOGGER.warn("Push to subscription {} failed ({})", subscription.id(), cause.getClass().getSimpleName());
+			return Outcome.FAILED;
+		} catch (RuntimeException e) {
 			LOGGER.warn("Push to subscription {} failed ({})", subscription.id(), e.getClass().getSimpleName());
 			return Outcome.FAILED;
 		} catch (InterruptedException e) {
 			// Shutting down: put the row back rather than lose it.
+			if (exchange != null)
+				exchange.cancel(true);
 			Thread.currentThread().interrupt();
 			return Outcome.DEFERRED;
 		}
@@ -433,7 +550,9 @@ public class PushSender {
 		case EVENT_CHANGED -> payload.changes() == null || payload.changes().isEmpty() ? title + " was updated."
 				: title + " has a new " + changes(payload.changes()) + ".";
 		case EVENT_CANCELLED -> title + " was cancelled.";
-		case EVENT_REMINDER -> title + " starts in about an hour.";
+		// Never a time left: a reminder can go out minutes before the start, and arrive
+		// later than it was sent. Its TTL ends at the start, so "soon" stays true.
+		case EVENT_REMINDER -> title + " starts soon.";
 		case FRIEND_ACCEPTED -> "Someone accepted your friend invite.";
 		case REPORT_RECEIVED -> "A new report is waiting in the moderation queue.";
 		case REPORT_REVIEWED -> "We reviewed your report. Thank you for helping keep meetups safe.";
@@ -522,7 +641,8 @@ public class PushSender {
 		ACCEPTED,
 
 		/**
-		 * The push service is rate limiting, so it wasn't sent and can be tried again.
+		 * It wasn't sent, or was cut off, and can be tried again: the push service is
+		 * rate limiting, the run ran out of time, or the task is shutting down.
 		 */
 		DEFERRED,
 
@@ -553,6 +673,18 @@ public class PushSender {
 		Outcome outcome() {
 			return future.state() == Future.State.SUCCESS ? future.resultNow() : Outcome.FAILED;
 		}
+	}
+
+	/**
+	 * What one row's sends carry, and the batch's limits.
+	 *
+	 * @param message the push message
+	 * @param moment  when the push stops being useful, or {@code null}
+	 * @param stopAt  when sends still in flight are cut off
+	 * @param permits the batch's sends at once
+	 * @author mcawful
+	 */
+	private record Push(byte[] message, Instant moment, Instant stopAt, Semaphore permits) {
 	}
 
 	/**

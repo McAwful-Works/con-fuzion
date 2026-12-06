@@ -107,8 +107,9 @@ class PushSenderTest {
 				.isEqualTo("A spot opened up for you at Photo walk. Accept it before the offer runs out.");
 		assertThat(PushSender.text(Type.SPOT_CONFIRMED, title)).isEqualTo("You're confirmed for Photo walk.");
 		assertThat(PushSender.text(Type.EVENT_CANCELLED, title)).isEqualTo("Photo walk was cancelled.");
-		assertThat(PushSender.text(Type.EVENT_REMINDER, new NotificationPayload("Photo walk", null, Instant.now(),
-				"America/Chicago", null, null, null, null, null))).isEqualTo("Photo walk starts in about an hour.");
+		assertThat(PushSender.text(Type.EVENT_REMINDER, new NotificationPayload("Photo walk", null,
+				Instant.now().plus(Duration.ofMinutes(5)), "America/Chicago", null, null, null, null, null)))
+				.isEqualTo("Photo walk starts soon.");
 		assertThat(PushSender.text(Type.EVENT_CHANGED, changed(List.of(Change.LOCATION))))
 				.isEqualTo("Photo walk has a new location.");
 		assertThat(PushSender.text(Type.EVENT_CHANGED, changed(List.of(Change.START, Change.LOCATION))))

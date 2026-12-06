@@ -466,6 +466,19 @@ Context · Decision · Consequences · Trigger to revisit
     pushes go out with no row lock held, so inbox reads and blocks never wait on a push service. Rows nobody received
     become `FAILED`; rows only a 429 held back, and a batch interrupted at shutdown, go back to `PENDING`. A task that
     dies mid-send leaves its batch `SENT` without a push; the inbox still has every notification.
+  - **The sender's bounds (#235).** The scheduled jobs share one scheduler thread, so a slow push service mustn't hold
+    up the offer expiry and the reminders. Each send is bounded by a 10-second timeout from the request to the end of
+    the response's body: `HttpRequest.timeout` alone stops at the headers, so a push service that sends them and
+    stalls would hold the thread until a restart. A run claims batches for 30 seconds and cuts off what's still in
+    flight 10 seconds after that; those rows go back to `PENDING`, as at shutdown. At most 50 sends are in flight at
+    once in a batch, so a batch never opens more streams to one push service than it allows. A batch interrupted at
+    shutdown clears the interrupt while it writes its rows back and restores it after, because the scheduler runs on
+    virtual threads and an interrupted virtual thread can't use its database connection.
+  - **A push lives only while it's true (#235).** Its `TTL` at the push service is the shorter of 6 hours and the time
+    left: until `offerExpiresAt` for `SPOT_OFFERED`, and until `startsAt` for `EVENT_REMINDER`. A row whose moment has
+    passed when it's sent isn't sent and ends `FAILED`; the inbox still has it. The reminder's push says the event
+    "starts soon", never a time left: a reminder can go out minutes before the start (a late joiner, or a meetup made
+    shortly ahead), and can arrive later than it was sent.
   - **#68** runs `npm run gen:api` and sends `confirmWindowMinutes` from the event form. After #68 the field could
     become required; that's a later contract change, not part of M4.
 - **Consequences:** a freed spot waits for someone who wants it instead of going to someone who may not have noticed,
