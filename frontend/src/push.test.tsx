@@ -400,6 +400,20 @@ describe('once per load, after /api/me answers', () => {
 });
 
 describe('a notification tapped while the app is open', () => {
+  it('moves a page outside the sign-in gate too, such as Not found', async () => {
+    pushBrowser();
+    pushApi();
+    const router = renderApp('/no-such-page');
+    await screen.findByRole('main');
+
+    act(() => {
+      navigator.serviceWorker.dispatchEvent(
+        new MessageEvent('message', { data: { type: 'NOTIFICATION_CLICK', url: '/inbox' } }),
+      );
+    });
+    await waitFor(() => expect(router.state.location.pathname).toBe('/inbox'));
+  });
+
   // event-form.test.tsx checks that a half-filled form asks first.
   it('goes to its address inside the app, and only to a path on this origin', async () => {
     pushBrowser({ permission: 'granted' });

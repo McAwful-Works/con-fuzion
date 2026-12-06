@@ -12,6 +12,12 @@ const keyKey = ['push', 'key'] as const;
 export const subscriptionKey = ['push', 'subscription'] as const;
 
 /**
+ * The load's sync and sign-out run one after the other: a sync that replaced an old-key subscription
+ * after sign-out dropped it would leave a live one behind for the person who just left.
+ */
+export const pushScope = { id: 'push' };
+
+/**
  * The server's VAPID public key. A 404 means the server has no keys (D-014 rule 14) and a 501 is the
  * endpoint before the sender exists; both mean "push isn't offered here", which is `null`, not an error.
  */

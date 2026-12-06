@@ -5,6 +5,7 @@ import { meKey, type Me } from '../../api/me';
 import {
   dropSubscription,
   pushKeyQuery,
+  pushScope,
   saveSubscription,
   setPushEnabled,
   subscriptionKey,
@@ -61,13 +62,16 @@ export function useTurnPushOff() {
 
 /**
  * Once per load and person, after `/me` answers: `syncSubscription`. Offline it waits for the next load,
- * since a cached `/me` may be days old. It never asks for permission.
+ * since a cached `/me` may be days old. (On a connection slower than the worker's 5 seconds, `/me` can still
+ * be the cached copy; at worst that removes a subscription, and the switch then offers "Turn on push".)
+ * It never asks for permission.
  */
 export function useSyncPush(me: Me | undefined) {
   const queryClient = useQueryClient();
   const synced = useRef<string | null>(null);
   const { mutate } = useMutation({
     mutationKey: syncKey,
+    scope: pushScope,
     mutationFn: (pushEnabled: boolean) =>
       syncSubscription(pushEnabled, () => queryClient.fetchQuery(pushKeyQuery)),
     onSettled: () => queryClient.invalidateQueries({ queryKey: subscriptionKey }),

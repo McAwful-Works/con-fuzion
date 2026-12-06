@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef } from 'react';
 import { api, type ContractPath } from './client';
 import { endOfflineSession, forgetOtherUsersCache } from './offlineCache';
-import { dropSubscriptionBeforeSignOut, subscriptionKey } from './push';
+import { dropSubscriptionBeforeSignOut, pushScope, subscriptionKey } from './push';
 import type { components } from './schema';
 
 type Schemas = components['schemas'];
@@ -128,6 +128,7 @@ export function useSetAllGuildsDiscoverable() {
 export function useSignOut(everywhere: boolean) {
   const queryClient = useQueryClient();
   return useMutation({
+    scope: pushScope,
     mutationFn: async () => {
       // Offline the sign-out can't reach the server, so the person stays signed in: don't drop this browser's
       // push subscription for a session that goes on. `ErrorState` words a non-`ApiError` offline as such.
