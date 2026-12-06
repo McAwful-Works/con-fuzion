@@ -19,7 +19,7 @@ export function useHasEnded(event: Pick<Event, 'startsAt' | 'endsAt'> | undefine
   return event !== undefined && now >= endTime(event);
 }
 
-interface Reload {
+export interface Reload {
   data?: Pick<Event, 'status'>;
   dataUpdatedAt: number;
   errorUpdatedAt: number;

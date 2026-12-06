@@ -161,6 +161,18 @@ describe('a failed refetch', () => {
     },
   );
 
+  it('loads a host’s own event page once on a cold load', async () => {
+    const calls = serve(({ path }) =>
+      path === `/api/events/${mine.id}` ? envelope('EVENT', mine) : undefined,
+    );
+    renderApp(`/events/${mine.id}`);
+    await screen.findByRole('region', { name: 'Host actions' });
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+
+    const loads = calls.filter((c) => c.method === 'GET' && c.path === `/api/events/${mine.id}`);
+    expect(loads).toHaveLength(1);
+  });
+
   it.each([400, 404])('still says the event isn’t there after a %d', async (status) => {
     const queryClient = createQueryClient();
     serve(({ path }) => (path === `/api/events/${walk.id}` ? envelope('EVENT', walk) : undefined));
@@ -264,6 +276,40 @@ describe('the edit form', () => {
     await waitFor(() => expect(calls.some((c) => c.method === 'PATCH')).toBe(true));
     const sent = calls.find((c) => c.method === 'PATCH')!.body as Schemas['EventRequest'];
     expect(sent).toMatchObject({ title: 'Renamed elsewhere', location: 'Room 12', capacity: 30 });
+  });
+
+  it('opens from the saved copy after the bound when the refresh hangs, and isn’t refilled by it', async () => {
+    // The bound is 5 seconds; keep the test short.
+    const wait = globalThis.setTimeout;
+    vi.spyOn(globalThis, 'setTimeout').mockImplementation(((
+      handler: TimerHandler,
+      ms?: number,
+      ...args: unknown[]
+    ) => wait(handler, ms === 5_000 ? 50 : ms, ...args)) as typeof setTimeout);
+    let load = () => {};
+    const held = new Promise<void>((resolve) => (load = resolve));
+    const calls = openEdit(() => envelope('EVENT', changed));
+    const answer = globalThis.fetch;
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input) === `/api/events/${mine.id}` && (init?.method ?? 'GET') === 'GET') {
+        await held;
+      }
+      return answer(input, init);
+    });
+
+    // Not at once: the refresh may still arrive.
+    await act(() => new Promise((resolve) => wait(resolve, 10)));
+    expect(screen.queryByLabelText('Title')).toBeNull();
+
+    expect(await screen.findByLabelText('Title')).toHaveValue(mine.title);
+    expect(screen.getByText(NOTE)).toBeInTheDocument();
+
+    // The refresh that arrives after that doesn't refill the form.
+    fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Typed' } });
+    load();
+    await waitFor(() => expect(calls.some((c) => c.path === `/api/events/${mine.id}`)).toBe(true));
+    await act(() => new Promise((resolve) => wait(resolve, 20)));
+    expect(screen.getByLabelText('Title')).toHaveValue('Typed');
   });
 
   it.each(failures)('opens from the saved copy and says so, after %s', async (_, failure) => {

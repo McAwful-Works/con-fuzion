@@ -14,6 +14,9 @@ export function EventEdit() {
   return <EditPage key={eventId} eventId={eventId} />;
 }
 
+/** How long the edit form waits for the fresh copy of the event before opening from the saved one. */
+const FRESH_COPY_WAIT_MS = 5_000;
+
 /** How far down each visit to an edit form was, by history entry. */
 const scrolledTo = new Map<string, number>();
 
@@ -47,7 +50,16 @@ function EditPage({ eventId }: { eventId: string }) {
   // form opens, which it then stays: whether it's filled from what was saved before.
   const [opened, setOpened] = useState<{ stale: boolean } | null>(null);
   const waiting = !event.isFetchedAfterMount && event.fetchStatus === 'fetching';
-  if (!opened && event.data && !waiting) {
+  // A connection that is up but doesn't answer would keep it waiting for minutes: after this long it
+  // opens from the saved copy, with the same note as when the refresh fails.
+  const [tired, setTired] = useState(false);
+  const holding = waiting && !opened && event.data !== undefined;
+  useEffect(() => {
+    if (!holding) return;
+    const timer = setTimeout(() => setTired(true), FRESH_COPY_WAIT_MS);
+    return () => clearTimeout(timer);
+  }, [holding]);
+  if (!opened && event.data && (!waiting || tired)) {
     // Offline the request waits instead (`paused`), and the form opens from what's saved.
     setOpened({ stale: !event.isFetchedAfterMount || event.isError });
   }
