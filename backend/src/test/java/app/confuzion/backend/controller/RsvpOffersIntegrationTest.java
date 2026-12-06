@@ -394,8 +394,8 @@ class RsvpOffersIntegrationTest {
 	/**
 	 * Tests that a raise that promotes 50 people takes as many statements as one
 	 * that promotes one person, so their notifications are written in one
-	 * statement, and that each of them still gets its own {@code SPOT_OFFERED}
-	 * with their deadline, then {@code SPOT_CONFIRMED} when the capacity becomes
+	 * statement, and that each of them still gets its own {@code SPOT_OFFERED} with
+	 * their deadline, then {@code SPOT_CONFIRMED} when the capacity becomes
 	 * unlimited, queued for push only with push on and a subscription.
 	 */
 	@Test
@@ -417,8 +417,9 @@ class RsvpOffersIntegrationTest {
 		for (var guest : waitlisted) {
 			assertThat(fixtures.rsvpStatus(many.id(), guest)).isEqualTo("OFFERED");
 			assertThat(notifications(guest)).containsExactly("SPOT_OFFERED");
-			assertThat(jdbcTemplate.queryForList("SELECT jsonb_object_keys(payload) FROM notification WHERE user_id = ?",
-					String.class, guest)).containsExactlyInAnyOrder("eventTitle", "offerExpiresAt");
+			assertThat(jdbcTemplate.queryForList(
+					"SELECT jsonb_object_keys(payload) FROM notification WHERE user_id = ?", String.class, guest))
+					.containsExactlyInAnyOrder("eventTitle", "offerExpiresAt");
 			assertThat(jdbcTemplate.queryForObject(
 					"SELECT CAST(payload->>'offerExpiresAt' AS timestamptz) FROM notification WHERE user_id = ?",
 					Timestamp.class, guest).toInstant()).isEqualTo(offerExpiresAt(many, guest));
@@ -431,8 +432,8 @@ class RsvpOffersIntegrationTest {
 			assertThat(jdbcTemplate.queryForObject(
 					"SELECT payload::text FROM notification WHERE user_id = ? AND type = 'SPOT_CONFIRMED'",
 					String.class, guest)).isEqualTo("{\"eventTitle\": \"Seeded\"}");
-			assertThat(jdbcTemplate.queryForList("SELECT push_status FROM notification WHERE user_id = ?",
-					String.class, guest)).containsOnly(guest.equals(pushed) ? "PENDING" : "NONE");
+			assertThat(jdbcTemplate.queryForList("SELECT push_status FROM notification WHERE user_id = ?", String.class,
+					guest)).containsOnly(guest.equals(pushed) ? "PENDING" : "NONE");
 		}
 		assertThat(notifications(alone)).containsExactly("SPOT_OFFERED", "SPOT_CONFIRMED");
 	}

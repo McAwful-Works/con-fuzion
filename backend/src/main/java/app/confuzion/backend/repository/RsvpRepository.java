@@ -406,14 +406,12 @@ public class RsvpRepository {
 	 * @param promoted who moved up
 	 */
 	private void notifyPromoted(long eventId, List<Promoted> promoted) {
-		notificationRepository.insertEach(eventId, promoted.stream()
-				.map(person -> person.offerExpiresAt() != null
-						? new NotificationRepository.Recipient(person.userId(), NotificationResponse.Type.SPOT_OFFERED,
-								new NotificationPayload(person.eventTitle(), person.offerExpiresAt(), null, null, null,
-										null, null, null, null))
-						: new NotificationRepository.Recipient(person.userId(),
-								NotificationResponse.Type.SPOT_CONFIRMED, new NotificationPayload(person.eventTitle(),
-										null, null, null, null, null, null, null, null)))
+		notificationRepository.insertEach(eventId, promoted.stream().map(person -> person.offerExpiresAt() != null
+				? new NotificationRepository.Recipient(person.userId(), NotificationResponse.Type.SPOT_OFFERED,
+						new NotificationPayload(person.eventTitle(), person.offerExpiresAt(), null, null, null, null,
+								null, null, null))
+				: new NotificationRepository.Recipient(person.userId(), NotificationResponse.Type.SPOT_CONFIRMED,
+						new NotificationPayload(person.eventTitle(), null, null, null, null, null, null, null, null)))
 				.toList());
 	}
 

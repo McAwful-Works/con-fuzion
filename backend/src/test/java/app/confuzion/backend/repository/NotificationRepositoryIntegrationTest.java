@@ -49,7 +49,8 @@ import app.confuzion.backend.model.record.NotificationResponse.Type;
 /**
  * Tests {@link NotificationRepository#insert} against Postgres: the row it
  * writes, a payload with only the type's own fields, and whether it is queued
- * for push.
+ * for push. Also tests that {@link NotificationRepository#markRead} and
+ * {@link PushRepository#markPushStatus} can't deadlock on the same rows.
  *
  * @author mcawful
  */
@@ -81,7 +82,8 @@ class NotificationRepositoryIntegrationTest {
 	 * Tests that marking a user's notifications read and setting their push status
 	 * from the push sender, run against each other again and again on the same
 	 * rows, never deadlock: both lock the rows in ID order. Each runs in its own
-	 * transaction, as in the app, so the rows it writes are committed.
+	 * transaction, as in the app, so the rows it writes are committed, and deleted
+	 * at the end.
 	 */
 	@Test
 	@Transactional(propagation = Propagation.NOT_SUPPORTED)
@@ -109,10 +111,13 @@ class NotificationRepositoryIntegrationTest {
 				assertThat(read.get(30, TimeUnit.SECONDS)).as("round %d", round).isEqualTo(500);
 				assertThat(push.get(30, TimeUnit.SECONDS)).as("round %d", round).isEqualTo(500);
 			}
+			assertThat(jdbcTemplate.queryForObject(
+					"SELECT count(*) FROM notification WHERE user_id = ? AND (read_at IS NULL OR push_status <> 'FAILED')",
+					Integer.class, userId)).isZero();
+		} finally {
+			jdbcTemplate.update("DELETE FROM notification WHERE user_id = ?", userId);
+			jdbcTemplate.update("DELETE FROM app_user WHERE id = ?", userId);
 		}
-		assertThat(jdbcTemplate.queryForObject(
-				"SELECT count(*) FROM notification WHERE user_id = ? AND (read_at IS NULL OR push_status <> 'FAILED')",
-				Integer.class, userId)).isZero();
 	}
 
 	/**

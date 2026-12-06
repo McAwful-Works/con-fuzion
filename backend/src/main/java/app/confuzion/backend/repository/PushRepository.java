@@ -196,8 +196,8 @@ public class PushRepository {
 	}
 
 	/**
-	 * Sets the {@code push_status} of some notifications. The rows are locked in
-	 * ID order before they're updated, the order
+	 * Sets the {@code push_status} of some notifications. The rows are locked in ID
+	 * order before they're updated, the order
 	 * {@link NotificationRepository#markRead} takes too, so the two can't deadlock
 	 * on one person's rows, whichever plan the database picks.
 	 *

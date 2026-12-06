@@ -101,10 +101,10 @@ public class NotificationService {
 	 * The event row is locked first, so this can't interleave with a cancel, an
 	 * edit or a block: an event that has been cancelled, has started or isn't
 	 * within the lead time any more gets nothing. An event another transaction
-	 * holds locked gets nothing yet: this returns at once, and the next run
-	 * reminds it. A person who already has a
-	 * reminder for the event, from this task or another, is skipped by the unique
-	 * key, so concurrent runs add each reminder once.
+	 * holds locked gets nothing yet: this returns at once, and the next run reminds
+	 * it. A person who already has a reminder for the event, from this task or
+	 * another, is skipped by the unique key, so concurrent runs add each reminder
+	 * once.
 	 *
 	 * @param eventId the event's internal ID
 	 * @return how many reminders were written

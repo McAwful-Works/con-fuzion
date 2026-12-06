@@ -122,13 +122,12 @@ public class NotificationRepository {
 					JOIN app_user u ON u.id = r.user_id
 				ORDER BY r.n""").param("eventId", eventId)
 				.param("userIds",
-						new SqlArrayValue("uuid", (Object[]) recipients.stream().map(Recipient::userId).toArray(UUID[]::new)))
-				.param("types",
-						new SqlArrayValue("text", (Object[]) recipients.stream().map(r -> r.type().name()).toArray(String[]::new)))
-				.param("payloads",
-						new SqlArrayValue("text",
-								(Object[]) recipients.stream().map(r -> jsonMapper.writeValueAsString(r.payload()))
-										.toArray(String[]::new)))
+						new SqlArrayValue("uuid",
+								(Object[]) recipients.stream().map(Recipient::userId).toArray(UUID[]::new)))
+				.param("types", new SqlArrayValue("text",
+						(Object[]) recipients.stream().map(r -> r.type().name()).toArray(String[]::new)))
+				.param("payloads", new SqlArrayValue("text", (Object[]) recipients.stream()
+						.map(r -> jsonMapper.writeValueAsString(r.payload())).toArray(String[]::new)))
 				.update();
 	}
 
