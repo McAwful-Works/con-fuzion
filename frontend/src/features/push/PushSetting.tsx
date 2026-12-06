@@ -3,7 +3,7 @@ import { useHasSubscription, usePushKey } from '../../api/push';
 import { ErrorState } from '../../components/ErrorState';
 import { AddToHomeScreenSteps } from './AddToHomeScreenSteps';
 import { pushSupport, subscribeFromTap } from './browserPush';
-import { useTurnPushOff, useTurnPushOn } from './usePush';
+import { useSyncingPush, useTurnPushOff, useTurnPushOn } from './usePush';
 
 /**
  * What the push setting can do here, from the browser and the server alone: it is `null` while the
@@ -24,6 +24,7 @@ export function usePushAvailability() {
 export function PushSetting() {
   const { support, key } = usePushAvailability();
   const me = useMe();
+  const syncing = useSyncingPush();
 
   if (support === 'unsupported') {
     return (
@@ -42,7 +43,8 @@ export function PushSetting() {
     );
   }
   if (key.isError) return <ErrorState error={key.error} onRetry={() => void key.refetch()} />;
-  if (key.isPending || !me.data) return <p className="text-ink-muted text-sm">Checking…</p>;
+  if (key.isPending || !me.data || syncing)
+    return <p className="text-ink-muted text-sm">Checking…</p>;
   if (key.data === null) {
     return (
       <Note>Push notifications aren’t set up on this server. Your inbox still has everything.</Note>

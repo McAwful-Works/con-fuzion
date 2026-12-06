@@ -6,7 +6,7 @@ import { ErrorState } from '../../components/ErrorState';
 import { SideCard } from '../discover/SideCards';
 import { subscribeFromTap } from './browserPush';
 import { usePushAvailability } from './PushSetting';
-import { useTurnPushOn, type TurnOnResult } from './usePush';
+import { useSyncingPush, useTurnPushOn, type TurnOnResult } from './usePush';
 
 const OUTCOME: Record<TurnOnResult, string> = {
   on: 'Notifications are on for this device.',
@@ -24,6 +24,7 @@ export function NudgeCard() {
   const me = useMe();
   const subscribed = useHasSubscription(Boolean(key.data));
   const turnOn = useTurnPushOn();
+  const syncing = useSyncingPush();
   const answer = useRef<HTMLParagraphElement>(null);
   // The button pressed is gone or disabled by now; don't drop the keyboard to the top of the page.
   useEffect(() => {
@@ -31,7 +32,7 @@ export function NudgeCard() {
   }, [turnOn.data]);
 
   const publicKey = key.data;
-  if (!publicKey || !me.data || subscribed.data === undefined) return null;
+  if (!publicKey || !me.data || subscribed.data === undefined || syncing) return null;
   const on = turnOn.data === 'on';
   // Having just turned it on here, say so rather than vanish.
   if (!on && me.data.pushEnabled && subscribed.data) return null;

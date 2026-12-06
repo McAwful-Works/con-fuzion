@@ -1,12 +1,19 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { meKey } from '../../api/me';
+import { useIsMutating, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useEffect, useRef } from 'react';
+import { useNavigate } from 'react-router';
+import { meKey, type Me } from '../../api/me';
 import {
   dropSubscription,
+  pushKeyQuery,
+  pushScope,
   saveSubscription,
   setPushEnabled,
   subscriptionKey,
+  syncSubscription,
 } from '../../api/push';
-import { subscribeFromTap } from './browserPush';
+import { pushSupport, subscribeFromTap } from './browserPush';
+
+const syncKey = ['push', 'sync'] as const;
 
 export type TurnOnResult = 'on' | 'denied' | 'dismissed';
 
@@ -51,4 +58,55 @@ export function useTurnPushOff() {
     onSettled: () => queryClient.invalidateQueries({ queryKey: subscriptionKey }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: meKey }),
   });
+}
+
+/**
+ * Once per load and person, after `/me` answers: `syncSubscription`. Offline it waits for the next load,
+ * since a cached `/me` may be days old. (On a connection slower than the worker's 5 seconds, `/me` can still
+ * be the cached copy; at worst that removes a subscription, and the switch then offers "Turn on push".)
+ * It never asks for permission.
+ */
+export function useSyncPush(me: Me | undefined) {
+  const queryClient = useQueryClient();
+  const synced = useRef<string | null>(null);
+  const { mutate } = useMutation({
+    mutationKey: syncKey,
+    scope: pushScope,
+    mutationFn: (pushEnabled: boolean) =>
+      syncSubscription(pushEnabled, () => queryClient.fetchQuery(pushKeyQuery)),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: subscriptionKey }),
+  });
+
+  useEffect(() => {
+    if (!me || synced.current === me.id) return;
+    synced.current = me.id;
+    if (pushSupport() === 'ok' && navigator.onLine) mutate(me.pushEnabled);
+  }, [me, mutate]);
+}
+
+/** True while `useSyncPush` runs: what the browser holds may be about to change, so wait before showing it. */
+export function useSyncingPush(): boolean {
+  return useIsMutating({ mutationKey: syncKey }) > 0;
+}
+
+const SAME_ORIGIN_PATH = /^\/(?![/\\])/;
+
+/**
+ * A notification tapped while the app is open: the service worker (public/push-sw.js) hands its address to
+ * the window, which goes there inside the app, so a half-filled form asks before it's left.
+ */
+export function useNotificationClicks() {
+  const navigate = useNavigate();
+  useEffect(() => {
+    if (!('serviceWorker' in navigator)) return;
+    const worker = navigator.serviceWorker;
+    const open = (event: MessageEvent<unknown>) => {
+      const data = event.data as { type?: unknown; url?: unknown } | null;
+      if (data?.type !== 'NOTIFICATION_CLICK' || typeof data.url !== 'string') return;
+      // Only a path on this origin, like the worker itself checks.
+      if (SAME_ORIGIN_PATH.test(data.url)) void navigate(data.url);
+    };
+    worker.addEventListener('message', open);
+    return () => worker.removeEventListener('message', open);
+  }, [navigate]);
 }

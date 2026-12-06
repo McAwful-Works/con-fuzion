@@ -20,7 +20,10 @@ function pushBrowser() {
   const registration = { pushManager: { getSubscription: async () => null } };
   Object.defineProperty(navigator, 'serviceWorker', {
     configurable: true,
-    value: { ready: Promise.resolve(registration), getRegistration: async () => registration },
+    value: Object.assign(new EventTarget(), {
+      ready: Promise.resolve(registration),
+      getRegistration: async () => registration,
+    }),
   });
   vi.stubGlobal('PushManager', class {});
   vi.stubGlobal(

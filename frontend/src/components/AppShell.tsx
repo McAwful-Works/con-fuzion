@@ -6,6 +6,7 @@ import { useUnavailable } from '../api/maintenance';
 import { useUnreadCount } from '../api/notifications';
 import { MaintenancePage } from '../features/maintenance/MaintenancePage';
 import { useSetupVisit } from '../features/onboarding/useSetupVisit';
+import { useNotificationClicks } from '../features/push/usePush';
 import { useOnline } from '../features/rsvp/useOnline';
 import type { ShellPage } from './shell/page';
 import { Sidebar } from './shell/Sidebar';
@@ -35,6 +36,8 @@ function useShellPage(moderator: boolean) {
 export function AppShell() {
   const me = useMe();
   const user = me.data;
+  // Here, not in RequireAuth: a tapped notification moves every page, a signed-out or failed one too.
+  useNotificationClicks();
   const online = useOnline();
   const unavailable = useUnavailable();
   const [mfaDismissed, setMfaDismissed] = useState(false);
