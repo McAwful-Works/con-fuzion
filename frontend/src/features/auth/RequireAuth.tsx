@@ -3,12 +3,15 @@ import { ApiError } from '../../api/client';
 import { useMe, useSyncTimeZone } from '../../api/me';
 import { ErrorState } from '../../components/ErrorState';
 import { Skeleton } from '../../components/Skeleton';
+import { useNotificationClicks, useSyncPush } from '../push/usePush';
 import { invitePath, pendingInvite } from '../social/pendingInvite';
 
 /** Layout route for every signed-in screen. A 401 from `GET /api/me` goes to the landing page. */
 export function RequireAuth() {
   const me = useMe();
   useSyncTimeZone(me.data);
+  useSyncPush(me.data);
+  useNotificationClicks();
   const { pathname } = useLocation();
 
   if (me.error instanceof ApiError && me.error.status === 401) {

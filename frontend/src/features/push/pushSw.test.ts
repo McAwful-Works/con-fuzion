@@ -31,7 +31,7 @@ function loadWorker(windows: Array<Record<string, unknown>> = []) {
     await Promise.all(waits);
     return showNotification.mock.lastCall as unknown as [
       string,
-      { body: string; tag: string; data: { url: string } },
+      { body: string; tag: string; renotify: boolean; data: { url: string } },
     ];
   }
 
@@ -60,6 +60,8 @@ describe('the service worker push handler', () => {
     expect(title).toBe('Con-Fuzion');
     expect(options.body).toBe('You were offered a spot in Cosplay photo walk.');
     expect(options.tag).toBe(`SPOT_OFFERED:${EVENT_ID}`);
+    // A second offer for the same meetup replaces the first in the tray, and still alerts.
+    expect(options.renotify).toBe(true);
     expect(options.data.url).toBe(`/events/${EVENT_ID}`);
   });
 
@@ -134,12 +136,21 @@ describe('the service worker push handler', () => {
     expect(worker.openWindow).toHaveBeenCalledWith(`/events/${EVENT_ID}`);
   });
 
-  it('focuses and points an open tab at the event on click', async () => {
-    const tab = { focus: vi.fn(async () => tab), navigate: vi.fn(async () => tab) };
+  it('focuses an open tab and hands it the address, so the app asks before leaving a form', async () => {
+    const tab = {
+      focus: vi.fn(async () => tab),
+      navigate: vi.fn(async () => tab),
+      postMessage: vi.fn(),
+    };
     const worker = loadWorker([tab]);
     await worker.click({ url: `/events/${EVENT_ID}` });
     expect(tab.focus).toHaveBeenCalled();
-    expect(tab.navigate).toHaveBeenCalledWith(`/events/${EVENT_ID}`);
+    expect(tab.postMessage).toHaveBeenCalledWith({
+      type: 'NOTIFICATION_CLICK',
+      url: `/events/${EVENT_ID}`,
+    });
+    // Navigating the tab from the worker would drop a half-filled form without asking.
+    expect(tab.navigate).not.toHaveBeenCalled();
     expect(worker.openWindow).not.toHaveBeenCalled();
   });
 

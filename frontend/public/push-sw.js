@@ -12,8 +12,9 @@
 //   receives a silent push.
 // - The text comes from the payload alone, and a payload never holds a location or a name (rule 8). It is
 //   user text (an event title), and showNotification renders it as plain text.
-// - A click focuses an open tab or opens the event. The URL is built here from a validated event ID, never
-//   taken from the payload.
+// - A click focuses an open tab, which goes to the event inside the app (so a half-filled form asks before
+//   it's left), or opens a window there. The URL is built here from a validated event ID, never taken from
+//   the payload.
 
 /* global self, clients */
 
@@ -39,7 +40,8 @@ function describePush(data) {
   return {
     title: 'Con-Fuzion',
     body: text.slice(0, MAX_TEXT) || FALLBACK_BODY,
-    // One notification per kind of news about an event, so a newer one of the same kind replaces it.
+    // One notification per kind of news about an event, so a newer one of the same kind replaces it, and
+    // alerts again (`renotify`): a second offer must not arrive silently.
     tag: `${typeof data.type === 'string' ? data.type : 'push'}:${eventId ?? 'none'}`,
     url: eventId ? `/events/${eventId}` : '/inbox',
   };
@@ -48,7 +50,9 @@ function describePush(data) {
 self.addEventListener('push', (event) => {
   const { title, body, tag, url } = describePush(readPayload(event));
   // The notification is shown whatever the payload held: waitUntil keeps the worker alive until it is.
-  event.waitUntil(self.registration.showNotification(title, { body, tag, data: { url } }));
+  event.waitUntil(
+    self.registration.showNotification(title, { body, tag, renotify: true, data: { url } }),
+  );
 });
 
 self.addEventListener('notificationclick', (event) => {
@@ -69,11 +73,9 @@ async function openOrFocus(url) {
       await clients.openWindow(url);
       return;
     }
-    try {
-      if ('navigate' in existing) await existing.navigate(url);
-    } catch {
-      // Not every browser lets a worker navigate a tab; the tab stays where it was, now focused.
-    }
+    // The app navigates itself (useNotificationClicks): navigating the tab from here would drop a half-filled
+    // form without asking.
+    existing.postMessage({ type: 'NOTIFICATION_CLICK', url });
     return;
   }
   await clients.openWindow(url);

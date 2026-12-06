@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { decodeKey, pushSupport } from './features/push/browserPush';
 import {
@@ -22,11 +22,16 @@ const PUBLIC_KEY = btoa(String.fromCharCode(...KEY_BYTES))
   .replace(/=+$/, '');
 
 const ENDPOINT = 'https://fcm.googleapis.com/fcm/send/abc123';
+const OLD_ENDPOINT = 'https://fcm.googleapis.com/fcm/send/old456';
 
-function fakeSubscription() {
+/** A server key the server has since replaced. */
+const OLD_KEY_BYTES = Uint8Array.from({ length: 65 }, (_, i) => (i * 3 + 1) % 256);
+
+function fakeSubscription(endpoint = ENDPOINT, keyBytes = KEY_BYTES) {
   return {
-    endpoint: ENDPOINT,
-    toJSON: () => ({ endpoint: ENDPOINT, keys: { p256dh: 'p256dh-key', auth: 'auth-key' } }),
+    endpoint,
+    options: { applicationServerKey: keyBytes.buffer },
+    toJSON: () => ({ endpoint, keys: { p256dh: 'p256dh-key', auth: 'auth-key' } }),
     unsubscribe: vi.fn(async () => true),
   };
 }
@@ -36,12 +41,29 @@ function fakeSubscription() {
  * `requestPermission` and `subscribe` are the two calls that must only run from a tap.
  */
 function pushBrowser(
-  options: { permission?: NotificationPermission; subscribed?: boolean; answer?: string } = {},
+  options: {
+    permission?: NotificationPermission;
+    subscribed?: boolean;
+    answer?: string;
+    /** The subscription held was made with the server's older key. */
+    oldKey?: boolean;
+    /** `subscribe` needs a tap, as in Safari. */
+    needsTap?: boolean;
+  } = {},
 ) {
   const subscription = fakeSubscription();
+  const old = fakeSubscription(OLD_ENDPOINT, OLD_KEY_BYTES);
   let current: ReturnType<typeof fakeSubscription> | null = options.subscribed
-    ? subscription
+    ? options.oldKey
+      ? old
+      : subscription
     : null;
+  for (const held of [subscription, old]) {
+    held.unsubscribe.mockImplementation(async () => {
+      if (current === held) current = null;
+      return true;
+    });
+  }
   const requestPermission = vi.fn(async () => {
     const answer = (options.answer ?? 'granted') as NotificationPermission;
     NotificationStub.permission = answer;
@@ -54,6 +76,9 @@ function pushBrowser(
   const pushManager = {
     getSubscription: vi.fn(async () => current),
     subscribe: vi.fn(async () => {
+      // The browser refuses a new key while a subscription with another one exists.
+      if (current && current !== subscription) throw new DOMException('', 'InvalidStateError');
+      if (options.needsTap) throw new DOMException('', 'NotAllowedError');
       current = subscription;
       return subscription;
     }),
@@ -61,14 +86,14 @@ function pushBrowser(
   const registration = { pushManager };
   Object.defineProperty(navigator, 'serviceWorker', {
     configurable: true,
-    value: {
+    value: Object.assign(new EventTarget(), {
       ready: Promise.resolve(registration),
       getRegistration: async () => registration,
-    },
+    }),
   });
   vi.stubGlobal('PushManager', class {});
   vi.stubGlobal('Notification', NotificationStub);
-  return { requestPermission, pushManager, subscription };
+  return { requestPermission, pushManager, subscription, old, current: () => current };
 }
 
 function setUserAgent(userAgent: string) {
@@ -237,10 +262,163 @@ describe('push on a capable browser', () => {
     );
     const writes = calls.filter((c) => c.method !== 'GET');
     expect(writes.map((c) => `${c.method} ${c.path}`)).toEqual([
+      // Sent again when the page loaded.
+      'POST /api/push/subscriptions',
       'DELETE /api/push/subscriptions',
       'PATCH /api/me',
     ]);
-    expect(writes[0]!.body).toEqual({ endpoint: ENDPOINT });
+    expect(writes[1]!.body).toEqual({ endpoint: ENDPOINT });
+  });
+});
+
+const writesOf = (calls: RecordedCall[]) =>
+  calls.filter((c) => c.method !== 'GET').map((c) => `${c.method} ${c.path}`);
+
+describe('once per load, after /api/me answers', () => {
+  it('hands the subscription to the server again when push is on, so it’s this person’s', async () => {
+    const browser = pushBrowser({ permission: 'granted', subscribed: true });
+    const calls = pushApi(undefined, undefined, true);
+
+    renderApp('/settings');
+    await screen.findByRole('button', { name: 'Turn off push' });
+
+    const saves = calls.filter((c) => c.method === 'POST' && c.path === '/api/push/subscriptions');
+    expect(saves.map((c) => c.body)).toEqual([
+      { endpoint: ENDPOINT, keys: { p256dh: 'p256dh-key', auth: 'auth-key' } },
+    ]);
+    expect(writesOf(calls)).toEqual(['POST /api/push/subscriptions']);
+    expect(browser.subscription.unsubscribe).not.toHaveBeenCalled();
+  });
+
+  it('sends it once, not on every page', async () => {
+    pushBrowser({ permission: 'granted', subscribed: true });
+    const calls = pushApi(undefined, undefined, true);
+
+    const router = renderApp('/settings');
+    await screen.findByRole('button', { name: 'Turn off push' });
+    await router.navigate('/plans');
+    await router.navigate('/you');
+    await screen.findByRole('button', { name: 'Turn off push' });
+    expect(writesOf(calls)).toEqual(['POST /api/push/subscriptions']);
+  });
+
+  it('removes a subscription left in the browser when push is off for the person signed in', async () => {
+    const browser = pushBrowser({ permission: 'granted', subscribed: true });
+    const calls = pushApi();
+
+    renderApp('/settings');
+    await screen.findByRole('button', { name: 'Turn on push' });
+    await waitFor(() => expect(browser.current()).toBeNull());
+
+    expect(browser.subscription.unsubscribe).toHaveBeenCalled();
+    expect(writesOf(calls)).toEqual(['DELETE /api/push/subscriptions']);
+    expect(browser.requestPermission).not.toHaveBeenCalled();
+  });
+
+  it('removes it even when the server call fails', async () => {
+    const browser = pushBrowser({ permission: 'granted', subscribed: true });
+    pushApi(({ method, path }) =>
+      method === 'DELETE' && path === '/api/push/subscriptions'
+        ? jsonResponse(errorEnvelope, 500)
+        : undefined,
+    );
+
+    renderApp('/settings');
+    await waitFor(() => expect(browser.current()).toBeNull());
+    await screen.findByRole('button', { name: 'Turn on push' });
+  });
+
+  it('replaces a subscription made with an older server key, without a prompt', async () => {
+    const browser = pushBrowser({ permission: 'granted', subscribed: true, oldKey: true });
+    const calls = pushApi(undefined, undefined, true);
+
+    renderApp('/settings');
+    await screen.findByRole('button', { name: 'Turn off push' });
+
+    expect(browser.old.unsubscribe).toHaveBeenCalled();
+    expect(browser.current()).toBe(browser.subscription);
+    const [options] = browser.pushManager.subscribe.mock.calls[0] as unknown as [
+      { applicationServerKey: Uint8Array },
+    ];
+    expect(Array.from(options.applicationServerKey)).toEqual(Array.from(KEY_BYTES));
+    const writes = calls.filter((c) => c.method !== 'GET');
+    expect(writes.map((c) => `${c.method} ${c.path}`)).toEqual([
+      'DELETE /api/push/subscriptions',
+      'POST /api/push/subscriptions',
+    ]);
+    expect(writes[0]!.body).toEqual({ endpoint: OLD_ENDPOINT });
+    expect((writes[1]!.body as { endpoint: string }).endpoint).toBe(ENDPOINT);
+    expect(browser.requestPermission).not.toHaveBeenCalled();
+  });
+
+  it('offers “Turn on push” when replacing it needs a tap', async () => {
+    const browser = pushBrowser({
+      permission: 'granted',
+      subscribed: true,
+      oldKey: true,
+      needsTap: true,
+    });
+    const calls = pushApi(undefined, undefined, true);
+
+    renderApp('/settings');
+    await screen.findByRole('button', { name: 'Turn on push' });
+    expect(browser.current()).toBeNull();
+    expect(writesOf(calls)).toEqual(['DELETE /api/push/subscriptions']);
+  });
+
+  it('never subscribes again where the permission isn’t granted any more', async () => {
+    const browser = pushBrowser({ permission: 'default', subscribed: true, oldKey: true });
+    pushApi(undefined, undefined, true);
+
+    renderApp('/settings');
+    await screen.findByRole('button', { name: 'Turn on push' });
+    expect(browser.old.unsubscribe).toHaveBeenCalled();
+    expect(browser.pushManager.subscribe).not.toHaveBeenCalled();
+    expect(browser.requestPermission).not.toHaveBeenCalled();
+  });
+
+  it('does nothing offline, where /api/me may be days old', async () => {
+    const browser = pushBrowser({ permission: 'granted', subscribed: true });
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    const calls = pushApi();
+
+    renderApp('/settings');
+    await screen.findByRole('button', { name: 'Turn on push' });
+    expect(browser.subscription.unsubscribe).not.toHaveBeenCalled();
+    expect(writesOf(calls)).toEqual([]);
+  });
+
+  it('asks nothing of the browser or the server when it holds no subscription', async () => {
+    const browser = pushBrowser({ permission: 'granted' });
+    const calls = pushApi(undefined, undefined, true);
+
+    renderApp('/settings');
+    await screen.findByRole('button', { name: 'Turn on push' });
+    expect(browser.pushManager.subscribe).not.toHaveBeenCalled();
+    expect(writesOf(calls)).toEqual([]);
+  });
+});
+
+describe('a notification tapped while the app is open', () => {
+  // event-form.test.tsx checks that a half-filled form asks first.
+  it('goes to its address inside the app, and only to a path on this origin', async () => {
+    pushBrowser({ permission: 'granted' });
+    pushApi();
+    const router = renderApp('/settings');
+    await screen.findByRole('button', { name: 'Turn on push' });
+
+    const click = (data: unknown) =>
+      act(() => {
+        navigator.serviceWorker.dispatchEvent(new MessageEvent('message', { data }));
+      });
+    click({ type: 'NOTIFICATION_CLICK', url: '//evil.example' });
+    click({ type: 'NOTIFICATION_CLICK', url: 'https://evil.example/' });
+    click({ type: 'SOMETHING_ELSE', url: '/inbox' });
+    click(null);
+    expect(router.state.location.pathname).toBe('/you');
+
+    click({ type: 'NOTIFICATION_CLICK', url: '/inbox' });
+    await waitFor(() => expect(router.state.location.pathname).toBe('/inbox'));
   });
 });
 
@@ -290,45 +468,77 @@ describe('when push is not available', () => {
 describe('signing out', () => {
   it('removes this browser’s subscription before the logout request', async () => {
     const browser = pushBrowser({ permission: 'granted', subscribed: true });
-    const calls = pushApi(({ method, path }) =>
-      method === 'POST' && path === '/api/auth/logout' ? noContent() : undefined,
+    const calls = pushApi(
+      ({ method, path }) =>
+        method === 'POST' && path === '/api/auth/logout' ? noContent() : undefined,
+      undefined,
+      true,
     );
 
     const router = renderApp('/settings');
-    fireEvent.click(await screen.findByRole('button', { name: 'Sign out' }));
+    await screen.findByRole('button', { name: 'Turn off push' });
+    fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
 
     await waitFor(() => expect(router.state.location.pathname).toBe('/welcome'));
-    const writes = calls.filter((c) => c.method !== 'GET').map((c) => `${c.method} ${c.path}`);
-    expect(writes).toEqual(['DELETE /api/push/subscriptions', 'POST /api/auth/logout']);
+    expect(writesOf(calls)).toEqual([
+      'POST /api/push/subscriptions',
+      'DELETE /api/push/subscriptions',
+      'POST /api/auth/logout',
+    ]);
     expect(browser.subscription.unsubscribe).toHaveBeenCalled();
   });
 
   it('keeps this browser’s subscription when signing out offline, which keeps the session', async () => {
     const browser = pushBrowser({ permission: 'granted', subscribed: true });
-    const calls = pushApi();
+    const calls = pushApi(undefined, undefined, true);
 
     renderApp('/settings');
-    const signOut = await screen.findByRole('button', { name: 'Sign out' });
+    await screen.findByRole('button', { name: 'Turn off push' });
     vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
-    fireEvent.click(signOut);
+    fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
 
     expect(await screen.findByText('You’re offline. This needs a connection.')).toBeInTheDocument();
     expect(browser.subscription.unsubscribe).not.toHaveBeenCalled();
-    expect(calls.filter((c) => c.method !== 'GET')).toEqual([]);
+    expect(writesOf(calls)).toEqual(['POST /api/push/subscriptions']);
+    expect(screen.getByRole('button', { name: 'Turn off push' })).toBeInTheDocument();
+  });
+
+  it('shows push as off when the sign-out fails after the subscription was dropped', async () => {
+    pushBrowser({ permission: 'granted', subscribed: true });
+    pushApi(
+      ({ method, path }) =>
+        method === 'POST' && path === '/api/auth/logout'
+          ? jsonResponse(errorEnvelope, 500)
+          : undefined,
+      undefined,
+      true,
+    );
+
+    const router = renderApp('/settings');
+    await screen.findByRole('button', { name: 'Turn off push' });
+    fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+
+    expect(await screen.findByRole('button', { name: 'Turn on push' })).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe('/you');
   });
 
   it('still signs out when the subscription can’t be removed', async () => {
     pushBrowser({ permission: 'granted', subscribed: true });
-    const calls = pushApi(({ method, path }) => {
-      if (method === 'DELETE' && path === '/api/push/subscriptions') {
-        return jsonResponse(errorEnvelope, 500);
-      }
-      if (method === 'POST' && path === '/api/auth/logout-everywhere') return noContent();
-      return undefined;
-    });
+    const calls = pushApi(
+      ({ method, path }) => {
+        if (method === 'DELETE' && path === '/api/push/subscriptions') {
+          return jsonResponse(errorEnvelope, 500);
+        }
+        if (method === 'POST' && path === '/api/auth/logout-everywhere') return noContent();
+        return undefined;
+      },
+      undefined,
+      true,
+    );
 
     const router = renderApp('/settings');
-    fireEvent.click(await screen.findByRole('button', { name: 'Sign out everywhere' }));
+    await screen.findByRole('button', { name: 'Turn off push' });
+    fireEvent.click(screen.getByRole('button', { name: 'Sign out everywhere' }));
 
     await waitFor(() => expect(router.state.location.pathname).toBe('/welcome'));
     expect(calls.some((c) => c.path === '/api/auth/logout-everywhere')).toBe(true);
@@ -338,12 +548,12 @@ describe('signing out', () => {
     pushBrowser({ permission: 'granted', subscribed: true });
     Object.defineProperty(navigator, 'serviceWorker', {
       configurable: true,
-      value: {
+      value: Object.assign(new EventTarget(), {
         ready: new Promise(() => undefined),
         getRegistration: async () => {
           throw new Error('worker is updating');
         },
-      },
+      }),
     });
     const calls = pushApi(({ method, path }) =>
       method === 'POST' && path === '/api/auth/logout' ? noContent() : undefined,

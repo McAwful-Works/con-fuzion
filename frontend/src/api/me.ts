@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef } from 'react';
 import { api, type ContractPath } from './client';
 import { endOfflineSession, forgetOtherUsersCache } from './offlineCache';
-import { dropSubscriptionBeforeSignOut } from './push';
+import { dropSubscriptionBeforeSignOut, subscriptionKey } from './push';
 import type { components } from './schema';
 
 type Schemas = components['schemas'];
@@ -142,5 +142,7 @@ export function useSignOut(everywhere: boolean) {
       // The service worker keeps the last My plans response for offline use; it must not outlive the session.
       endOfflineSession();
     },
+    // The subscription may be gone though the session stays: show push as it now is, not as it was.
+    onError: () => queryClient.invalidateQueries({ queryKey: subscriptionKey }),
   });
 }

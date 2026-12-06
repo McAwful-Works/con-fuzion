@@ -61,3 +61,23 @@ export async function subscribeFromTap(
   });
   return { permission, subscription };
 }
+
+/**
+ * Subscribes with `publicKey` without a tap, to replace a subscription made with an older key. Only where
+ * the permission is already granted, so no prompt can appear. Null where the browser wants a tap for it.
+ */
+export async function subscribeWithoutTap(publicKey: string): Promise<PushSubscription | null> {
+  if (Notification.permission !== 'granted') return null;
+  const registration = await navigator.serviceWorker.getRegistration();
+  try {
+    return (
+      (await registration?.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: decodeKey(publicKey),
+      })) ?? null
+    );
+  } catch {
+    // Safari only subscribes from a user gesture.
+    return null;
+  }
+}

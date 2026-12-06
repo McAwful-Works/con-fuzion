@@ -460,6 +460,30 @@ describe('leaving the form', () => {
     expect(asks()).toBeInTheDocument();
   });
 
+  it('asks before a notification tapped while the app is open takes the page away', async () => {
+    // The service worker hands the tapped notification's address to the open window (public/push-sw.js).
+    const worker = new EventTarget();
+    Object.defineProperty(navigator, 'serviceWorker', { configurable: true, value: worker });
+    try {
+      const router = await open('/events/new');
+      fill('Title', 'Panel');
+      act(() => {
+        worker.dispatchEvent(
+          new MessageEvent('message', { data: { type: 'NOTIFICATION_CLICK', url: '/inbox' } }),
+        );
+      });
+
+      expect(
+        await screen.findByRole('alertdialog', { name: 'Leave without saving?' }),
+      ).toBeVisible();
+      click('Stay');
+      expect(router.state.location.pathname).toBe('/events/new');
+      expect(field('Title')).toHaveValue('Panel');
+    } finally {
+      delete (navigator as { serviceWorker?: unknown }).serviceWorker;
+    }
+  });
+
   it('stays when the dialog is closed with Escape', async () => {
     const router = await open('/events/new');
     fill('Title', 'Panel');
