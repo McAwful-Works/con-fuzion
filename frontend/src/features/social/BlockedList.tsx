@@ -25,7 +25,8 @@ export function BlockedList() {
       </div>
     );
   }
-  if (blocks.isError)
+  // Only with nothing loaded: a failed background refetch keeps the list.
+  if (!blocks.data)
     return <ErrorState error={blocks.error} onRetry={() => void blocks.refetch()} />;
   if (blocks.data.length === 0)
     return <p className="text-ink-muted">You haven’t blocked anyone.</p>;

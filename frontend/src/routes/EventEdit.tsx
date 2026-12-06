@@ -1,4 +1,5 @@
-import { Link, useParams } from 'react-router';
+import { useEffect, useLayoutEffect, useState } from 'react';
+import { Link, useLocation, useNavigationType, useParams } from 'react-router';
 import { ApiError } from '../api/client';
 import { useEvent, useUpdateEvent } from '../api/events';
 import { ErrorState } from '../components/ErrorState';
@@ -13,11 +14,44 @@ export function EventEdit() {
   return <EditPage key={eventId} eventId={eventId} />;
 }
 
+/** How far down each visit to an edit form was, by history entry. */
+const scrolledTo = new Map<string, number>();
+
+/**
+ * Back to this form: `ScrollRestoration` puts the page back on arrival, while the form is still
+ * loading and the page too short, so it's done again once the form is `open`.
+ */
+function useScrollBack(open: boolean) {
+  const { key } = useLocation();
+  const back = useNavigationType() === 'POP';
+  // Read before arriving scrolls the page, which saves over it.
+  const [saved] = useState(() => (back ? scrolledTo.get(key) : undefined));
+  // A layout effect, so it stops before the next page moves the window.
+  useLayoutEffect(() => {
+    const save = () => scrolledTo.set(key, window.scrollY);
+    window.addEventListener('scroll', save, { passive: true });
+    return () => window.removeEventListener('scroll', save);
+  }, [key]);
+  useEffect(() => {
+    if (open && saved) window.scrollTo(0, saved);
+  }, [open, saved]);
+}
+
 function EditPage({ eventId }: { eventId: string }) {
   // After a save: back to the event, so Back from there doesn't return to this form.
   const leave = useGoBack(`/events/${eventId}`);
   const event = useEvent(eventId);
   const update = useUpdateEvent(eventId);
+  // The form copies the event once, and a save replaces all of it (D-012). So it waits for the copy
+  // that opening the page asks for, or a change made elsewhere would be written back. Set once the
+  // form opens, which it then stays: whether it's filled from what was saved before.
+  const [opened, setOpened] = useState<{ stale: boolean } | null>(null);
+  const waiting = !event.isFetchedAfterMount && event.fetchStatus === 'fetching';
+  if (!opened && event.data && !waiting) {
+    // Offline the request waits instead (`paused`), and the form opens from what's saved.
+    setOpened({ stale: !event.isFetchedAfterMount || event.isError });
+  }
+  useScrollBack(opened !== null);
 
   if (event.isPending) return <Skeleton className="h-64 w-full" />;
   if (event.error instanceof ApiError && [400, 404].includes(event.error.status)) {
@@ -25,6 +59,7 @@ function EditPage({ eventId }: { eventId: string }) {
   }
   // A refetch that fails keeps the data, and the form with what was typed in it.
   if (!event.data) return <ErrorState error={event.error} onRetry={() => void event.refetch()} />;
+  if (!opened) return <Skeleton className="h-64 w-full" />;
 
   const data = event.data;
   const back = `/events/${data.id}`;
@@ -48,6 +83,11 @@ function EditPage({ eventId }: { eventId: string }) {
       event={data}
       defaultTimeZone={data.timeZone}
       submitLabel="Save changes"
+      notice={
+        opened.stale
+          ? 'This event couldn’t be refreshed, so changes made to it elsewhere may be missing here.'
+          : undefined
+      }
       pending={update.isPending}
       error={update.error}
       onSubmit={(request, onSaved) =>

@@ -51,9 +51,10 @@ function SubmitError({ error }: { error: unknown }) {
     );
   }
   if (error instanceof ApiError && error.status === 409) {
-    // CAPACITY_BELOW_CONFIRMED is worded by ErrorState; a plain 409 means the event was cancelled.
+    // CAPACITY_BELOW_CONFIRMED is worded by ErrorState; a plain 409 means the event was cancelled
+    // or has ended, and the answer doesn't say which.
     if (error.code === 'CAPACITY_BELOW_CONFIRMED') return <ErrorState error={error} />;
-    return <p role="alert">This event has been cancelled, so it can’t be edited.</p>;
+    return <p role="alert">This event has ended or was cancelled, so it can’t be edited.</p>;
   }
   return <ErrorState error={error} />;
 }
@@ -106,6 +107,8 @@ interface Props {
   /** The profile's zone, or the browser's: a new event's default when no zone was used last. */
   defaultTimeZone: string;
   submitLabel: string;
+  /** Shown above the first section, such as why the values may be out of date. */
+  notice?: string;
   pending: boolean;
   error: unknown;
   /** Call `onSaved` before the navigation that follows a save, which mustn't ask about leaving. */
@@ -122,6 +125,7 @@ export function EventForm({
   event,
   defaultTimeZone,
   submitLabel,
+  notice,
   pending,
   error,
   onSubmit,
@@ -209,6 +213,11 @@ export function EventForm({
     >
       <div className="min-w-0 space-y-5">
         {desktop ? <Heading event={event} /> : <StepHeader step={step} ref={heading} />}
+        {notice && (
+          <p role="status" className="card p-4">
+            {notice}
+          </p>
+        )}
         <SectionCard id="details" title="Details" sub="What it is and where to meet." {...shown(0)}>
           <DetailsFields {...section} />
         </SectionCard>

@@ -5,6 +5,7 @@ import type { AdminUser } from './api/admin';
 import type { components } from './api/schema';
 import { duration } from './features/admin/labels';
 import { localDay } from './features/admin/SuspendAction';
+import { ENDED_NOTE } from './features/events/useHasEnded';
 import {
   envelope,
   errorEnvelope,
@@ -249,7 +250,13 @@ describe('a report', () => {
 
   it.each([
     ['Hide event', 'Hide', 'hide', 'Event hidden.'],
-    ['Cancel event', 'Cancel it', 'cancel', 'Event cancelled.'],
+    // The event can't be read here, so whether it had ended isn't known.
+    [
+      'Cancel event',
+      'Cancel it',
+      'cancel',
+      'Done. If the event had already ended, nothing changed.',
+    ],
   ])('%s sends the reason', async (open, confirm, path, success) => {
     const calls = await openReport(eventReport);
     fireEvent.click(screen.getByRole('button', { name: open }));
@@ -409,6 +416,23 @@ describe('a report', () => {
       expect(await screen.findByText('Event cancelled.')).toHaveFocus();
       await waitFor(() => expect(actions()).toEqual([]));
       expect(screen.getByText('Event cancelled.')).toHaveFocus();
+    });
+
+    it.each([
+      ['after its end', { startsAt: '2020-01-01T18:00:00Z', endsAt: '2020-01-01T20:00:00Z' }],
+      ['3 hours after a start with no end', { startsAt: '2020-01-01T18:00:00Z', endsAt: null }],
+    ])('offers no Cancel %s', async (_, times) => {
+      await openEventReport(() => envelope('EVENT', { ...on, ...times }));
+      await waitFor(() => expect(actions().map((b) => b.textContent)).toEqual(['Hide event']));
+    });
+
+    it('says nothing changed when a Cancel finds the event had ended', async () => {
+      // The browser's clock is behind the server's, which found it had ended and left it as it was.
+      await openEventReport(() => envelope('EVENT', on));
+      await act('Cancel event', 'Cancel it', { label: /Reason/, text: 'Unsafe' });
+
+      expect(await screen.findByText(ENDED_NOTE)).toHaveFocus();
+      expect(screen.queryByText('Event cancelled.')).toBeNull();
     });
 
     it('offers all three again when the state can’t be read after an action', async () => {

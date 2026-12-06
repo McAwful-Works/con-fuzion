@@ -125,7 +125,8 @@ export function CircleDetail() {
       </div>
     );
   }
-  if (circle.isError)
+  // Only with nothing loaded: a failed background refetch keeps the page.
+  if (!circle.data)
     return <ErrorState error={circle.error} onRetry={() => void circle.refetch()} />;
 
   const data = circle.data;
