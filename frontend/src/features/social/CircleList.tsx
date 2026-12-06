@@ -23,7 +23,8 @@ export function CircleList() {
       </div>
     );
   }
-  if (circles.isError)
+  // Only with nothing loaded: a failed background refetch keeps the list.
+  if (!circles.data)
     return <ErrorState error={circles.error} onRetry={() => void circles.refetch()} />;
   if (circles.data.length === 0) return <p className="text-ink-muted">No circles yet.</p>;
 

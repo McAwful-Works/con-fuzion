@@ -1,5 +1,5 @@
 import { Flag, Pencil, Users, X } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { ApiError } from '../api/client';
 import { useCancelEvent, useEvent, type Event } from '../api/events';
@@ -9,6 +9,7 @@ import { Skeleton } from '../components/Skeleton';
 import { AddToCalendar, useCanAddToCalendar } from '../features/events/AddToCalendar';
 import { EventFacts } from '../features/events/EventFacts';
 import { EventHero } from '../features/events/EventHero';
+import { ENDED_NOTE, useHasEnded } from '../features/events/useHasEnded';
 import { ReportSheet } from '../features/reports/ReportSheet';
 import { AttendeeList, LockedGuestList } from '../features/rsvp/AttendeeList';
 import { RsvpPanel } from '../features/rsvp/RsvpPanel';
@@ -26,13 +27,34 @@ export function EventNotFound() {
   );
 }
 
-/** The host's tools: Add to calendar, Edit, Change who can see it, and Cancel behind a confirmation. */
+/**
+ * The host's tools: Add to calendar, Edit, Change who can see it, and Cancel behind a confirmation.
+ * An event that has ended offers none of them.
+ */
 function HostActions({ event }: { event: Event }) {
   const cancel = useCancelEvent(event.id);
   const calendar = useCanAddToCalendar(event);
+  const ended = useHasEnded(event);
+  // A cancel waits for the event to load again. When that worked and the event is still on, the
+  // server found it had ended: a 204 that changes nothing (D-015 rule 11).
+  const { dataUpdatedAt } = useEvent(event.id);
+  const unchanged =
+    cancel.isSuccess && event.status !== 'CANCELLED' && dataUpdatedAt >= cancel.submittedAt;
   const [asking, setAsking] = useState(false);
+  const noteRef = useRef<HTMLParagraphElement>(null);
+  // The confirmation, which had focus, has gone.
+  useEffect(() => {
+    if (unchanged) noteRef.current?.focus();
+  }, [unchanged]);
   const edit = `/events/${event.id}/edit`;
+  const note = unchanged && (
+    <p ref={noteRef} tabIndex={-1} role="status" className="font-medium">
+      {ENDED_NOTE}
+    </p>
+  );
 
+  // An open confirmation stays when the end passes, so that what happens if it's sent is said.
+  if (ended && !asking) return note || null;
   return (
     <section aria-label="Host actions">
       {asking ? (
@@ -87,6 +109,7 @@ function HostActions({ event }: { event: Event }) {
               </span>
             </button>
           </div>
+          {note}
         </>
       )}
     </section>
@@ -167,7 +190,8 @@ function EventPage({ event }: { event: Event }) {
       {!(event.isHost && cancelled) && (
         <div
           data-actionbar
-          className="border-outline bg-bar lg:card sticky bottom-0 z-10 -mx-4 mt-auto -mb-6 max-h-[70dvh] overflow-y-auto border-t-2 px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] backdrop-blur has-[[data-calendar-menu]]:overflow-visible lg:top-8 lg:bottom-auto lg:m-0 lg:max-h-[calc(100dvh-4rem)] lg:p-5"
+          // `empty:hidden`: the host of an ended event has nothing to put in it.
+          className="border-outline empty:hidden bg-bar lg:card sticky bottom-0 z-10 -mx-4 mt-auto -mb-6 max-h-[70dvh] overflow-y-auto border-t-2 px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] backdrop-blur has-[[data-calendar-menu]]:overflow-visible lg:top-8 lg:bottom-auto lg:m-0 lg:max-h-[calc(100dvh-4rem)] lg:p-5"
         >
           {event.isHost ? <HostActions event={event} /> : <RsvpPanel event={event} />}
         </div>
@@ -200,7 +224,8 @@ export function EventDetail() {
   if (query.error instanceof ApiError && [400, 404].includes(query.error.status)) {
     return <EventNotFound />;
   }
-  if (query.isError) return <ErrorState error={query.error} onRetry={() => void query.refetch()} />;
+  // Only with nothing loaded: a failed background refetch keeps the page, and what's typed in it.
+  if (!query.data) return <ErrorState error={query.error} onRetry={() => void query.refetch()} />;
 
   // Keyed by event, so an open confirmation or tab never carries over to another one.
   return <EventPage key={query.data.id} event={query.data} />;

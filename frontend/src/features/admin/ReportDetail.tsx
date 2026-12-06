@@ -11,6 +11,7 @@ import {
   type Resolution,
 } from '../../api/admin';
 import { useEvent } from '../../api/events';
+import { ENDED_NOTE, useHasEnded } from '../events/useHasEnded';
 import { ErrorState } from '../../components/ErrorState';
 import { Skeleton } from '../../components/Skeleton';
 import { useDesktop } from '../../components/shell/useDesktop';
@@ -31,6 +32,9 @@ function LookUp({ userId, label }: { userId: string; label: string }) {
   );
 }
 
+/** In place of a message: a cancel was sent, and `cancelResult` words how it went. */
+const CANCEL_SENT = 'cancel';
+
 function EventActions({ eventId }: { eventId: string }) {
   const hide = useEventAction(eventId, 'hide');
   const unhide = useEventAction(eventId, 'unhide');
@@ -43,13 +47,24 @@ function EventActions({ eventId }: { eventId: string }) {
   const state = event.isSuccess ? event.data : undefined;
   const cancelled = state?.status === 'CANCELLED';
   const hidden = state && state.hiddenReason !== null;
+  const ended = useHasEnded(state);
   const reason = { label: 'Reason (the host reads it)', max: REASON_MAX, required: true };
   // One message for all three, so an earlier "hidden" can't sit beside a later "unhidden".
   const [done, setDone] = useState('');
   const clear = () => setDone('');
+  // A cancel is a 204 whether or not it changed anything, so the event, loaded again after it, says
+  // which. Nothing is said until that answer is in.
+  const reloaded = event.dataUpdatedAt >= cancel.submittedAt;
+  const cancelResult = cancelled
+    ? 'Event cancelled.'
+    : !reloaded && event.errorUpdatedAt < cancel.submittedAt
+      ? ''
+      : state && reloaded
+        ? ENDED_NOTE
+        : 'Done. If the event had already ended, nothing changed.';
   const gone = () => {
     // Not in place of an action's own message while it's true: its button goes a moment after it.
-    const ours = cancelled ? 'Event cancelled.' : hidden ? 'Event hidden.' : 'Event unhidden.';
+    const ours = cancelled ? CANCEL_SENT : hidden ? 'Event hidden.' : 'Event unhidden.';
     setDone((now) => (now === ours ? now : 'That action doesn’t apply to this event now.'));
     doneRef.current?.focus();
   };
@@ -102,11 +117,11 @@ function EventActions({ eventId }: { eventId: string }) {
           label="Cancel event"
           confirm="Cancel it"
           mutation={cancel}
-          offered={!cancelled}
+          offered={!cancelled && !ended}
           onGone={gone}
           note={reason}
           onOpen={clear}
-          onSubmit={(note, close) => cancel.mutate(note, finish(close, 'Event cancelled.'))}
+          onSubmit={(note, close) => cancel.mutate(note, finish(close, CANCEL_SENT))}
         >
           <p className="text-sm">
             People who were going or waiting are told it’s cancelled, without your reason. This
@@ -116,7 +131,7 @@ function EventActions({ eventId }: { eventId: string }) {
       </div>
       {/* Always there, so screen readers announce the text when it arrives. */}
       <p ref={doneRef} tabIndex={-1} role="status" className="text-sm font-medium">
-        {done}
+        {done === CANCEL_SENT ? cancelResult : done}
       </p>
     </>
   );

@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { ApiError } from '../api/client';
 import { useEvent, useUpdateEvent } from '../api/events';
@@ -18,6 +19,15 @@ function EditPage({ eventId }: { eventId: string }) {
   const leave = useGoBack(`/events/${eventId}`);
   const event = useEvent(eventId);
   const update = useUpdateEvent(eventId);
+  // The form copies the event once, and a save replaces all of it (D-012). So it waits for the copy
+  // that opening the page asks for, or a change made elsewhere would be written back. Set once the
+  // form opens, which it then stays: whether it's filled from what was saved before.
+  const [opened, setOpened] = useState<{ stale: boolean } | null>(null);
+  const waiting = !event.isFetchedAfterMount && event.fetchStatus === 'fetching';
+  if (!opened && event.data && !waiting) {
+    // Offline the request waits instead (`paused`), and the form opens from what's saved.
+    setOpened({ stale: !event.isFetchedAfterMount || event.isError });
+  }
 
   if (event.isPending) return <Skeleton className="h-64 w-full" />;
   if (event.error instanceof ApiError && [400, 404].includes(event.error.status)) {
@@ -25,6 +35,7 @@ function EditPage({ eventId }: { eventId: string }) {
   }
   // A refetch that fails keeps the data, and the form with what was typed in it.
   if (!event.data) return <ErrorState error={event.error} onRetry={() => void event.refetch()} />;
+  if (!opened) return <Skeleton className="h-64 w-full" />;
 
   const data = event.data;
   const back = `/events/${data.id}`;
@@ -48,6 +59,11 @@ function EditPage({ eventId }: { eventId: string }) {
       event={data}
       defaultTimeZone={data.timeZone}
       submitLabel="Save changes"
+      notice={
+        opened.stale
+          ? 'This event couldn’t be refreshed, so changes made to it elsewhere may be missing here.'
+          : undefined
+      }
       pending={update.isPending}
       error={update.error}
       onSubmit={(request, onSaved) =>

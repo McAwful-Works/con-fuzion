@@ -1,13 +1,13 @@
 import { CalendarPlus, Download, Lock, type LucideIcon } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { Event } from '../../api/events';
-import { useNow } from '../rsvp/signup';
-import { endTime, googleCalendarUrl, icsFile, icsFileName } from './ics';
+import { googleCalendarUrl, icsFile, icsFileName } from './ics';
+import { useHasEnded } from './useHasEnded';
 
 /** Whether a meetup can still go in a calendar: it isn't cancelled and it isn't over. */
 export function useCanAddToCalendar(event: Event): boolean {
-  const now = useNow(30_000);
-  return event.status === 'PUBLISHED' && now < endTime(event);
+  const ended = useHasEnded(event);
+  return event.status === 'PUBLISHED' && !ended;
 }
 
 /** Saves the `.ics` file from a Blob: made in the browser, with nothing requested from anywhere. */

@@ -215,7 +215,8 @@ export function AttendeeList({ event }: { event: Event }) {
   if (attendees.isPending) {
     return <Skeleton className="h-24 w-full" />;
   }
-  if (attendees.isError) {
+  // Only with nothing loaded: a failed background refetch keeps the list.
+  if (!attendees.data) {
     return <ErrorState error={attendees.error} onRetry={() => void attendees.refetch()} />;
   }
   return event.isHost ? (

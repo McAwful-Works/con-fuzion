@@ -647,7 +647,7 @@ describe('editing an event', () => {
     status = 409;
     fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
     expect(
-      await screen.findByText(/has been cancelled, so it can’t be edited/),
+      await screen.findByText(/has ended or was cancelled, so it can’t be edited/),
     ).toBeInTheDocument();
   });
 });

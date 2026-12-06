@@ -639,7 +639,7 @@ describe('a refetch behind the form', () => {
 describe('going from one event’s form to another’s', () => {
   const other = { ...mine, id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', title: 'My other panel' };
 
-  /** My event's form, with the other one cached: no loading state between the two. */
+  /** My event's form, with the other one cached. Each form waits for its event to load again. */
   async function open(save?: () => Response) {
     const calls = signedIn((call) => {
       if (call.method === 'PATCH' && save) return save();
@@ -657,7 +657,7 @@ describe('going from one event’s form to another’s', () => {
 
     await act(() => router.navigate(`/events/${other.id}/edit`));
 
-    expect(field('Title')).toHaveValue(other.title);
+    expect(await screen.findByLabelText('Title')).toHaveValue(other.title);
     click('Save changes');
     expect((await sent(calls, 'PATCH')).title).toBe(other.title);
     expect(calls.find((c) => c.method === 'PATCH')!.path).toBe(`/api/events/${other.id}`);
@@ -670,7 +670,7 @@ describe('going from one event’s form to another’s', () => {
 
     await act(() => router.navigate(`/events/${other.id}/edit`));
 
-    expect(field('Title')).toHaveValue(other.title);
+    expect(await screen.findByLabelText('Title')).toHaveValue(other.title);
     expect(screen.queryByText('Something went wrong. Try again.')).toBeNull();
   });
 

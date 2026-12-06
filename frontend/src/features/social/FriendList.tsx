@@ -66,7 +66,8 @@ export function FriendList() {
       </div>
     );
   }
-  if (friends.isError)
+  // Only with nothing loaded: a failed background refetch keeps the list.
+  if (!friends.data)
     return <ErrorState error={friends.error} onRetry={() => void friends.refetch()} />;
   if (friends.data.length === 0) {
     return <p className="text-ink-muted">No friends yet. Invite someone with a link or QR code.</p>;
