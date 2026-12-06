@@ -9,7 +9,7 @@ import { Skeleton } from '../components/Skeleton';
 import { AddToCalendar, useCanAddToCalendar } from '../features/events/AddToCalendar';
 import { EventFacts } from '../features/events/EventFacts';
 import { EventHero } from '../features/events/EventHero';
-import { cancelOutcome, useHasEnded } from '../features/events/useHasEnded';
+import { CANCELLED_NOTE, useCancelOutcome, useHasEnded } from '../features/events/useHasEnded';
 import { ReportSheet } from '../features/reports/ReportSheet';
 import { AttendeeList, LockedGuestList } from '../features/rsvp/AttendeeList';
 import { RsvpPanel } from '../features/rsvp/RsvpPanel';
@@ -38,8 +38,8 @@ function HostActions({ event }: { event: Event }) {
   // A cancel waits for the event to load again, which says how it went. A cancelled event says so
   // itself, and has no tools.
   const query = useEvent(event.id);
-  const outcome = cancel.isSuccess ? cancelOutcome(query, cancel.submittedAt) : null;
-  const said = outcome === 'Event cancelled.' ? null : outcome;
+  const outcome = useCancelOutcome(query, cancel.isSuccess ? cancel.submittedAt : null);
+  const said = outcome === CANCELLED_NOTE ? null : outcome;
   const [asking, setAsking] = useState(false);
   const noteRef = useRef<HTMLParagraphElement>(null);
   // The confirmation, which had focus, has gone.

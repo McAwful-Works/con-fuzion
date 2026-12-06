@@ -353,6 +353,28 @@ describe('an ended meetup', () => {
     expect(screen.queryByText('This event was cancelled.')).toBeNull();
   });
 
+  it('keeps what the host’s Cancel said when a later refetch fails', async () => {
+    const queryClient = createQueryClient();
+    serve(({ method, path }) => {
+      if (path !== `/api/events/${mine.id}`) return undefined;
+      return method === 'DELETE' ? new Response(null, { status: 204 }) : envelope('EVENT', mine);
+    });
+    renderApp(`/events/${mine.id}`, queryClient);
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancel event' }));
+    fireEvent.click(
+      within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Cancel event' }),
+    );
+    expect(await screen.findByText(ENDED_NOTE)).toBeInTheDocument();
+    const tabs = screen.getByRole('group', { name: 'Guest lists' });
+    within(tabs).getByRole('button', { name: 'Going 1' }).focus();
+
+    await failRefetch(queryClient, eventKey(mine.id), () => jsonResponse(errorEnvelope, 500));
+
+    expect(screen.getByText(ENDED_NOTE)).toBeInTheDocument();
+    expect(screen.queryByText(UNKNOWN_NOTE)).toBeNull();
+    expect(within(tabs).getByRole('button', { name: 'Going 1' })).toHaveFocus();
+  });
+
   it('says nothing of the sort when the host’s Cancel did cancel it', async () => {
     let current = mine;
     serve(({ method, path }) => {

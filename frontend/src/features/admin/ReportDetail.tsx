@@ -11,7 +11,7 @@ import {
   type Resolution,
 } from '../../api/admin';
 import { useEvent } from '../../api/events';
-import { cancelOutcome, useHasEnded } from '../events/useHasEnded';
+import { useCancelOutcome, useHasEnded } from '../events/useHasEnded';
 import { ErrorState } from '../../components/ErrorState';
 import { Skeleton } from '../../components/Skeleton';
 import { useDesktop } from '../../components/shell/useDesktop';
@@ -55,7 +55,7 @@ function EventActions({ eventId }: { eventId: string }) {
   // When the last cancel was answered. The event, loaded again after that, says how it went, and
   // nothing is said until it's in.
   const [cancelAnswered, setCancelAnswered] = useState(0);
-  const cancelResult = cancelOutcome(event, cancelAnswered) ?? '';
+  const cancelResult = useCancelOutcome(event, cancelAnswered || null) ?? '';
   const gone = () => {
     // Not in place of an action's own message while it's true: its button goes a moment after it.
     const ours = cancelled ? CANCEL_SENT : hidden ? 'Event hidden.' : 'Event unhidden.';
