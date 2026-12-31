@@ -4,6 +4,8 @@ import { ErrorState } from '../../components/ErrorState';
 import { Skeleton } from '../../components/Skeleton';
 import { words } from './labels';
 import { ModAction } from './ModAction';
+import { Bdi } from '../../components/Bdi';
+import { isolate } from '../../components/isolate';
 
 const ROLES: GrantedRole[] = ['MODERATOR', 'ADMIN'];
 
@@ -71,7 +73,11 @@ export function RolesAction({ userId, name }: { userId: string; name: string }) 
   return (
     <div className="space-y-3">
       <ModAction
-        label={`Roles for ${name}`}
+        label={
+          <>
+            Roles for <Bdi>{name}</Bdi>
+          </>
+        }
         confirm="Save roles"
         mutation={setRoles}
         onOpen={() => {
@@ -83,7 +89,7 @@ export function RolesAction({ userId, name }: { userId: string; name: string }) 
           setRoles.mutate(picked!, {
             onSuccess: () => {
               close();
-              setDone(`Roles for ${name} saved.`);
+              setDone(`Roles for ${isolate(name)} saved.`);
             },
           })
         }

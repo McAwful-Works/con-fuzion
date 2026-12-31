@@ -11,6 +11,7 @@ import { ErrorState } from '../../components/ErrorState';
 import { whileSaving } from '../../components/focus';
 import { Skeleton } from '../../components/Skeleton';
 import { ServerIcon } from './ServerIcon';
+import { Bdi } from '../../components/Bdi';
 
 /**
  * The "Make me discoverable here" list, shared by the first-run setup and You → Servers. Everything is
@@ -121,7 +122,7 @@ function GuildRow({ guild, locked }: { guild: Guild; locked: boolean }) {
       </label>
       {save.isError && (
         <p role="alert" className="pb-2.5 text-sm">
-          Couldn’t save that change for {guild.name}. Try again.
+          Couldn’t save that change for <Bdi>{guild.name}</Bdi>. Try again.
         </p>
       )}
     </li>

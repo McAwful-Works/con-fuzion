@@ -21,6 +21,7 @@ import {
   expectSchedule,
   openInbox,
 } from './social.mjs';
+import { isolated } from './support.mjs';
 
 // M5 (D-015): the MFA gate, role grants, reports and hiding, suspensions and bans. Each test signs in several users,
 // so the default 30 seconds is tight on a slow runner.
@@ -98,7 +99,7 @@ test.describe('roles', () => {
     await card.getByRole('button', { name: `Roles for ${user.name}` }).click();
     await card.getByRole('checkbox', { name: 'Moderator' }).check();
     await card.getByRole('button', { name: 'Save roles' }).click();
-    await expect(card.getByText(`Roles for ${user.name} saved.`)).toBeVisible();
+    await expect(card.getByText(`Roles for ${isolated(user.name)} saved.`)).toBeVisible();
 
     // The change ends their sessions (D-015), so the old one can't carry the new role.
     await expectSignedOut(user);
@@ -184,8 +185,8 @@ test.describe('reports and hidden events', () => {
     await openInbox(host);
     const toHost = host.page.getByRole('listitem');
     await expect(toHost).toHaveCount(1);
-    await expect(toHost).toContainText(`“${title}” was hidden by the moderators.`);
-    await expect(toHost).toContainText(`Reason: ${reason}`);
+    await expect(toHost).toContainText(`“${isolated(title)}” was hidden by the moderators.`);
+    await expect(toHost).toContainText(`Reason: ${isolated(reason)}`);
 
     await detail.getByRole('button', { name: 'Resolve report' }).click();
     await detail.getByRole('radio', { name: 'Actioned' }).check();
@@ -631,14 +632,14 @@ test.describe('suspensions and bans', () => {
     await card.getByLabel('Suspended until').fill(dayFromNow(7));
     await card.getByLabel('Reason (the person never sees it)').fill('Cooling off.');
     await card.getByRole('button', { name: 'Suspend', exact: true }).click();
-    await expect(card.getByText(`${user.name} is suspended.`)).toBeVisible();
+    await expect(card.getByText(`${isolated(user.name)} is suspended.`)).toBeVisible();
 
     await expectSignedOut(user);
     await expectSignInRefused(user);
 
     await card.getByRole('button', { name: `Unsuspend ${user.name}` }).click();
     await card.getByRole('button', { name: 'Unsuspend', exact: true }).click();
-    const message = card.getByText(`${user.name} is no longer suspended.`);
+    const message = card.getByText(`${isolated(user.name)} is no longer suspended.`);
     await expect(message).toBeVisible();
     // The button goes with the suspension, and focus stays here rather than going with it.
     await expect(card.getByRole('button', { name: `Unsuspend ${user.name}` })).toHaveCount(0);
@@ -668,7 +669,7 @@ test.describe('suspensions and bans', () => {
     await card.getByLabel('Reason (the person never sees it)').fill(reason);
     await card.getByLabel(`Type the Discord ID ${host.user.id} to confirm`).fill(host.user.id);
     await card.getByRole('button', { name: 'Ban', exact: true }).click();
-    await expect(card.getByText(`${host.name} is banned.`)).toBeVisible();
+    await expect(card.getByText(`${isolated(host.name)} is banned.`)).toBeVisible();
 
     await expectSignedOut(host);
     await expectSignInRefused(host);
@@ -678,7 +679,7 @@ test.describe('suspensions and bans', () => {
       const told = player.page.getByRole('listitem');
       await expect(told).toHaveCount(1);
       // The usual cancel notice: no reason, and nothing about moderators or the ban.
-      await expect(told).toContainText(`“${title}” was cancelled.`);
+      await expect(told).toContainText(`“${isolated(title)}” was cancelled.`);
       await expect(told).not.toContainText(reason);
       await player.page.goto(`/events/${id}`);
       await expect(player.page.getByText('This event was cancelled.')).toBeVisible();

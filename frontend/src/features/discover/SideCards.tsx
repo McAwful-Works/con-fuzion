@@ -9,6 +9,7 @@ import { useViewerZone } from '../events/useViewerZone';
 import { isOpenOffer, useOfferCountdown } from '../rsvp/offers';
 import { formatCountdown } from '../rsvp/signup';
 import { sortedDiscoverable } from './servers';
+import { isolate } from '../../components/isolate';
 
 /** One card of a desktop side column. */
 export function SideCard({ title, children }: { title: string; children: ReactNode }) {
@@ -33,7 +34,9 @@ function Offer({ event }: { event: Event }) {
       <div className="flex gap-3">
         <Timer aria-hidden="true" className="text-accent-text size-5.5 shrink-0" />
         <div className="min-w-0">
-          <p className="font-bold break-words">{event.title}</p>
+          <p dir="auto" className="font-bold break-words">
+            {event.title}
+          </p>
           <p className="text-ink-muted text-sm">
             A spot is held for you
             {left !== null && (
@@ -50,7 +53,7 @@ function Offer({ event }: { event: Event }) {
       </div>
       <Link
         to={`/events/${event.id}`}
-        aria-label={`Review offer: ${event.title}`}
+        aria-label={`Review offer: ${isolate(event.title)}`}
         className="btn btn-primary btn-sm w-full"
       >
         Review offer
@@ -69,7 +72,9 @@ function NextUp({ event }: { event: Event }) {
       <Link to={`/events/${event.id}`} className="rounded-control flex min-h-11 gap-3 py-1">
         <CalendarCheck aria-hidden="true" className="mt-0.5 size-4.5 shrink-0" />
         <span className="min-w-0">
-          <span className="block font-bold break-words">{event.title}</span>
+          <span dir="auto" className="block font-bold break-words">
+            {event.title}
+          </span>
           <span className="text-ink-muted block text-sm">
             {day}, {times.event} · {event.isHost ? 'you’re hosting' : 'going'}
           </span>
@@ -102,7 +107,9 @@ function Discoverable() {
               className="border-control-outline flex max-w-full items-center gap-1.5 rounded-full border-2 px-3 py-1 text-sm font-semibold"
             >
               <Check aria-hidden="true" className="size-4 shrink-0" />
-              <span className="min-w-0 truncate">{guild.name}</span>
+              <span dir="auto" className="min-w-0 truncate">
+                {guild.name}
+              </span>
             </li>
           ))}
         </ul>

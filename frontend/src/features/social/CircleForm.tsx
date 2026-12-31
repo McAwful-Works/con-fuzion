@@ -35,6 +35,7 @@ export function CircleForm({
         <input
           id="circle-name"
           type="text"
+          dir="auto"
           value={name}
           maxLength={CIRCLE_NAME_MAX}
           onChange={(e) => setName(e.target.value)}

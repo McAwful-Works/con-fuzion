@@ -1,10 +1,11 @@
-import { useRef } from 'react';
+import { Fragment, useRef } from 'react';
 import { useDesktop } from '../components/shell/useDesktop';
 import { FilterBar } from '../features/discover/FilterBar';
 import { SideCards } from '../features/discover/SideCards';
 import { useFeedFilters } from '../features/discover/useFeedFilters';
 import { EventFeed } from '../features/events/EventFeed';
 import { usePageTitle } from '../components/shell/usePageTitle';
+import { Bdi } from '../components/Bdi';
 
 /** Discover: the meetups you can see, with your offers, plans and servers beside them on desktop. */
 export function Home() {
@@ -24,7 +25,12 @@ export function Home() {
         <div>
           {servers.length > 0 && (
             <p className="text-ink-muted truncate text-xs font-bold tracking-wider uppercase">
-              {servers.map((guild) => guild.name).join(' · ')}
+              {servers.map((guild, i) => (
+                <Fragment key={guild.id}>
+                  {i > 0 && ' · '}
+                  <Bdi>{guild.name}</Bdi>
+                </Fragment>
+              ))}
             </p>
           )}
           <h1 className="text-[1.75rem] leading-tight font-extrabold lg:text-[2.125rem]">

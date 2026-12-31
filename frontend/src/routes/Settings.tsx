@@ -8,6 +8,7 @@ import { useViewerZone } from '../features/events/useViewerZone';
 import { AppearanceChoice, InstallRow, PushRow } from '../features/you/DeviceSettings';
 import { ButtonRow, Group, GroupHeading, LinkRow, RowLabel } from '../features/you/rows';
 import { usePageTitle } from '../components/shell/usePageTitle';
+import { Bdi } from '../components/Bdi';
 
 /** `/you`: who you're signed in as, and your settings. */
 export function Settings() {
@@ -25,8 +26,12 @@ export function Settings() {
       <div className="card flex items-center gap-3.5 p-4">
         <img src={me.avatarUrl} alt="" className="size-16 shrink-0 rounded-full" />
         <div className="min-w-0">
-          <h1 className="truncate text-2xl font-extrabold">{me.globalName ?? me.username}</h1>
-          <p className="text-ink-muted truncate text-sm">@{me.username} · from Discord</p>
+          <h1 dir="auto" className="truncate text-left text-2xl font-extrabold">
+            {me.globalName ?? me.username}
+          </h1>
+          <p className="text-ink-muted truncate text-sm">
+            @<Bdi>{me.username}</Bdi> · from Discord
+          </p>
         </div>
       </div>
       <div className="grid gap-5 lg:grid-cols-2 lg:items-start">

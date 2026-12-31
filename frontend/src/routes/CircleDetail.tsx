@@ -22,6 +22,8 @@ import { BlockConfirm } from '../features/social/PersonActions';
 import { PersonMenu } from '../features/social/PersonMenu';
 import { PersonRow } from '../features/social/PersonRow';
 import { usePageTitle } from '../components/shell/usePageTitle';
+import { Bdi } from '../components/Bdi';
+import { isolate } from '../components/isolate';
 
 function MemberRow({ circle, person }: { circle: Circle; person: Person }) {
   const remove = useRemoveCircleMember(circle.id);
@@ -31,6 +33,7 @@ function MemberRow({ circle, person }: { circle: Circle; person: Person }) {
   const [leaving, setLeaving] = useState(false);
   const leave = () => setLeaving(true);
   const name = person.displayName;
+  const spoken = isolate(name);
   return (
     <PersonRow
       ref={focusAfter(leaving, 'members-heading')}
@@ -42,7 +45,7 @@ function MemberRow({ circle, person }: { circle: Circle; person: Person }) {
             <ReportSheet
               targetType="USER"
               targetId={person.id}
-              label={name}
+              label={<Bdi>{name}</Bdi>}
               blockable={person}
               onBlocked={leave}
               onDone={done}
@@ -56,7 +59,7 @@ function MemberRow({ circle, person }: { circle: Circle; person: Person }) {
         actions={[
           {
             text: 'Remove',
-            label: `Remove ${name} from ${circle.name}`,
+            label: `Remove ${spoken} from ${isolate(circle.name)}`,
             icon: UserMinus,
             saving: remove.isPending,
             onSelect: () => {
@@ -64,10 +67,15 @@ function MemberRow({ circle, person }: { circle: Circle; person: Person }) {
               remove.mutate(person.id);
             },
           },
-          { text: 'Block', label: `Block ${name}`, icon: Ban, onSelect: () => setAsking('block') },
+          {
+            text: 'Block',
+            label: `Block ${spoken}`,
+            icon: Ban,
+            onSelect: () => setAsking('block'),
+          },
           {
             text: 'Report',
-            label: `Report ${name}`,
+            label: `Report ${spoken}`,
             icon: Flag,
             onSelect: () => setAsking('report'),
           },
@@ -94,7 +102,11 @@ function DeleteCircle({ circle }: { circle: Circle }) {
       </button>
       {asking && (
         <ConfirmPanel
-          title={`Delete “${circle.name}”?`}
+          title={
+            <>
+              Delete “<Bdi>{circle.name}</Bdi>”?
+            </>
+          }
           confirmLabel="Delete circle"
           pending={remove.isPending}
           error={remove.error}
@@ -124,7 +136,11 @@ export function CircleDetail() {
   usePageTitle(
     missing
       ? 'Circle not found'
-      : (circle.data?.name ?? (circle.isPending ? 'Circle' : 'Something went wrong')),
+      : circle.data
+        ? isolate(circle.data.name)
+        : circle.isPending
+          ? 'Circle'
+          : 'Something went wrong',
   );
 
   if (circle.isPending) {
@@ -162,7 +178,10 @@ export function CircleDetail() {
         </Link>
         <div>
           <p className="text-ink-muted text-xs font-bold tracking-wider uppercase">Circle</p>
-          <h1 className="text-[1.75rem] leading-tight font-extrabold break-words lg:text-[2.125rem]">
+          <h1
+            dir="auto"
+            className="text-[1.75rem] leading-tight font-extrabold break-words lg:text-[2.125rem]"
+          >
             {data.name}
           </h1>
         </div>

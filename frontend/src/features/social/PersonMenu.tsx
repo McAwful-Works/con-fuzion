@@ -1,5 +1,6 @@
 import { Ellipsis, type LucideIcon } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { isolate } from '../../components/isolate';
 
 export interface MenuAction {
   text: string;
@@ -53,7 +54,7 @@ export function PersonMenu({ name, actions }: { name: string; actions: MenuActio
       <button
         ref={toggle}
         type="button"
-        aria-label={`More actions for ${name}`}
+        aria-label={`More actions for ${isolate(name)}`}
         aria-expanded={open}
         className="flex size-11 items-center justify-center rounded-full"
         onClick={() => setOpen(!open)}

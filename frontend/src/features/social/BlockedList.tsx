@@ -5,6 +5,7 @@ import { ErrorState } from '../../components/ErrorState';
 import { focusAfter, whileSaving } from '../../components/focus';
 import { Skeleton } from '../../components/Skeleton';
 import { PersonRow } from './PersonRow';
+import { isolate } from '../../components/isolate';
 
 export function BlockedNote() {
   return (
@@ -28,7 +29,7 @@ function BlockedRow({
       <button
         type="button"
         className="btn btn-secondary btn-sm"
-        aria-label={`Unblock ${person.displayName}`}
+        aria-label={`Unblock ${isolate(person.displayName)}`}
         {...whileSaving(unblock.isPending, () => {
           setLeaving(true);
           unblock.mutate(person.id);

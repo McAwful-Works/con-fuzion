@@ -9,6 +9,8 @@ import { ErrorState } from '../../components/ErrorState';
 import { focusAfter } from '../../components/focus';
 import { Skeleton } from '../../components/Skeleton';
 import { useOnline } from './useOnline';
+import { Bdi } from '../../components/Bdi';
+import { isolate } from '../../components/isolate';
 
 function GuestRow({
   person,
@@ -29,7 +31,9 @@ function GuestRow({
       <div className="flex min-h-11 items-center gap-3">
         <img src={person.avatarUrl} alt="" className="size-9 shrink-0 rounded-full" />
         <div className="min-w-0 flex-1">
-          <p className="truncate text-[0.9375rem] font-bold">{person.displayName}</p>
+          <p dir="auto" className="truncate text-left text-[0.9375rem] font-bold">
+            {person.displayName}
+          </p>
           {note && <p className="text-ink-muted text-sm">{note}</p>}
         </div>
         {action}
@@ -58,7 +62,7 @@ function ConfirmedRow({ event, person }: { event: Event; person: Person }) {
           <button
             type="button"
             className="btn btn-ghost btn-sm"
-            aria-label={`Remove ${person.displayName}`}
+            aria-label={`Remove ${isolate(person.displayName)}`}
             disabled={!online || asking}
             onClick={() => setAsking(true)}
           >
@@ -69,7 +73,11 @@ function ConfirmedRow({ event, person }: { event: Event; person: Person }) {
       below={
         asking && (
           <ConfirmPanel
-            title={`Remove ${person.displayName}?`}
+            title={
+              <>
+                Remove <Bdi>{person.displayName}</Bdi>?
+              </>
+            }
             confirmLabel="Remove"
             cancelLabel="Keep"
             pending={remove.isPending}

@@ -11,7 +11,7 @@ interface Note {
 }
 
 interface FormProps {
-  title: string;
+  title: ReactNode;
   confirm: string;
   /** What will happen, then any extra fields. */
   children: ReactNode;
@@ -89,7 +89,7 @@ function ActionForm({ title, confirm, children, note, ready = true, ...props }: 
 
 interface Props extends Pick<FormProps, 'confirm' | 'children' | 'note' | 'ready'> {
   /** The opening button, and the form's heading. */
-  label: string;
+  label: ReactNode;
   /** Clears any extra fields, so a choice made last time isn't sent by accident. */
   onOpen?: () => void;
   mutation: { isPending: boolean; error: unknown; reset: () => void };

@@ -17,6 +17,7 @@ import { Fact, When } from './Fact';
 import { RolesAction } from './RolesAction';
 import { SuspendAction } from './SuspendAction';
 import { usePageTitle } from '../../components/shell/usePageTitle';
+import { Bdi } from '../../components/Bdi';
 
 /** The contract's pattern for a Discord user ID. */
 const DISCORD_ID = /^[0-9]{17,19}$/;
@@ -86,7 +87,7 @@ const RECORD: {
     value: ({ ban }) =>
       ban ? (
         <>
-          Banned <When iso={ban.createdAt} />. Reason: {ban.reason}
+          Banned <When iso={ban.createdAt} />. Reason: <Bdi>{ban.reason}</Bdi>
         </>
       ) : (
         'None'
@@ -160,7 +161,9 @@ function UserTable({ users, now }: ResultsProps) {
             <tr>
               {/* Not a `<th>`: a header cell may hold no heading. */}
               <td className={cell}>
-                <h3 className="text-base font-extrabold">{nameOf(user)}</h3>
+                <h3 dir="auto" className="text-base font-extrabold">
+                  {nameOf(user)}
+                </h3>
                 <dl className="mt-1 space-y-1">
                   <Identity user={user} />
                 </dl>
@@ -194,7 +197,9 @@ function UserCards({ users, now }: ResultsProps) {
     <ul aria-label="Search results" className="space-y-3">
       {users.map((user) => (
         <li key={user.id} className="card space-y-4 p-4 sm:p-5">
-          <h3 className="text-lg font-extrabold wrap-anywhere">{nameOf(user)}</h3>
+          <h3 dir="auto" className="text-lg font-extrabold wrap-anywhere">
+            {nameOf(user)}
+          </h3>
           <dl className="grid gap-3 sm:grid-cols-2">
             <Identity user={user} />
             {RECORD.map(({ label, value }) => (

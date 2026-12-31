@@ -16,6 +16,7 @@ import {
   setConnection,
 } from './test-utils';
 import type { RecordedCall } from './test-utils';
+import { isolate } from './components/isolate';
 
 type Schemas = components['schemas'];
 type Notification = Schemas['NotificationResponse'];
@@ -82,12 +83,12 @@ describe('describeNotification', () => {
     const past = new Date(now - 600_000).toISOString();
     expect(
       at(note(1, { type: 'SPOT_OFFERED', payload: { eventTitle: 'Walk', offerExpiresAt: soon } })),
-    ).toMatch(/offered a spot in “Walk”\. Accept before/);
+    ).toMatch(/offered a spot in “\u2068Walk\u2069”\. Accept before/);
     expect(
       at(note(1, { type: 'SPOT_OFFERED', payload: { eventTitle: 'Walk', offerExpiresAt: past } })),
     ).toMatch(/The deadline was/);
     expect(at(note(2, { type: 'SPOT_CONFIRMED', payload: { eventTitle: 'Walk' } }))).toBe(
-      'You’re confirmed for “Walk”.',
+      `You’re confirmed for “${isolate('Walk')}”.`,
     );
     expect(
       at(
@@ -96,16 +97,18 @@ describe('describeNotification', () => {
           payload: { eventTitle: 'Walk', changes: ['START', 'LOCATION'], startsAt: soon },
         }),
       ),
-    ).toMatch(/“Walk” changed: the start time and the location\. It now starts /);
-    expect(at(note(4, { payload: { eventTitle: 'Walk' } }))).toBe('“Walk” was cancelled.');
+    ).toMatch(/“\u2068Walk\u2069” changed: the start time and the location\. It now starts /);
+    expect(at(note(4, { payload: { eventTitle: 'Walk' } }))).toBe(
+      `“${isolate('Walk')}” was cancelled.`,
+    );
     expect(
       at(note(5, { type: 'EVENT_REMINDER', payload: { eventTitle: 'Walk', startsAt: soon } })),
-    ).toMatch(/“Walk” starts soon, /);
+    ).toMatch(/“\u2068Walk\u2069” starts soon, /);
     expect(
       at(note(6, { type: 'FRIEND_ACCEPTED', eventId: null, payload: { friendId: 'x' } })),
     ).toBe('A friend invite you sent was accepted.');
     expect(at(note(7, { type: 'RSVP_REMOVED', payload: { eventTitle: 'Walk' } }))).toBe(
-      'You’re no longer on the list for “Walk”.',
+      `You’re no longer on the list for “${isolate('Walk')}”.`,
     );
   });
 
@@ -116,7 +119,7 @@ describe('describeNotification', () => {
       payload: { friendId: 'x' },
     });
     expect(describeNotification(accepted, now, false, 'Ivy')).toBe(
-      'Ivy accepted your friend invite.',
+      `${isolate('Ivy')} accepted your friend invite.`,
     );
   });
 
@@ -129,8 +132,12 @@ describe('describeNotification', () => {
           offerExpiresAt: new Date(now + minutes * 60_000).toISOString(),
         },
       });
-    expect(describeNotification(offer(10), now, false)).toBe('You were offered a spot in “Walk”.');
-    expect(describeNotification(offer(-10), now, false)).toMatch(/“Walk”\. The deadline was /);
+    expect(describeNotification(offer(10), now, false)).toBe(
+      `You were offered a spot in “${isolate('Walk')}”.`,
+    );
+    expect(describeNotification(offer(-10), now, false)).toMatch(
+      /“\u2068Walk\u2069”\. The deadline was /,
+    );
   });
 
   // Three zones, so at least two aren’t the one the tests run in.
@@ -150,9 +157,9 @@ describe('describeNotification', () => {
     ['Asia/Tokyo', 'Tue, Dec 1, 5:00 AM GMT+9'],
   ])('gives a changed or reminded start in the event’s zone, %s', (zone, start) => {
     expect(words('EVENT_CHANGED', zone)).toBe(
-      `“Walk” changed: the start time. It now starts ${start}.`,
+      `“${isolate('Walk')}” changed: the start time. It now starts ${start}.`,
     );
-    expect(words('EVENT_REMINDER', zone)).toBe(`“Walk” starts soon, ${start}.`);
+    expect(words('EVENT_REMINDER', zone)).toBe(`“${isolate('Walk')}” starts soon, ${start}.`);
   });
 
   it.each([undefined, '', 'Not/AZone', '+05:30'])(
@@ -255,8 +262,10 @@ describe('the inbox', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'Inbox' })).toBeVisible();
     const entries = await screen.findAllByRole('listitem');
     expect(entries).toHaveLength(3);
-    expect(entries[0]).toHaveTextContent('“Cosplay photo walk” was cancelled.');
-    expect(entries[1]).toHaveTextContent('You’re confirmed for “Cosplay photo walk”.');
+    expect(entries[0]).toHaveTextContent(`“${isolate('Cosplay photo walk')}” was cancelled.`);
+    expect(entries[1]).toHaveTextContent(
+      `You’re confirmed for “${isolate('Cosplay photo walk')}”.`,
+    );
     // Unread entries are marked in words, not colour alone.
     expect(entries[0]).toHaveTextContent('New');
     expect(entries[1]).not.toHaveTextContent('New');
@@ -324,7 +333,9 @@ describe('the inbox', () => {
     });
     const router = renderApp('/inbox');
 
-    const text = await screen.findByText(/You’re no longer on the list for “Cosplay photo walk”\./);
+    const text = await screen.findByText(
+      /You’re no longer on the list for “\u2068Cosplay photo walk\u2069”\./,
+    );
     const entry = text.closest('li')!;
     const icon = entry.querySelector('svg')!;
     expect(icon).toHaveAttribute('aria-hidden', 'true');
@@ -423,9 +434,9 @@ describe('the inbox', () => {
   /** The offer's words, which go with its link. */
   const expectWords = (words: RegExp) =>
     expect(screen.getByText(/You were offered a spot/).lastChild).toHaveTextContent(words);
-  const OPEN = /^You were offered a spot in “Walk”\. Accept before .+\.$/;
-  const CLOSED = /^You were offered a spot in “Walk”\.$/;
-  const PAST = /^You were offered a spot in “Walk”\. The deadline was .+\.$/;
+  const OPEN = /^You were offered a spot in “\u2068Walk\u2069”\. Accept before .+\.$/;
+  const CLOSED = /^You were offered a spot in “\u2068Walk\u2069”\.$/;
+  const PAST = /^You were offered a spot in “\u2068Walk\u2069”\. The deadline was .+\.$/;
 
   it('offers Review offer on an open offer, which opens the event', async () => {
     withOffer(() => planPage(plan('OFFERED')));
@@ -565,7 +576,7 @@ describe('the inbox', () => {
     withFriends(() => envelope('PERSON_LIST', { people: [ivy] }));
     renderApp('/inbox');
 
-    const text = await screen.findByText('<b>Ivy</b> accepted your friend invite.', {
+    const text = await screen.findByText(`${isolate('<b>Ivy</b>')} accepted your friend invite.`, {
       exact: false,
     });
     expect(text.querySelector('b')).toBeNull();

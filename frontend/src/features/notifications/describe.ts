@@ -1,6 +1,7 @@
 import type { Notification } from '../../api/notifications';
 import { browserTimeZone, clock, shownZone } from '../events/time';
 import { formatDeadline } from '../rsvp/signup';
+import { isolate } from '../../components/isolate';
 
 type Change = NonNullable<Notification['payload']['changes']>[number];
 
@@ -40,7 +41,7 @@ export function describeNotification(
   viewerZone = browserTimeZone(),
 ): string {
   const { eventTitle, offerExpiresAt, startsAt, timeZone, changes, reason } = n.payload;
-  const title = eventTitle ? `“${eventTitle}”` : 'An event';
+  const title = eventTitle ? `“${isolate(eventTitle)}”` : 'An event';
   switch (n.type) {
     case 'SPOT_OFFERED': {
       const offered = `You were offered a spot in ${title}.`;
@@ -59,11 +60,11 @@ export function describeNotification(
     case 'EVENT_CANCELLED':
       // A reason comes only with the host's copy of a moderator's cancel (D-015 rule 11).
       return reason
-        ? `${title} was cancelled by the moderators. Reason: ${reason}`
+        ? `${title} was cancelled by the moderators. Reason: ${isolate(reason)}`
         : `${title} was cancelled.`;
     case 'EVENT_HIDDEN':
       return `${title} was hidden by the moderators. Only you and the moderators can see it now.${
-        reason ? ` Reason: ${reason}` : ''
+        reason ? ` Reason: ${isolate(reason)}` : ''
       }`;
     case 'RSVP_REMOVED':
       return `You’re no longer on the list for ${title}.`;
@@ -77,7 +78,7 @@ export function describeNotification(
         : `${title} starts soon.`;
     case 'FRIEND_ACCEPTED':
       return friendName
-        ? `${friendName} accepted your friend invite.`
+        ? `${isolate(friendName)} accepted your friend invite.`
         : 'A friend invite you sent was accepted.';
     default:
       return 'You have a new notification.';

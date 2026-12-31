@@ -69,6 +69,7 @@ function TagField({ values, errors, set }: SectionProps) {
             <input
               {...p}
               type="text"
+              dir="auto"
               value={values.tag}
               maxLength={EVENT_TAG_MAX}
               onChange={(e) => set('tag', e.target.value)}
@@ -89,6 +90,7 @@ export function DetailsFields(props: SectionProps) {
           <input
             {...p}
             type="text"
+            dir="auto"
             value={values.title}
             maxLength={EVENT_TITLE_MAX}
             onChange={(e) => set('title', e.target.value)}
@@ -100,6 +102,7 @@ export function DetailsFields(props: SectionProps) {
         {(p) => (
           <textarea
             {...p}
+            dir="auto"
             value={values.description}
             rows={4}
             maxLength={EVENT_DESCRIPTION_MAX}
@@ -118,6 +121,7 @@ export function DetailsFields(props: SectionProps) {
               {...p}
               className={`${p.className} pl-10`}
               type="text"
+              dir="auto"
               value={values.location}
               maxLength={EVENT_LOCATION_MAX}
               onChange={(e) => set('location', e.target.value)}

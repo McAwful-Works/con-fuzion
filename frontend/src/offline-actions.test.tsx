@@ -11,6 +11,7 @@ import {
   setConnection,
   type RecordedCall,
 } from './test-utils';
+import { isolate } from './components/isolate';
 
 type Schemas = components['schemas'];
 
@@ -135,8 +136,10 @@ describe('an action tapped offline', () => {
     );
     renderApp('/friends');
 
-    fireEvent.click(await screen.findByRole('button', { name: 'More actions for Bo' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Block Bo' }));
+    fireEvent.click(
+      await screen.findByRole('button', { name: `More actions for ${isolate('Bo')}` }),
+    );
+    fireEvent.click(screen.getByRole('button', { name: `Block ${isolate('Bo')}` }));
     const dialog = screen.getByRole('alertdialog');
     setConnection(false);
     fireEvent.click(within(dialog).getByRole('button', { name: 'Block' }));

@@ -13,6 +13,7 @@ import {
   renderApp,
   type RecordedCall,
 } from './test-utils';
+import { isolate } from './components/isolate';
 
 type Schemas = components['schemas'];
 
@@ -114,7 +115,7 @@ describe('the page title', () => {
     signedIn(eventAnswers);
     renderApp(`/events/${ID}`);
 
-    await waitFor(() => expect(title()).toBe('My panel · Con-Fuzion'));
+    await waitFor(() => expect(title()).toBe(`${isolate('My panel')} · Con-Fuzion`));
   });
 
   it('says a meetup wasn’t found', async () => {
@@ -140,7 +141,7 @@ describe('the page title', () => {
     signedIn(({ path }) => (path === `/api/circles/${ID}` ? envelope('CIRCLE', crew) : undefined));
     renderApp(`/circles/${ID}`);
 
-    await waitFor(() => expect(title()).toBe('Cosplay crew · Con-Fuzion'));
+    await waitFor(() => expect(title()).toBe(`${isolate('Cosplay crew')} · Con-Fuzion`));
   });
 
   it('says a circle wasn’t found', async () => {

@@ -1,6 +1,8 @@
 import { useId, useState } from 'react';
 import { REASON_MAX, useSetBan } from '../../api/admin';
 import { ModAction } from './ModAction';
+import { Bdi } from '../../components/Bdi';
+import { isolate } from '../../components/isolate';
 
 interface Props {
   discordId: string;
@@ -23,7 +25,11 @@ function BanButton({ discordId, name, banned, onStart, onDone }: Props) {
 
   return (
     <ModAction
-      label={`${verb} ${name}`}
+      label={
+        <>
+          {verb} <Bdi>{name}</Bdi>
+        </>
+      }
       confirm={verb}
       mutation={setBan}
       onOpen={() => {
@@ -40,7 +46,7 @@ function BanButton({ discordId, name, banned, onStart, onDone }: Props) {
         setBan.mutate(banned ? null : reason, {
           onSuccess: () => {
             close();
-            onDone(`${name} is ${banned ? 'unbanned' : 'banned'}.`);
+            onDone(`${isolate(name)} is ${banned ? 'unbanned' : 'banned'}.`);
           },
         })
       }

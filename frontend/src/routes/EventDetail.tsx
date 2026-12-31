@@ -22,6 +22,8 @@ import { useStandingNews } from '../features/rsvp/news';
 import { RsvpPanel } from '../features/rsvp/RsvpPanel';
 import { useOnline } from '../features/rsvp/useOnline';
 import { usePageTitle } from '../components/shell/usePageTitle';
+import { Bdi } from '../components/Bdi';
+import { isolate } from '../components/isolate';
 
 export function EventNotFound() {
   return (
@@ -70,7 +72,11 @@ function HostActions({ event, load }: { event: Event; load: Reload }) {
       {asking && (
         <div ref={focusAfter(cancel.isPending || cancel.isSuccess, 'event-cancelled')}>
           <ConfirmPanel
-            title={`Cancel “${event.title}”?`}
+            title={
+              <>
+                Cancel “<Bdi>{event.title}</Bdi>”?
+              </>
+            }
             confirmLabel="Cancel event"
             cancelLabel="Keep event"
             pending={cancel.isPending}
@@ -149,7 +155,11 @@ function ReportEvent({ event }: { event: Event }) {
         <ReportSheet
           targetType="EVENT"
           targetId={event.id}
-          label={`“${event.title}”`}
+          label={
+            <>
+              “<Bdi>{event.title}</Bdi>”
+            </>
+          }
           blockable={event.host}
           onDone={() => setOpen(false)}
         />
@@ -194,7 +204,9 @@ function EventPage({ event, load }: { event: Event; load: Reload }) {
               Only you and the moderators can see it. People who were going can’t open it, and no
               one new can join. You can still edit or cancel it.
             </p>
-            <p className="text-sm break-words">Reason: {event.hiddenReason}</p>
+            <p className="text-sm break-words">
+              Reason: <Bdi>{event.hiddenReason}</Bdi>
+            </p>
           </div>
         )}
         <EventFacts event={event} />
@@ -204,7 +216,9 @@ function EventPage({ event, load }: { event: Event; load: Reload }) {
             <h2 id="about-heading" className="text-base font-extrabold">
               About
             </h2>
-            <p className="leading-relaxed break-words whitespace-pre-wrap">{event.description}</p>
+            <p dir="auto" className="leading-relaxed break-words whitespace-pre-wrap">
+              {event.description}
+            </p>
           </section>
         )}
         {!event.isHost &&
@@ -234,7 +248,11 @@ export function EventDetail() {
   usePageTitle(
     missing
       ? 'Event not found'
-      : (query.data?.title ?? (query.isPending && online ? 'Meetup' : 'Something went wrong')),
+      : query.data
+        ? isolate(query.data.title)
+        : query.isPending && online
+          ? 'Meetup'
+          : 'Something went wrong',
   );
 
   // Offline, React Query holds the request back instead of failing it, which would leave the skeleton

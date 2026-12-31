@@ -1,5 +1,6 @@
 import { ConfirmPanel } from '../../components/ConfirmPanel';
 import { useBlock, useRemoveFriend, type Person } from '../../api/social';
+import { Bdi } from '../../components/Bdi';
 
 interface Props {
   person: Person;
@@ -13,7 +14,11 @@ export function BlockConfirm({ person, onSend, onDone }: Props) {
   const block = useBlock();
   return (
     <ConfirmPanel
-      title={`Block ${person.displayName}?`}
+      title={
+        <>
+          Block <Bdi>{person.displayName}</Bdi>?
+        </>
+      }
       confirmLabel="Block"
       pending={block.isPending}
       error={block.error}
@@ -42,7 +47,11 @@ export function RemoveFriendConfirm({ person, onSend, onDone }: Props) {
   const remove = useRemoveFriend();
   return (
     <ConfirmPanel
-      title={`Remove ${person.displayName} as a friend?`}
+      title={
+        <>
+          Remove <Bdi>{person.displayName}</Bdi> as a friend?
+        </>
+      }
       confirmLabel="Remove friend"
       pending={remove.isPending}
       error={remove.error}

@@ -7,7 +7,15 @@ import { useCircles } from '../../api/social';
 import { ErrorState } from '../../components/ErrorState';
 import { ServerIcon } from '../servers/ServerIcon';
 import { PeopleSearch } from '../social/PeopleSearch';
-import { circleEntry, entryKey, entryLabel, friendsEntry, guildEntry, userEntry } from './audience';
+import {
+  circleEntry,
+  entryKey,
+  entryLabel,
+  friendsEntry,
+  guildEntry,
+  isolatedLabel,
+  userEntry,
+} from './audience';
 
 interface Props {
   value: AudienceEntry[];
@@ -93,7 +101,7 @@ function Chips({
           <button
             type="button"
             className="chip max-w-full py-1 text-left whitespace-normal"
-            aria-label={`Remove ${entryLabel(e)}`}
+            aria-label={`Remove ${isolatedLabel(e)}`}
             onClick={() => onRemove(entryKey(e))}
           >
             <span className="min-w-0 break-words">{entryLabel(e)}</span>

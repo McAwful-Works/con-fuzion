@@ -3,7 +3,7 @@ import { ErrorState } from './ErrorState';
 import { passFocusOn, whileSaving } from './focus';
 
 interface Props {
-  title: string;
+  title: ReactNode;
   children: ReactNode;
   confirmLabel: string;
   onConfirm: () => void;

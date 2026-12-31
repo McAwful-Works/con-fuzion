@@ -15,6 +15,7 @@ import {
   renderApp,
   type RecordedCall,
 } from './test-utils';
+import { isolate } from './components/isolate';
 
 type Schemas = components['schemas'];
 type Event = Schemas['EventResponse'];
@@ -208,7 +209,7 @@ describe('a failed refetch', () => {
       'Blocked',
       '/people?tab=blocked',
       ['social', 'blocks'],
-      () => screen.findByRole('button', { name: 'Unblock Ada' }),
+      () => screen.findByRole('button', { name: `Unblock ${isolate('Ada')}` }),
     ],
     [
       'a circle’s page',

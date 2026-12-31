@@ -1,6 +1,6 @@
 import { crowd, goingHeading, openEvent, panel } from './rsvp.mjs';
 import { createEvent } from './social.mjs';
-import { mixedGuilds, newUser, signIn } from './support.mjs';
+import { mixedGuilds, newUser, signIn, isolated } from './support.mjs';
 import { expect, test } from './hooks.mjs';
 
 // A browser drops the focus from a button that becomes `disabled`, which jsdom doesn't.
@@ -107,7 +107,7 @@ test('77. closing Leave with Escape goes back to Leave, and leaving or a removed
 
   // The guest is the last row on the host's list.
   await openEvent(host, id);
-  await host.page.getByRole('button', { name: `Remove ${guest.name}` }).press('Enter');
+  await host.page.getByRole('button', { name: `Remove ${isolated(guest.name)}` }).press('Enter');
   await host.page
     .getByRole('alertdialog')
     .getByRole('button', { name: 'Remove', exact: true })

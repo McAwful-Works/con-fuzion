@@ -42,7 +42,9 @@ export function CircleList() {
               <UsersRound aria-hidden="true" className="size-5" />
             </span>
             <span className="min-w-0 flex-1">
-              <span className="block truncate font-bold">{circle.name}</span>{' '}
+              <span dir="auto" className="block truncate text-left font-bold">
+                {circle.name}
+              </span>{' '}
               <span className="text-ink-muted block text-[0.8125rem]">
                 {circle.members.length} {circle.members.length === 1 ? 'person' : 'people'}
               </span>

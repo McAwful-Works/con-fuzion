@@ -11,6 +11,7 @@ import {
   zoneNote,
 } from './time';
 import { emptyValues, validateEvent, valuesFromEvent, type EventFormValues } from './validation';
+import { isolate } from '../../components/isolate';
 
 const NOW = new Date('2030-06-01T12:00:00Z');
 
@@ -178,7 +179,7 @@ describe('the audience summary', () => {
       userEntry('u1', 'Bo'),
     ]);
     expect(text).toBe(
-      'This event will be visible to your friends, members of Example Con who’ve chosen to be discoverable there, people in your circle Cosplay crew and Bo.',
+      `This event will be visible to your friends, members of ${isolate('Example Con')} who’ve chosen to be discoverable there, people in your circle ${isolate('Cosplay crew')} and ${isolate('Bo')}.`,
     );
   });
 });

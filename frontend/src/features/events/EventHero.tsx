@@ -3,6 +3,8 @@ import { Link } from 'react-router';
 import type { Event } from '../../api/events';
 import { entryKey, entryLabel } from './audience';
 import { EventCover } from './EventCover';
+import { Bdi } from '../../components/Bdi';
+import { isolate } from '../../components/isolate';
 
 type Reason = NonNullable<Event['visibleBecause']>[number];
 
@@ -10,7 +12,9 @@ type Reason = NonNullable<Event['visibleBecause']>[number];
 function reasonTexts(reasons: Reason[]): string[] {
   const servers = reasons.flatMap((r) => (r.type === 'GUILD' && r.guildName ? [r.guildName] : []));
   return [
-    ...(servers.length > 0 ? [`for ${new Intl.ListFormat('en').format(servers)}`] : []),
+    ...(servers.length > 0
+      ? [`for ${new Intl.ListFormat('en').format(servers.map(isolate))}`]
+      : []),
     ...(reasons.some((r) => r.type === 'FRIEND') ? ['Friend of the host'] : []),
     ...(reasons.some((r) => r.type === 'INVITED') ? ['Invited'] : []),
   ];
@@ -56,7 +60,10 @@ export function EventHero({ event }: { event: Event }) {
             )}
           </div>
         )}
-        <h1 className="text-3xl leading-tight font-extrabold break-words lg:text-[2.5rem]">
+        <h1
+          dir="auto"
+          className="text-3xl leading-tight font-extrabold break-words lg:text-[2.5rem]"
+        >
           {event.title}
         </h1>
         <div className="flex items-center gap-2.5 text-sm">
@@ -83,7 +90,9 @@ export function EventHero({ event }: { event: Event }) {
             )
           ) : (
             <p className="min-w-0 break-words">
-              <span className="font-semibold">Hosted by {event.host.displayName}</span>
+              <span className="font-semibold">
+                Hosted by <Bdi>{event.host.displayName}</Bdi>
+              </span>
               {reasons.length > 0 && <span> · {reasons.join(' · ')}</span>}
             </p>
           )}

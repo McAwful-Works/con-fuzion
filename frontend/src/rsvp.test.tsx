@@ -14,6 +14,7 @@ import {
   renderApp,
   type RecordedCall,
 } from './test-utils';
+import { isolate } from './components/isolate';
 
 type Schemas = components['schemas'];
 
@@ -367,7 +368,7 @@ describe('the attendee list', () => {
     expect(screen.queryByRole('button', { name: /^Remove / })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Going 2' }));
 
-    fireEvent.click(screen.getByRole('button', { name: 'Remove Bo' }));
+    fireEvent.click(screen.getByRole('button', { name: `Remove ${isolate('Bo')}` }));
     const dialog = await screen.findByRole('alertdialog');
     expect(dialog).toHaveTextContent(/can’t rejoin this event/);
     expect(dialog).toHaveTextContent(/can’t be undone/);
@@ -375,14 +376,14 @@ describe('the attendee list', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Keep' }));
     expect(calls.some((c) => c.method === 'DELETE')).toBe(false);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Remove Bo' }));
+    fireEvent.click(screen.getByRole('button', { name: `Remove ${isolate('Bo')}` }));
     fireEvent.click(
       within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Remove' }),
     );
 
     // The list refreshes: Cy has Bo's spot.
     await waitFor(() => expect(screen.queryByText('Bo')).toBeNull());
-    expect(screen.getByRole('button', { name: 'Remove Cy' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: `Remove ${isolate('Cy')}` })).toBeInTheDocument();
     expect(calls.filter((c) => c.method === 'DELETE')).toHaveLength(1);
   });
 

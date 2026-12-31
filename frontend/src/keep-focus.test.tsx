@@ -13,6 +13,7 @@ import {
   setConnection,
   type RecordedCall,
 } from './test-utils';
+import { isolate } from './components/isolate';
 
 // A control that waits for its own request keeps the focus and ignores a second press. jsdom leaves the
 // focus on a disabled button, so here "keeps it" also means "isn't `disabled`". e2e/tests/focus.spec.mjs
@@ -172,7 +173,7 @@ const ACTION: Record<string, Case> = {
     at: `/events/${mine.id}`,
     sends: `DELETE /api/events/${mine.id}/rsvps/${ada.id}`,
     find: async () => {
-      await press('Remove Ada');
+      await press(`Remove ${isolate('Ada')}`);
       return inDialog('Remove');
     },
   },
@@ -193,13 +194,13 @@ const ACTION: Record<string, Case> = {
       fireEvent.change(await screen.findByLabelText('Search by name'), {
         target: { value: 'any' },
       });
-      return button('Add Bo');
+      return button(`Add ${isolate('Bo')}`);
     },
   },
   Unblock: {
     at: '/people?tab=blocked',
     sends: `DELETE /api/blocks/${cy.id}`,
-    find: () => button('Unblock Cy'),
+    find: () => button(`Unblock ${isolate('Cy')}`),
   },
   'Make an invite link': {
     at: '/people',
@@ -389,13 +390,13 @@ describe('a control that is saving', () => {
     const { control, sent } = await open({
       at: '/circles/crew',
       sends: `DELETE /api/circles/crew/members/${ada.id}`,
-      find: () => button('More actions for Ada'),
+      find: () => button(`More actions for ${isolate('Ada')}`),
     });
     fireEvent.click(control);
-    await press('Remove Ada from Cosplay crew');
+    await press(`Remove ${isolate('Ada')} from ${isolate('Cosplay crew')}`);
     expect(control).toHaveFocus();
     fireEvent.click(control);
-    const remove = await button('Remove Ada from Cosplay crew');
+    const remove = await button(`Remove ${isolate('Ada')} from ${isolate('Cosplay crew')}`);
     await waitFor(() => expect(remove).toHaveAttribute('aria-disabled', 'true'));
 
     fireEvent.click(remove);
@@ -437,7 +438,7 @@ const settle = () => act(() => new Promise<void>((resolve) => setTimeout(resolve
 
 /** Opens a "…" menu and picks from it, by keyboard. */
 async function choose(name: string, action: string) {
-  pressKey(await button(`More actions for ${name}`));
+  pressKey(await button(`More actions for ${isolate(name)}`));
   pressKey(await button(action));
 }
 
@@ -448,9 +449,15 @@ describe('cancelling a confirmation', () => {
     ['Decline', event, 'OFFERED', 'Decline'],
     ['Cancel event', `/events/${mine.id}`, 'CONFIRMED', 'Cancel event'],
     ['Delete circle', '/circles/crew', 'NONE', 'Delete circle'],
-    ['Remove a guest', `/events/${mine.id}`, 'CONFIRMED', 'Remove Ada'],
-    ['Block', '/people', 'NONE', 'More actions for Ada', 'Block Ada'],
-    ['Remove friend', '/people', 'NONE', 'More actions for Ada', 'Unfriend Ada'],
+    ['Remove a guest', `/events/${mine.id}`, 'CONFIRMED', `Remove ${isolate('Ada')}`],
+    ['Block', '/people', 'NONE', `More actions for ${isolate('Ada')}`, `Block ${isolate('Ada')}`],
+    [
+      'Remove friend',
+      '/people',
+      'NONE',
+      `More actions for ${isolate('Ada')}`,
+      `Unfriend ${isolate('Ada')}`,
+    ],
   ])(
     '%s: the focus goes back to the button that opened it',
     async (_, at, status, opener, item) => {
@@ -580,7 +587,7 @@ describe('when a press takes away what had the focus', () => {
       list: 'Your friends',
       heading: 'People',
       act: async (name) => {
-        await choose(name, `Unfriend ${name}`);
+        await choose(name, `Unfriend ${isolate(name)}`);
         confirm('Remove friend');
       },
     },
@@ -589,7 +596,7 @@ describe('when a press takes away what had the focus', () => {
       list: 'Your friends',
       heading: 'People',
       act: async (name) => {
-        await choose(name, `Block ${name}`);
+        await choose(name, `Block ${isolate(name)}`);
         confirm('Block');
       },
     },
@@ -598,7 +605,7 @@ describe('when a press takes away what had the focus', () => {
       list: 'Your friends',
       heading: 'People',
       act: async (name) => {
-        await choose(name, `Report ${name}`);
+        await choose(name, `Report ${isolate(name)}`);
         fireEvent.click(screen.getByRole('radio', { name: 'Inappropriate' }));
         fireEvent.click(screen.getByRole('checkbox', { name: /Also block/ }));
         pressKey(await button('Send report'));
@@ -609,20 +616,20 @@ describe('when a press takes away what had the focus', () => {
       at: '/people?tab=blocked',
       list: 'Blocked people',
       heading: 'People',
-      act: async (name) => pressKey(await button(`Unblock ${name}`)),
+      act: async (name) => pressKey(await button(`Unblock ${isolate(name)}`)),
     },
     'removing from a circle': {
       at: '/circles/crew',
       list: 'Members',
       heading: 'Members',
-      act: (name) => choose(name, `Remove ${name} from Cosplay crew`),
+      act: (name) => choose(name, `Remove ${isolate(name)} from ${isolate('Cosplay crew')}`),
     },
     'blocking a circle member': {
       at: '/circles/crew',
       list: 'Members',
       heading: 'Members',
       act: async (name) => {
-        await choose(name, `Block ${name}`);
+        await choose(name, `Block ${isolate(name)}`);
         confirm('Block');
       },
     },
@@ -631,7 +638,7 @@ describe('when a press takes away what had the focus', () => {
       list: /^Going/,
       heading: /^Going/,
       act: async (name) => {
-        pressKey(await button(`Remove ${name}`));
+        pressKey(await button(`Remove ${isolate(name)}`));
         confirm('Remove');
       },
     },
@@ -698,7 +705,7 @@ describe('when a press takes away what had the focus', () => {
   it('to the heading as well when nobody is left', async () => {
     people(cy, [cy]);
     renderApp('/people?tab=blocked');
-    pressKey(await button('Unblock Cy'));
+    pressKey(await button(`Unblock ${isolate('Cy')}`));
     await screen.findByText('You haven’t blocked anyone.');
     await waitFor(() => expect(screen.getByRole('heading', { name: 'People' })).toHaveFocus());
   });
@@ -725,7 +732,7 @@ describe('when a press takes away what had the focus', () => {
   it('moves nobody when it’s the server that takes the row away', async () => {
     const { drop } = people(ada);
     renderApp('/people');
-    (await button('More actions for Ada')).focus();
+    (await button(`More actions for ${isolate('Ada')}`)).focus();
     drop();
     await act(async () => window.dispatchEvent(new Event('visibilitychange')));
     await waitFor(() => expect(screen.queryByText('Ada')).toBeNull());
@@ -752,9 +759,9 @@ describe('when a press takes away what had the focus', () => {
 
     it('by keyboard: to the search field, where Enter again adds nobody', async () => {
       const field = await search();
-      pressKey(await button('Add Bo'));
+      pressKey(await button(`Add ${isolate('Bo')}`));
       await waitFor(() => expect(field).toHaveFocus());
-      expect(screen.getByRole('button', { name: 'Add Cy' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: `Add ${isolate('Cy')}` })).toBeInTheDocument();
     });
 
     it('by a tap: to the next Add, or the field after the last', async () => {
@@ -764,9 +771,11 @@ describe('when a press takes away what had the focus', () => {
         add.focus();
         fireEvent.click(add, { detail: 1 });
       };
-      await tap('Add Bo');
-      await waitFor(() => expect(screen.getByRole('button', { name: 'Add Cy' })).toHaveFocus());
-      await tap('Add Cy');
+      await tap(`Add ${isolate('Bo')}`);
+      await waitFor(() =>
+        expect(screen.getByRole('button', { name: `Add ${isolate('Cy')}` })).toHaveFocus(),
+      );
+      await tap(`Add ${isolate('Cy')}`);
       await waitFor(() => expect(field).toHaveFocus());
     });
 
@@ -776,10 +785,10 @@ describe('when a press takes away what had the focus', () => {
       renderApp('/events/new');
       const field = await screen.findByLabelText('Search by name');
       fireEvent.change(field, { target: { value: 'any' } });
-      const add = await button('Add Bo');
+      const add = await button(`Add ${isolate('Bo')}`);
       add.focus();
       fireEvent.click(add, { detail: 1 });
-      const next = screen.getByRole('button', { name: 'Add Cy' });
+      const next = screen.getByRole('button', { name: `Add ${isolate('Cy')}` });
       await waitFor(() => expect(next).toHaveFocus());
       pressKey(next);
       await waitFor(() => expect(field).toHaveFocus());
@@ -868,7 +877,7 @@ describe('when a press takes away what had the focus', () => {
     const elsewhere = await button('Resolve report');
     elsewhere.focus();
     await act(async () => answer());
-    await screen.findByText('Bo is suspended.');
+    await screen.findByText(`${isolate('Bo')} is suspended.`);
     expect(elsewhere).toHaveFocus();
   });
 });

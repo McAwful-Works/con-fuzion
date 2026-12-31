@@ -13,6 +13,8 @@ Testing Library. End-to-end tests live in `e2e/` (Playwright against the jar and
   stop and raise it with the coordinator instead of working around it.
 - **Mobile-first.** Design for 375px wide first, then scale up. Touch targets are at least 44px.
 - **Plain text only** for user content. Never use `dangerouslySetInnerHTML`, and never render Markdown or HTML from users.
+- **A person’s words never reorder ours.** `<Bdi>` beside our words, `isolate()` in a plain string (`aria-label`,
+  page title, a sentence built in code), and `dir="auto"` where they’re alone in an element, or are typed in.
 - **Same origin.** Call `/api/...` with relative URLs. In dev, Vite proxies `/api` to `http://localhost:8080`.
   Mutations send the CSRF token from the `XSRF-TOKEN` cookie as the `X-XSRF-TOKEN` header.
 - **Time**: store and send UTC ISO strings. Show times in the event's time zone, plus the viewer's zone when they differ.

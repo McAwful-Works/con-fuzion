@@ -4,6 +4,7 @@ import { createQueryClient } from './api/queryClient';
 import type { components } from './api/schema';
 import { formatDeadline } from './features/rsvp/signup';
 import { envelope, jsonResponse, me, mockApi, renderApp, type RecordedCall } from './test-utils';
+import { isolate } from './components/isolate';
 
 type Schemas = components['schemas'];
 
@@ -431,7 +432,7 @@ describe('people search', () => {
   it('says who was added', async () => {
     const { region, type } = await search();
     await type('ad');
-    fireEvent.click(screen.getByRole('button', { name: 'Add Ada' }));
-    await waitFor(() => expect(region).toHaveTextContent('Added Ada.'));
+    fireEvent.click(screen.getByRole('button', { name: `Add ${isolate('Ada')}` }));
+    await waitFor(() => expect(region).toHaveTextContent(`Added ${isolate('Ada')}.`));
   });
 });

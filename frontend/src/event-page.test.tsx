@@ -3,7 +3,16 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createQueryClient } from './api/queryClient';
 import type { components } from './api/schema';
-import { envelope, errorEnvelope, jsonResponse, me, mockApi, renderApp } from './test-utils';
+import {
+  envelope,
+  errorEnvelope,
+  jsonResponse,
+  me,
+  mockApi,
+  renderApp,
+  wholeText,
+} from './test-utils';
+import { isolate } from './components/isolate';
 
 type Schemas = components['schemas'];
 type Event = Schemas['EventResponse'];
@@ -128,8 +137,8 @@ describe('the hero', () => {
     });
     await findTitle();
     expect(screen.getByText('Photoshoot')).toBeInTheDocument();
-    expect(screen.getByText('Hosted by Ada').parentElement).toHaveTextContent(
-      'Hosted by Ada · for Test Con and Retro Gamers · Friend of the host · Invited',
+    expect(screen.getByText(wholeText('Hosted by Ada')).parentElement).toHaveTextContent(
+      `Hosted by Ada · for ${isolate('Test Con')} and ${isolate('Retro Gamers')} · Friend of the host · Invited`,
     );
     expect(screen.queryByRole('region', { name: 'Who can see this' })).toBeNull();
   });
@@ -137,7 +146,9 @@ describe('the hero', () => {
   it('says nothing more when there is no reason to give', async () => {
     open(walk);
     await findTitle();
-    expect(screen.getByText('Hosted by Ada').parentElement).toHaveTextContent(/^Hosted by Ada$/);
+    expect(screen.getByText(wholeText('Hosted by Ada')).parentElement).toHaveTextContent(
+      /^Hosted by Ada$/,
+    );
   });
 
   it('puts the tag’s cover behind the title', async () => {

@@ -3,7 +3,7 @@
 
 import { expect } from '@playwright/test';
 import { createEvent } from './social.mjs';
-import { guild } from './support.mjs';
+import { guild, isolated } from './support.mjs';
 
 /** A guest's action on an event page (the bar on phones, the side card on desktop). The host has none. */
 export const panel = ({ page }) => page.getByRole('region', { name: 'Spots and signup' });
@@ -64,7 +64,7 @@ export async function leaveEvent(player) {
 
 /** On the host's event page: Remove next to `who`, then confirm. */
 export async function removeAttendee(host, who) {
-  await host.page.getByRole('button', { name: `Remove ${who.name}` }).click();
+  await host.page.getByRole('button', { name: `Remove ${isolated(who.name)}` }).click();
   await host.page
     .getByRole('alertdialog')
     .getByRole('button', { name: 'Remove', exact: true })

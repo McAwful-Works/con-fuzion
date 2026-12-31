@@ -10,6 +10,7 @@ import {
   mockApi,
   renderApp,
   type RecordedCall,
+  wholeText,
 } from './test-utils';
 
 type Schemas = components['schemas'];
@@ -47,7 +48,7 @@ describe('You', () => {
     renderApp('/you');
 
     expect(await screen.findByRole('heading', { level: 1, name: 'Con Goer' })).toBeInTheDocument();
-    expect(screen.getByText('@con_goer · from Discord')).toBeInTheDocument();
+    expect(screen.getByText(wholeText('@con_goer · from Discord'))).toBeInTheDocument();
     const discovery = await group('Discovery');
     const servers = discovery.getByRole('link', { name: /^Servers/ });
     expect(servers).toHaveAttribute('href', '/onboarding');

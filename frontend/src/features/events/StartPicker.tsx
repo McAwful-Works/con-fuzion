@@ -9,6 +9,7 @@ import { Field, FieldError } from './formFields';
 import { dayHeading, dayKey, shownZone } from './time';
 import { useViewerZone } from './useViewerZone';
 import type { EventFormValues, SectionProps } from './validation';
+import { Bdi } from '../../components/Bdi';
 
 /** The quick times: 10 AM to 8 PM, every 2 hours. */
 const QUICK = ['10:00', '12:00', '14:00', '16:00', '18:00', '20:00'];
@@ -198,7 +199,7 @@ export function StartPicker({
                         <Dot plan={p} className="mt-1.5" />
                         <span className="min-w-0 break-words">
                           {ownDay !== day && `${dayHeading(ownDay)} · `}
-                          {clock(p.startsAt, own, own !== zone)} · {p.title}{' '}
+                          {clock(p.startsAt, own, own !== zone)} · <Bdi>{p.title}</Bdi>{' '}
                           {note && <span className="text-ink-muted">({note})</span>}
                         </span>
                       </li>

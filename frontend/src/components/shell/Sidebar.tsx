@@ -76,7 +76,9 @@ export function Sidebar({ user, unread }: { user: Me; unread: number }) {
         >
           <img src={user.avatarUrl} alt="" className="size-8 shrink-0 rounded-full" />
           <span className="min-w-0 flex-1">
-            <span className="block truncate text-sm font-bold">{name}</span>
+            <span dir="auto" className="block truncate text-left text-sm font-bold">
+              {name}
+            </span>
             <span className="text-side-muted block truncate text-xs">@{user.username}</span>
           </span>
           <ChevronRight aria-hidden="true" className="text-side-muted size-4 shrink-0" />
