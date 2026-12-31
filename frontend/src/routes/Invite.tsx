@@ -5,6 +5,7 @@ import { useAcceptInvite, useInvitePreview } from '../api/social';
 import { ErrorState } from '../components/ErrorState';
 import { Skeleton } from '../components/Skeleton';
 import { pendingInvite } from '../features/social/pendingInvite';
+import { usePageTitle } from '../components/shell/usePageTitle';
 
 /** Every unusable link looks the same, so nothing here says why (D-011). */
 function InvalidInvite() {
@@ -33,6 +34,17 @@ export function Invite() {
   const navigate = useNavigate();
   const preview = useInvitePreview(token);
   const accept = useAcceptInvite(token);
+  const invalid =
+    isStatus(preview.error, 404) || isStatus(preview.error, 400) || isStatus(accept.error, 404);
+  usePageTitle(
+    invalid
+      ? 'Invite link not valid'
+      : preview.isError
+        ? 'Something went wrong'
+        : preview.isPending
+          ? 'Invitation'
+          : 'Friend invitation',
+  );
 
   const signedOut = isStatus(preview.error, 401);
   useEffect(() => {
@@ -50,7 +62,7 @@ export function Invite() {
     );
   }
   if (signedOut) return <Navigate to="/welcome" replace />;
-  if (isStatus(preview.error, 404) || isStatus(preview.error, 400) || isStatus(accept.error, 404)) {
+  if (invalid) {
     return <InvalidInvite />;
   }
   if (preview.isError) {

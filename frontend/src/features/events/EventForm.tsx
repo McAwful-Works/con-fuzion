@@ -147,7 +147,7 @@ export function EventForm({
   const section = { values, errors, set };
   const desktop = useDesktop();
   const atAudience = useLocation().hash === '#audience';
-  const { step, go, focusError, heading } = useSteps(desktop, atAudience);
+  const { step, go, focusError, heading, form } = useSteps(desktop, atAudience);
   useOpenAtHash(desktop, atAudience);
   const review = step === REVIEW_STEP;
   /** What a section is on this screen: a card among the others, or the one step shown. */
@@ -167,10 +167,8 @@ export function EventForm({
     setErrors(result.errors);
     if (!result.request) {
       // Something that passed earlier can fail by now, such as a start that has since gone by.
-      if (!desktop) {
-        go(firstStepWithErrors(result.errors));
-        focusError();
-      }
+      if (!desktop) go(firstStepWithErrors(result.errors));
+      focusError();
       return;
     }
     if (!event) rememberTimeZone(result.request.timeZone);
@@ -206,6 +204,7 @@ export function EventForm({
     // `data-event-page` gives the shell's main column room for the side column on desktop.
     // Below 1280px that column is narrower: at 20rem, the date picker’s days were under 44px wide.
     <form
+      ref={form}
       data-event-page
       onSubmit={submit}
       noValidate

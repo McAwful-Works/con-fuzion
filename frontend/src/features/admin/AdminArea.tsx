@@ -5,6 +5,7 @@ import { AuditLog } from './AuditLog';
 import { ReportDetail } from './ReportDetail';
 import { NoReportSelected, Reports } from './Reports';
 import { UserSearch } from './UserSearch';
+import { usePageTitle } from '../../components/shell/usePageTitle';
 
 const SECTIONS = [
   { to: '/admin', label: 'Reports' },
@@ -47,6 +48,7 @@ function Layout() {
 
 /** Everything under `/admin`, loaded only through `AdminRoute`. */
 export default function AdminArea() {
+  usePageTitle('Moderation');
   const admin = isAdmin(useMe().data);
   return (
     <Routes>

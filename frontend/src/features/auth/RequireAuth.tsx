@@ -5,6 +5,7 @@ import { ErrorState } from '../../components/ErrorState';
 import { Skeleton } from '../../components/Skeleton';
 import { useSyncPush } from '../push/usePush';
 import { invitePath, pendingInvite } from '../social/pendingInvite';
+import { usePageTitle } from '../../components/shell/usePageTitle';
 
 /** Layout route for every signed-in screen. A 401 from `GET /api/me` goes to the landing page. */
 export function RequireAuth() {
@@ -12,6 +13,8 @@ export function RequireAuth() {
   useSyncTimeZone(me.data);
   useSyncPush(me.data);
   const { pathname } = useLocation();
+  // Only when it's this that shows: a page below sets its own.
+  usePageTitle(me.isError && !me.data ? 'Something went wrong' : undefined);
 
   if (me.error instanceof ApiError && me.error.status === 401) {
     return <Navigate to="/welcome" replace />;
