@@ -60,7 +60,7 @@ describe('the new version note', () => {
     expect(screen.getByRole('button', { name: 'Not now' })).toBeInTheDocument();
   });
 
-  it('shows for a version that was already waiting, or on its way, when the page loaded', async () => {
+  it('shows for a version that was still downloading when the page loaded', async () => {
     const updates = fakeUpdates();
     const worker = updates.starts();
     await open();
@@ -106,6 +106,18 @@ describe('the new version note', () => {
     worker.becomes('activated');
 
     expect(reload).toHaveBeenCalledOnce();
+  });
+
+  it('doesn’t reload after Not now, even if Refresh was tapped first', async () => {
+    const updates = fakeUpdates();
+    await open();
+    const worker = updates.arrives();
+
+    click('Refresh');
+    click('Not now');
+    worker.becomes('activated');
+
+    expect(reload).not.toHaveBeenCalled();
   });
 
   it('keeps the page and the note when another tab refreshes, and can still refresh', async () => {

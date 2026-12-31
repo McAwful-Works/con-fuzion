@@ -971,7 +971,7 @@ Context · Decision · Consequences · Trigger to revisit
 - **Consequences:** someone who ignores the note stays on the old version until they close the app. So **the API has to
   keep working with the previous version of the app for a while** after a release: add before you remove, and don't
   change what an existing field or endpoint means in the same release as the app that needs it. The moderation chunk
-  isn't precached, so a tab on the old version can't open Moderation once a release has replaced that file, until it's
-  refreshed.
+  isn't precached, so a tab on the old version can't open Moderation once a release has replaced that file. It shows an
+  error until someone taps Refresh.
 - **Revisit:** if a release ever has to reach everyone at once, such as a security fix in the app itself. That needs a
   minimum version, which isn't built.

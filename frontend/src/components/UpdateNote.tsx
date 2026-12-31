@@ -12,6 +12,11 @@ function activate(waiting: ServiceWorker, done: () => void) {
   waiting.postMessage({ type: 'SKIP_WAITING' });
 }
 
+/** Not now, after a Refresh that hasn't taken effect yet: the page stays. */
+function cancel(waiting: ServiceWorker) {
+  waiting.onstatechange = null;
+}
+
 /**
  * Says when a newer version of the app has been downloaded, and loads it on a tap (D-020). It watches the
  * service worker's registration itself: `vite-plugin-pwa`'s callbacks miss a second release in the same
@@ -63,6 +68,11 @@ export function UpdateNote() {
     else reload();
   }
 
+  function dismiss() {
+    if (ready) cancel(ready);
+    setReady(null);
+  }
+
   return (
     <div
       className={
@@ -80,7 +90,7 @@ export function UpdateNote() {
           <button type="button" className="btn btn-primary btn-sm" onClick={refresh}>
             Refresh
           </button>
-          <button type="button" className="btn btn-ghost btn-sm" onClick={() => setReady(null)}>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={dismiss}>
             Not now
           </button>
         </div>
