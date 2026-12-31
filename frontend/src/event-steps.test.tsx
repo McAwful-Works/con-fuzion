@@ -14,7 +14,7 @@ import {
   typeStart,
 } from './test-utils';
 
-// jsdom has no `matchMedia`, so every test here sees the phone's five steps.
+// test-setup.ts removes `matchMedia`, so every test here sees the phone's five steps.
 
 type Schemas = components['schemas'];
 

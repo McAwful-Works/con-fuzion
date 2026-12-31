@@ -1499,7 +1499,7 @@ describe('the audit log', () => {
   });
 });
 
-/** jsdom has no `matchMedia`, so a test sees the phone layout unless it asks for the desktop one. */
+/** test-setup.ts removes `matchMedia`, so a test sees the phone layout unless it asks for the desktop one. */
 function onDesktop() {
   vi.stubGlobal('matchMedia', (query: string) => ({
     matches: query === '(min-width: 64rem)',
