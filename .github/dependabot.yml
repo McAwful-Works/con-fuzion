@@ -29,3 +29,18 @@ updates:
     groups:
       npm-minor-patch:
         update-types: [minor, patch]
+
+  # Digest updates of the Dockerfile's base images. A new major version of Java or Node is the owner's
+  # decision, so Dependabot doesn't propose one.
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: build
+      include: scope
+    ignore:
+      - dependency-name: eclipse-temurin
+        update-types: ["version-update:semver-major"]
+      - dependency-name: node
+        update-types: ["version-update:semver-major"]

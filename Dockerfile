@@ -6,9 +6,9 @@
 # `docker buildx imagetools inspect <image>:<tag>`.
 
 # Node is only copied into the build stage, because bootJar runs `npm ci` and `npm run build` in frontend/.
-FROM node:24-trixie-slim@sha256:4d00acb4bcc42c454c4eb801526f7ad7f772ea3bd4fd168c5cc2e384abcbb9d4 AS node
+FROM node:24-trixie-slim@sha256:fc3d17e5f2086c620cceb5410af6a7b1e44e6e3079865fbd991101784c896fe6 AS node
 
-FROM eclipse-temurin:25-jdk@sha256:ce2ef9d2d67a68de5e196d4de9d743327c44a10b57fe02ec39f572c652cacfd3 AS build
+FROM eclipse-temurin:25-jdk@sha256:a3004be8af9de358fb952d3535a3c3475d16d32430b9dff29f91a6fb8f9c8677 AS build
 COPY --from=node /usr/local/bin/node /usr/local/bin/node
 COPY --from=node /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/npm
 RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm
@@ -27,7 +27,16 @@ COPY backend/src src
 COPY frontend ../frontend
 RUN --mount=type=cache,target=/root/.gradle ./gradlew bootJar --no-daemon --console=plain
 
-FROM eclipse-temurin:25-jre@sha256:4ed132f6832e9804b123e89a849a7b4502756ae64a4ee08ebab939d9d5d0a9fa
+FROM eclipse-temurin:25-jre@sha256:daac5882d913911e9e6a8636545b89fa774963a97a2f18f57825d288246ff15a
+# Ubuntu's security updates reach the base image later than they reach Ubuntu, so every build installs them (owner,
+# 2026-12-30, D-016). Two builds of one commit can therefore hold different system packages. That is accepted, because
+# prod deploys the image digest that staging tested. A build for release must not reuse a cached copy of this layer
+# (`docker build --no-cache`). The base image's `pebble` (Canonical's service manager, which nothing here runs) is
+# deleted, because its Go standard library has known holes. `--error-on=any` makes a failed download fail the build,
+# instead of installing no updates and passing.
+RUN apt-get update --error-on=any \
+	&& DEBIAN_FRONTEND=noninteractive apt-get upgrade --yes --no-install-recommends \
+	&& rm -rf /var/lib/apt/lists/* /usr/bin/pebble
 RUN groupadd --system --gid 10001 app \
 	&& useradd --system --uid 10001 --gid app --no-create-home --shell /usr/sbin/nologin app
 WORKDIR /app
