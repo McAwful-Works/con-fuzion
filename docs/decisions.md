@@ -755,6 +755,13 @@ Context · Decision · Consequences · Trigger to revisit
     - PRs that touch `infra/` get fmt, validate and a plan comment, never `apply`;
     - GitHub reaches AWS only through OIDC: a read-only plan role for PRs, and a deploy role for each environment;
     - Flyway runs at app start.
+  - **The image's system packages** *(owner, 2026-12-30, #252)*: the final stage runs `apt-get update` and
+    `apt-get upgrade` on every build, because Ubuntu's security fixes can reach `eclipse-temurin:25-jre` weeks after
+    they reach Ubuntu (the glibc and shadow fixes were missing from its newest tag). Two builds of one commit can then hold
+    different system packages. That is accepted, because prod deploys the image digest that staging tested, not a
+    rebuild. A build for release must not reuse a cached copy of that layer. The same layer deletes `/usr/bin/pebble`,
+    Canonical's service manager, which the image never runs. Dependabot's `docker` entry moves the three base-image digests weekly, and
+    skips new major versions of Java and Node, which are the owner's decision.
   - **Client IP:** the ALB accepts traffic only from CloudFront's origin-facing prefix list, plus a secret origin
     header. The app reads `CloudFront-Viewer-Address` only when that secret is present, and never reads
     `X-Forwarded-For`.
