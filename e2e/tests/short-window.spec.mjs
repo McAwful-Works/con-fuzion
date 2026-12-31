@@ -68,6 +68,7 @@ test('78. in a short window the top bar and the action bar scroll with the page,
   for (const size of [
     { width: 320, height: 256 },
     { width: 844, height: 390 },
+    { width: 956, height: 440 },
   ]) {
     await page.setViewportSize(size);
     await scrollTo(page, 0);
@@ -126,6 +127,18 @@ test('79. a phone held upright keeps its bars on screen, and the page asks for t
     await page.evaluate(() => getComputedStyle(document.documentElement).scrollPaddingTop),
   ).toBe('72px');
 
+  // A phone held upright in a browser tab has about 460px of page (Safari on a small iPhone): still pinned.
+  await page.setViewportSize({ width: 320, height: 460 });
+  await scrollTo(page, 0);
+  seen = await bars(page);
+  expect(seen.topbar.position).toBe('sticky');
+  expect(seen.actionbar.position).toBe('sticky');
+  expect(seen.actionbar.bottom).toBe(460);
+  expect(
+    await page.evaluate(() => getComputedStyle(document.documentElement).scrollPaddingTop),
+  ).toBe('72px');
+  await page.setViewportSize({ width: 320, height: 568 });
+
   // My plans: the tab bar is pinned, and in a short window it ends the page instead.
   await page.goto('/plans');
   await expect(page.getByRole('heading', { level: 1, name: 'My plans' })).toBeVisible();
@@ -167,6 +180,7 @@ test('80. in a short window the field with the focus is not behind a bar', async
   for (const size of [
     { width: 320, height: 256 },
     { width: 844, height: 390 },
+    { width: 956, height: 440 },
   ]) {
     await page.setViewportSize(size);
     await page.goto('/events/new');

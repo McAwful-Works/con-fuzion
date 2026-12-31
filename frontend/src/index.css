@@ -115,12 +115,14 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 /*
- * A short window: 400% zoom, a phone held sideways, a window with a lot of text size. Below 32rem
- * (512px, with the browser's text size), under the smallest phone held upright (568px), the bars
- * scroll with the page instead of staying on screen. Keep it one height: `scroll-padding` below
+ * A short window: 400% zoom, a phone held sideways, a window with a lot of text size. Below 28rem
+ * (448px, with the browser's text size) the bars scroll with the page instead of staying on screen.
+ * That is above every phone held sideways (up to about 440px) and 400% zoom, and below what an
+ * upright phone's page gets, even in a browser tab with its toolbars (about 460px on an iPhone SE
+ * in Safari, 510px on a 360 × 640 Android phone). Keep it one height: `scroll-padding` below
  * follows it. On-screen keyboards must not move it (`interactive-widget` in index.html).
  */
-@custom-variant short (@media (height < 32rem));
+@custom-variant short (@media (height < 28rem));
 
 @layer base {
   :root {
@@ -188,7 +190,7 @@
    * Scroll a focused element clear of the top bar and the tab bar, which stay on screen. In a short
    * window (the `short` variant) they scroll away with the page, and there is nothing to clear.
    */
-  @media (height >= 32rem) {
+  @media (height >= 28rem) {
     html:has([data-topbar]) {
       scroll-padding-top: 4.5rem;
     }
