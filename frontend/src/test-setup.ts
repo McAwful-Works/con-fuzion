@@ -26,3 +26,13 @@ if (typeof window !== 'undefined') {
     disconnect() {}
   };
 }
+
+// Tests see the phone layout unless they stub `matchMedia` themselves. From 31.1 jsdom has one, which
+// reports a 1024px window: the desktop layout.
+if (typeof window !== 'undefined') {
+  Object.defineProperty(window, 'matchMedia', {
+    value: undefined,
+    configurable: true,
+    writable: true,
+  });
+}

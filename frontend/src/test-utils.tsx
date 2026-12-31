@@ -38,7 +38,7 @@ export const errorEnvelope: Schemas['ResponseRecordErrorResponseBodyRecord'] = {
 };
 
 /**
- * From 1024px up. jsdom has no `matchMedia`, so without this the window is a phone's. Undone by
+ * From 1024px up. test-setup.ts removes `matchMedia`, so without this the window is a phone's. Undone by
  * `vi.unstubAllGlobals`.
  */
 export function onDesktop() {

@@ -59,7 +59,7 @@ async function makeLink() {
   fireEvent.click(screen.getByRole('button', { name: 'Make an invite link' }));
 }
 
-/** From 1024px up. jsdom has no `matchMedia`, so without this the window is a phone's. */
+/** From 1024px up. test-setup.ts removes `matchMedia`, so without this the window is a phone's. */
 function onDesktop() {
   vi.stubGlobal('matchMedia', (query: string) => ({
     matches: query === '(min-width: 64rem)',
