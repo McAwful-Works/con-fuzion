@@ -25,7 +25,7 @@ export function CircleForm({
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (trimmed) onSubmit(trimmed);
+    if (trimmed && !pending) onSubmit(trimmed);
   };
 
   return (
@@ -40,7 +40,12 @@ export function CircleForm({
           className="field-control"
         />
       </label>
-      <button type="submit" className="btn btn-primary btn-sm" disabled={pending || !trimmed}>
+      <button
+        type="submit"
+        className="btn btn-primary btn-sm"
+        disabled={!trimmed}
+        aria-disabled={pending || undefined}
+      >
         {submitLabel}
       </button>
       {error !== null && error !== undefined && (

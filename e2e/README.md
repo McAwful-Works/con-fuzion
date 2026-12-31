@@ -56,6 +56,9 @@ terms forbid scripting it. Nothing here touches the real Discord, and no credent
   `Emulation.setSafeAreaInsetsOverride`), high contrast (`forcedColors: 'active'`, through computed styles), the focus ring on
   the sidebar's current Host button, and My plans at 320px with three-digit counts and text at 200%. Plans the app would take long
   to make are faked by wrapping `fetch` in the page: the service worker answers before `page.route` could.
+- `tests/page-focus.spec.mjs` (#266) checks the page titles and where the focus goes after a page change, in a real
+  browser: a mouse click leaves no ring on the heading, Back and Forward move the focus, and a meetup with errors
+  on desktop focuses the first one and brings it into view.
 - `tests/maintenance.spec.mjs` (M5) starts a second jar with `con-fuzion.maintenance=true` (the flag is read at
   startup), checks it and stops it. Its log is `e2e/.run/maintenance/backend.log`, attached to the report on failure.
 - `tests/inbox-offline.spec.mjs` checks what the app says: a meetup opened offline (the signal dropping, and a
@@ -63,6 +66,8 @@ terms forbid scripting it. Nothing here touches the real Discord, and no credent
   is accepted, a new friend's name there, the locked guest list's count and My plans' "upcoming" count.
 - `tests/update.spec.mjs` covers the new version note (D-020). It serves the jar's frontend again on a free port of
   its own and changes `sw.js` there, which the browser takes for a release.
+- `tests/focus.spec.mjs` checks that a control keeps the keyboard's focus while it saves, which jsdom can't show: it
+  leaves the focus on a `disabled` button, and a browser doesn't.
 
 ## Run it locally
 

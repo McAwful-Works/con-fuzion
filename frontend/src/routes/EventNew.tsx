@@ -4,11 +4,13 @@ import { useMe } from '../api/me';
 import { Skeleton } from '../components/Skeleton';
 import { EventForm } from '../features/events/EventForm';
 import { browserTimeZone, isValidTimeZone } from '../features/events/time';
+import { usePageTitle } from '../components/shell/usePageTitle';
 
 export function EventNew() {
   const navigate = useNavigate();
   const me = useMe();
   const create = useCreateEvent();
+  usePageTitle('Host a meetup');
 
   // The profile's zone is the default; wait for it so the form doesn't start with the wrong one.
   if (me.isPending) return <Skeleton className="h-64 w-full" />;

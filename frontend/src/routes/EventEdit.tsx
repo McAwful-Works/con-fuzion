@@ -7,6 +7,7 @@ import { useGoBack } from '../components/shell/useGoBack';
 import { Skeleton } from '../components/Skeleton';
 import { EventForm } from '../features/events/EventForm';
 import { EventNotFound } from './EventDetail';
+import { usePageTitle } from '../components/shell/usePageTitle';
 
 export function EventEdit() {
   const { eventId = '' } = useParams();
@@ -64,9 +65,21 @@ function EditPage({ eventId }: { eventId: string }) {
     setOpened({ stale: !event.isFetchedAfterMount || event.isError });
   }
   useScrollBack(opened !== null);
+  const missing = event.error instanceof ApiError && [400, 404].includes(event.error.status);
+  // Only the host can edit, and a cancelled event can't be.
+  const notTheirs = opened !== null && event.data !== undefined && !event.data.isHost;
+  usePageTitle(
+    missing || notTheirs
+      ? 'Event not found'
+      : !event.isPending && !event.data
+        ? 'Something went wrong'
+        : opened && event.data?.status === 'CANCELLED'
+          ? 'Event cancelled'
+          : 'Edit meetup',
+  );
 
   if (event.isPending) return <Skeleton className="h-64 w-full" />;
-  if (event.error instanceof ApiError && [400, 404].includes(event.error.status)) {
+  if (missing) {
     return <EventNotFound />;
   }
   // A refetch that fails keeps the data, and the form with what was typed in it.

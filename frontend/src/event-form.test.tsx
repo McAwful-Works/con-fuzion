@@ -769,3 +769,65 @@ describe('going from one event’s form to another’s', () => {
     expect(field('Title')).toHaveValue(other.title);
   });
 });
+
+describe('a meetup that can’t be saved, on desktop', () => {
+  // jsdom has no `scrollIntoView`.
+  const into = vi.fn();
+  beforeEach(() => {
+    Element.prototype.scrollIntoView = into;
+  });
+  afterEach(() => {
+    delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+    into.mockClear();
+  });
+
+  it('takes the focus to the first field with an error, and brings its message into view', async () => {
+    signedIn();
+    renderApp('/events/new');
+    await screen.findByLabelText('Title');
+
+    click('Create meetup');
+
+    expect(screen.getByText('There are 4 things to fix.')).toBeInTheDocument();
+    expect(field('Title')).toHaveFocus();
+    expect(into).toHaveBeenCalled();
+    expect(into.mock.contexts.at(-1)).toHaveTextContent('Give your event a title.');
+
+    fill('Title', 'Panel');
+    click('Create meetup');
+    expect(field('Location')).toHaveFocus();
+  });
+
+  it('goes on to the start time, then the audience', async () => {
+    signedIn();
+    renderApp('/events/new');
+    await screen.findByLabelText('Title');
+    fill('Title', 'Panel');
+    fill('Location', 'Room 4');
+
+    click('Create meetup');
+    expect(screen.getByRole('group', { name: 'Start time' })).toHaveAccessibleDescription(
+      'Choose when it starts.',
+    );
+    expect(screen.getByRole('button', { name: '10:00 AM' })).toHaveFocus();
+
+    const soon = new Date(Date.now() + 10 * 86_400_000).toISOString();
+    typeStart(utcToZonedLocal(soon, 'America/Chicago'));
+    click('Create meetup');
+    expect(field('All my friends')).toHaveFocus();
+  });
+
+  it('takes the focus when something that passed has failed by the time it’s sent', async () => {
+    signedIn();
+    renderApp('/events/new');
+    await screen.findByLabelText('Title');
+    fill('Title', 'Panel');
+    fill('Location', 'Room 4');
+    fireEvent.click(field('All my friends'));
+    typeStart(utcToZonedLocal(new Date(Date.now() - 86_400_000).toISOString(), 'America/Chicago'));
+
+    click('Create meetup');
+
+    expect(field('Starts')).toHaveFocus();
+  });
+});

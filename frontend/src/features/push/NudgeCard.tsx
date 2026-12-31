@@ -3,6 +3,7 @@ import { useEffect, useRef } from 'react';
 import { useMe } from '../../api/me';
 import { useHasSubscription } from '../../api/push';
 import { ErrorState } from '../../components/ErrorState';
+import { whileSaving } from '../../components/focus';
 import { SideCard } from '../discover/SideCards';
 import { subscribeFromTap } from './browserPush';
 import { usePushAvailability } from './PushSetting';
@@ -52,13 +53,13 @@ export function NudgeCard() {
             <button
               type="button"
               className="btn btn-secondary btn-sm w-full"
-              disabled={turnOn.isPending || blocked}
+              disabled={blocked}
               // The permission prompt and the subscription start from this tap, never from loading the page.
-              onClick={() => {
+              {...whileSaving(turnOn.isPending, () => {
                 const attempt = subscribeFromTap(publicKey);
                 attempt.catch(() => undefined); // mutate() reports the failure
                 turnOn.mutate(attempt);
-              }}
+              })}
             >
               <Bell aria-hidden="true" className="size-4" />
               Turn on notifications

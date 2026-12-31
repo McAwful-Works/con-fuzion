@@ -7,6 +7,7 @@ import { useDesktop } from '../../components/shell/useDesktop';
 import { Fact, When } from './Fact';
 import { words } from './labels';
 import { LoadMore } from './LoadMore';
+import { usePageTitle } from '../../components/shell/usePageTitle';
 
 type Details = AuditEntry['details'];
 
@@ -130,6 +131,7 @@ function AuditCards({ entries }: { entries: AuditEntry[] }) {
 
 /** Admin only: every moderator and admin action, newest first (D-015 rule 15). */
 export function AuditLog() {
+  usePageTitle('Moderation');
   const desktop = useDesktop();
   const log = useAuditLog();
   const entries = log.data?.pages.flatMap((page) => page.items) ?? [];

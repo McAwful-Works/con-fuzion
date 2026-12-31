@@ -1,5 +1,5 @@
 import { WifiOff, X } from 'lucide-react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Outlet, ScrollRestoration, useMatch, useMatches } from 'react-router';
 import { isModerator, useMe } from '../api/me';
 import { useUnavailable } from '../api/maintenance';
@@ -12,6 +12,7 @@ import type { ShellPage } from './shell/page';
 import { Sidebar } from './shell/Sidebar';
 import { TabBar } from './shell/TabBar';
 import { TopBar } from './shell/TopBar';
+import { usePageFocus } from './shell/usePageFocus';
 import { UpdateNote } from './UpdateNote';
 
 /**
@@ -49,6 +50,8 @@ export function AppShell() {
   const setup = useSetupVisit() && Boolean(user) && !unavailable;
   const navigation = Boolean(user) && !setup;
   const tabs = navigation && !page?.detail;
+  const main = useRef<HTMLElement>(null);
+  usePageFocus(main);
 
   return (
     <div className={navigation ? 'lg:grid lg:grid-cols-[16.5rem_minmax(0,1fr)]' : undefined}>
@@ -91,10 +94,12 @@ export function AppShell() {
           </div>
         )}
         <main
+          // Holds the focus while a new page has no heading yet (`usePageFocus`).
+          ref={main}
           className={
             setup
-              ? 'flex w-full flex-1 flex-col'
-              : `mx-auto w-full max-w-3xl flex-1 px-4 py-6 has-[>[data-event-page]]:flex has-[>[data-event-page]]:flex-col has-[>[data-welcome-page]]:max-w-[80rem] lg:has-[>[data-welcome-page]]:px-12 ${user ? 'lg:max-w-(--column) lg:px-10 lg:py-8' : ''}`
+              ? 'flex w-full flex-1 flex-col focus:outline-none'
+              : `focus:outline-none mx-auto w-full max-w-3xl flex-1 px-4 py-6 has-[>[data-event-page]]:flex has-[>[data-event-page]]:flex-col has-[>[data-welcome-page]]:max-w-[80rem] lg:has-[>[data-welcome-page]]:px-12 ${user ? 'lg:max-w-(--column) lg:px-10 lg:py-8' : ''}`
           }
         >
           {unavailable ? <MaintenancePage /> : <Outlet />}

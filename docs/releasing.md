@@ -12,6 +12,8 @@ Con-Fuzion uses **trunk-based development with release tags** (decision D-009). 
 - **Unfinished work** merges only when it's harmless. If a feature spans several PRs, the early PRs leave it
   unreachable (no route or menu entry) until the last one wires it in. There's no flag framework and no long-lived
   feature branches.
+- **API changes** keep working with the previous version of the app, because people switch only when they tap Refresh
+  (D-020). Remove something in a later release than the one whose app stops using it.
 
 ## Versions
 - Versions follow SemVer tags: `vMAJOR.MINOR.PATCH`. The project stays on `0.x` until the MVP launch, which is

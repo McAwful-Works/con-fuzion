@@ -16,6 +16,7 @@ import { BanAction } from './BanAction';
 import { Fact, When } from './Fact';
 import { RolesAction } from './RolesAction';
 import { SuspendAction } from './SuspendAction';
+import { usePageTitle } from '../../components/shell/usePageTitle';
 
 /** The contract's pattern for a Discord user ID. */
 const DISCORD_ID = /^[0-9]{17,19}$/;
@@ -228,6 +229,7 @@ function NoAccount({ discordId }: { discordId: string }) {
 
 /** Find people by name or ID. The query is in the address, so a report can link straight to one. */
 export function UserSearch() {
+  usePageTitle('Moderation');
   const desktop = useDesktop();
   const [params, setParams] = useSearchParams();
   const q = (params.get('q') ?? '').trim();

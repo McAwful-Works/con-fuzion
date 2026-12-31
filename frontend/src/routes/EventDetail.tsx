@@ -19,6 +19,7 @@ import { ReportSheet } from '../features/reports/ReportSheet';
 import { AttendeeList, LockedGuestList } from '../features/rsvp/AttendeeList';
 import { RsvpPanel } from '../features/rsvp/RsvpPanel';
 import { useOnline } from '../features/rsvp/useOnline';
+import { usePageTitle } from '../components/shell/usePageTitle';
 
 export function EventNotFound() {
   return (
@@ -208,6 +209,12 @@ export function EventDetail() {
   const { eventId = '' } = useParams();
   const query = useEvent(eventId);
   const online = useOnline();
+  const missing = query.error instanceof ApiError && [400, 404].includes(query.error.status);
+  usePageTitle(
+    missing
+      ? 'Event not found'
+      : (query.data?.title ?? (query.isPending && online ? 'Meetup' : 'Something went wrong')),
+  );
 
   // Offline, React Query holds the request back instead of failing it, which would leave the skeleton
   // up. Say why; the event loads by itself once there's a connection.
@@ -225,7 +232,7 @@ export function EventDetail() {
       </div>
     );
   }
-  if (query.error instanceof ApiError && [400, 404].includes(query.error.status)) {
+  if (missing) {
     return <EventNotFound />;
   }
   // Only with nothing loaded: a failed background refetch keeps the page, and what's typed in it.

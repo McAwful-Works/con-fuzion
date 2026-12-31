@@ -426,6 +426,23 @@ describe('the My plans side column', () => {
     ]);
   });
 
+  it('keeps the focus on its button while the browser asks, and asks once', async () => {
+    onDesktop();
+    const browser = pushBrowser();
+    pushServer();
+    browser.requestPermission.mockReturnValue(new Promise(() => {}));
+    renderApp('/plans');
+
+    const button = await screen.findByRole('button', { name: 'Turn on notifications' });
+    button.focus();
+    fireEvent.click(button);
+    await waitFor(() => expect(button).toHaveAttribute('aria-disabled', 'true'));
+    expect(button).not.toHaveAttribute('disabled');
+    expect(button).toHaveFocus();
+    fireEvent.click(button);
+    expect(browser.requestPermission).toHaveBeenCalledTimes(1);
+  });
+
   it('says what happened when the permission is refused', async () => {
     onDesktop();
     pushBrowser({ answer: 'denied' });

@@ -7,9 +7,11 @@ import { TimeZonePicker } from '../features/events/TimeZonePicker';
 import { useViewerZone } from '../features/events/useViewerZone';
 import { AppearanceChoice, InstallRow, PushRow } from '../features/you/DeviceSettings';
 import { ButtonRow, Group, GroupHeading, LinkRow, RowLabel } from '../features/you/rows';
+import { usePageTitle } from '../components/shell/usePageTitle';
 
 /** `/you`: who you're signed in as, and your settings. */
 export function Settings() {
+  usePageTitle('You');
   // `RequireAuth` has already loaded it.
   const me = useMe().data;
   const guilds = useGuilds().data;
@@ -101,14 +103,14 @@ function Account() {
         <ButtonRow
           icon={LogOut}
           title="Sign out"
-          disabled={busy}
+          saving={busy}
           onClick={() => signOut.mutate(undefined, leave)}
         />
         <ButtonRow
           icon={MonitorSmartphone}
           title="Sign out everywhere"
           sub="Ends your sessions on every device, including this one."
-          disabled={busy}
+          saving={busy}
           onClick={() => everywhere.mutate(undefined, leave)}
         />
       </Group>

@@ -1,5 +1,6 @@
 import { ChevronRight } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode, type Ref } from 'react';
+import { whileSaving } from '../../components/focus';
 import type { FieldErrors } from './validation';
 
 /** The phone's five steps, in order. The first four are the form's sections, each with its fields. */
@@ -38,11 +39,12 @@ export function firstStepWithErrors(errors: FieldErrors): number {
 
 /**
  * Which step a phone shows. A move takes focus, and the view, to the new step's question, and
- * `focusError` takes them to its first field with an error instead.
+ * `focusError` takes them to its first field with an error instead, on desktop too.
  */
 export function useSteps(desktop: boolean, atAudience: boolean) {
   const [step, setStep] = useState(atAudience ? AUDIENCE_STEP : 0);
   const heading = useRef<HTMLHeadingElement>(null);
+  const form = useRef<HTMLFormElement>(null);
   // Not on arrival, unless a link asked for a step.
   const moved = useRef(atAudience);
   useEffect(() => {
@@ -59,7 +61,7 @@ export function useSteps(desktop: boolean, atAudience: boolean) {
   useEffect(() => {
     if (!failed.current) return;
     failed.current = false;
-    const error = heading.current?.closest('form')?.querySelector('[role="alert"][id]');
+    const error = form.current?.querySelector('[role="alert"][id]');
     const field = document.querySelector<HTMLElement>(`[aria-describedby~="${error?.id}"]`);
     const control = field?.matches('input, textarea, select')
       ? field
@@ -75,7 +77,7 @@ export function useSteps(desktop: boolean, atAudience: boolean) {
   const focusError = () => {
     failed.current = true;
   };
-  return { step, go, focusError, heading };
+  return { step, go, focusError, heading, form };
 }
 
 export function StepHeader({ step, ref }: { step: number; ref: Ref<HTMLHeadingElement> }) {
@@ -141,8 +143,7 @@ export function StepBar({
             className="btn btn-secondary"
             aria-label={`Back to ${STEPS[step - 1]!.label}`}
             // Changes made while a save is on its way would be lost.
-            disabled={pending}
-            onClick={onBack}
+            {...whileSaving(pending, onBack)}
           >
             Back
           </button>
@@ -150,7 +151,7 @@ export function StepBar({
         <button
           type="submit"
           className="btn btn-primary flex-1"
-          disabled={pending}
+          aria-disabled={pending || undefined}
           // A double tap on the last Next mustn't also press the button that takes its place.
           onClick={(e) => !next && e.detail > 1 && e.preventDefault()}
         >

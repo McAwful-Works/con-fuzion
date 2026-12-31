@@ -7,9 +7,11 @@ import {
 } from '../api/notifications';
 import { ErrorState } from '../components/ErrorState';
 import { NotificationList } from '../features/notifications/NotificationList';
+import { usePageTitle } from '../components/shell/usePageTitle';
 
 /** `/inbox`. Opening it already tells the server what's read; "Mark all read" clears the dots. */
 export function Notifications() {
+  usePageTitle('Inbox');
   const inbox = useNotifications();
   const markRead = useMarkRead();
   const clearDots = useClearUnreadDots();
@@ -32,7 +34,7 @@ export function Notifications() {
         {items.length > 0 && (
           <button
             type="button"
-            className="btn btn-ghost btn-sm aria-disabled:opacity-50"
+            className="btn btn-ghost btn-sm"
             // Not `disabled`, which would drop the keyboard to the top of the page once pressed.
             aria-disabled={!anyUnread || markRead.isPending}
             onClick={() => {

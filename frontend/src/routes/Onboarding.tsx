@@ -8,6 +8,7 @@ import { installHintDismissed, useInstallHint } from '../features/install/instal
 import { useSetupVisit } from '../features/onboarding/useSetupVisit';
 import { PushSetting, usePushAvailability } from '../features/push/PushSetting';
 import { ServerList } from '../features/servers/ServerList';
+import { usePageTitle } from '../components/shell/usePageTitle';
 
 const ORDER = ['servers', 'notifications', 'install'] as const;
 type Step = (typeof ORDER)[number];
@@ -37,6 +38,7 @@ function Setup() {
   const { support, key } = usePushAvailability();
   const [step, setStep] = useState<Step>('servers');
   const heading = useRef<HTMLHeadingElement>(null);
+  usePageTitle('Set up');
 
   const offered: Record<Step, boolean> = {
     servers: true,
@@ -143,6 +145,7 @@ function Progress({ steps, current }: { steps: readonly Step[]; current: Step })
 /** A return to `/onboarding` from inside the app: the servers, and the way back. */
 function ServersAgain() {
   const done = useGoBack('/you');
+  usePageTitle('Servers');
   return (
     <div className="space-y-4">
       <h1 className={HEADING}>{STEPS.servers.title}</h1>

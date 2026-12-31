@@ -5,6 +5,7 @@ import { useMe } from '../api/me';
 import { SignInLink } from '../features/auth/SignInLink';
 import { pendingInvite } from '../features/social/pendingInvite';
 import { ExampleCards } from '../features/welcome/ExampleCards';
+import { usePageTitle } from '../components/shell/usePageTitle';
 
 const HOW_IT_WORKS = [
   {
@@ -32,6 +33,7 @@ const PRIVACY = [
  * from `/api/me`, which finds a visitor who is already signed in, it makes no request (D-017).
  */
 export function Landing() {
+  usePageTitle('Welcome');
   const me = useMe();
   const [params, setParams] = useSearchParams();
   const [hasInvite] = useState(() => pendingInvite.get() !== null);

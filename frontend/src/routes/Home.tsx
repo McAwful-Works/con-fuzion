@@ -4,9 +4,11 @@ import { FilterBar } from '../features/discover/FilterBar';
 import { SideCards } from '../features/discover/SideCards';
 import { useFeedFilters } from '../features/discover/useFeedFilters';
 import { EventFeed } from '../features/events/EventFeed';
+import { usePageTitle } from '../components/shell/usePageTitle';
 
 /** Discover: the meetups you can see, with your offers, plans and servers beside them on desktop. */
 export function Home() {
+  usePageTitle('Discover');
   const search = useFeedFilters();
   const allChip = useRef<HTMLButtonElement>(null);
   const { servers } = search;

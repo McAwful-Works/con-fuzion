@@ -232,7 +232,7 @@
   @apply inline-flex min-h-12 items-center justify-center gap-2 px-5 py-2;
   @apply text-center text-[0.9375rem] font-bold;
   /* The focus ring clears the offset shadow. */
-  @apply focus-visible:outline-offset-3 disabled:opacity-50;
+  @apply focus-visible:outline-offset-3 disabled:opacity-50 aria-disabled:opacity-50;
 }
 @utility btn-primary {
   @apply bg-accent text-accent-ink;
@@ -355,7 +355,7 @@
  */
 @utility switch {
   @apply border-control-outline bg-surface-sunken relative inline-block h-7 w-12 shrink-0;
-  @apply rounded-full border-2 disabled:opacity-50;
+  @apply rounded-full border-2 disabled:opacity-50 aria-disabled:opacity-50;
   &::before {
     @apply border-control-outline bg-knob absolute top-0.5 left-0.5 size-5 rounded-full border-2;
     content: '';
