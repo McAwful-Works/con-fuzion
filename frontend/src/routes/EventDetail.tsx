@@ -170,7 +170,7 @@ function EventPage({ event, load }: { event: Event; load: Reload }) {
       <div className="min-w-0 space-y-5">
         <EventHero event={event} />
         {cancelled && (
-          <div id="event-cancelled" role="status" className="card p-4">
+          <div id="event-cancelled" className="card p-4">
             <p className="font-semibold">This event was cancelled.</p>
           </div>
         )}

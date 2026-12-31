@@ -141,7 +141,9 @@ describe('MonthGrid', () => {
     show();
 
     expect(monthName()).toBe('November 2026');
-    expect(day('November 28')).toHaveAccessibleName('Saturday, November 28, 2026, 2 plans');
+    expect(day('November 28')).toHaveAccessibleName(
+      'Saturday, November 28, 2026, 2 plans, selected',
+    );
     expect(day('November 28')).toHaveTextContent('28busy');
     expect(day('December 2')).toHaveAccessibleName('Wednesday, December 2, 2026, no plans');
     expect(day('November 26')).toHaveAttribute('aria-current', 'date');
