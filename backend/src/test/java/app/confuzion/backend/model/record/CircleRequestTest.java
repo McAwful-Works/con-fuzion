@@ -56,4 +56,27 @@ class CircleRequestTest {
 		for (var pattern : List.of(CircleRequest.TRIMMED, CircleRequest.NO_NUL))
 			assertThat(pattern).doesNotContain(".", "\\s", "\\S", "\\w", "\\W", "\\b", "\\R", "\\p");
 	}
+
+	/**
+	 * Tests that exactly U+202A to U+202E are removed, and that the isolates, marks
+	 * and right-to-left letters stay.
+	 */
+	@Test
+	void testOnlyTheOverridesAndEmbeddingsAreRemoved() {
+		assertThat(new CircleRequest("a\u202Ab\u202Bc\u202Cd\u202De\u202Ef").name()).isEqualTo("abcdef");
+		var kept = "\u2066a\u2067b\u2068c\u2069d\u200Ee\u200F \u05D0\u05D1";
+		assertThat(new CircleRequest(kept).name()).isEqualTo(kept);
+		assertThat(new CircleRequest(null).name()).isNull();
+	}
+
+	/**
+	 * Tests that whitespace a removal uncovers goes too, and that text with nothing
+	 * to remove is left as it is, so the pattern still refuses it.
+	 */
+	@Test
+	void testWhitespaceIsStrippedOnlyWhereSomethingWasRemoved() {
+		assertThat(new CircleRequest("\u202E Crew \u202C").name()).isEqualTo("Crew");
+		assertThat(new CircleRequest("\u202E\u202C").name()).isEmpty();
+		assertThat(new CircleRequest(" Crew ").name()).isEqualTo(" Crew ");
+	}
 }

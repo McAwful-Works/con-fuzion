@@ -53,4 +53,29 @@ public record CircleRequest(
 	 * can't store.
 	 */
 	public static final String NO_NUL = "^[^\\x00]*$";
+
+	/**
+	 * Removes the direction overrides and embeddings from the name, before it is
+	 * validated.
+	 */
+	public CircleRequest {
+		name = withoutOverrides(name);
+	}
+
+	/**
+	 * Removes the direction embedding and override characters, U+202A to U+202E,
+	 * which can make text read backwards. Isolates and direction marks stay,
+	 * because right-to-left text uses them. Where one was removed, whitespace left
+	 * at either end goes too, so a client that trimmed its text isn't refused for
+	 * what the removal uncovered.
+	 *
+	 * @param text the text, or {@code null}
+	 * @return the text without them, or {@code null}
+	 */
+	static String withoutOverrides(String text) {
+		if (text == null)
+			return null;
+		var kept = text.replaceAll("[\\u202A-\\u202E]", "");
+		return kept.length() == text.length() ? text : kept.strip();
+	}
 }

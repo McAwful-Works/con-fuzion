@@ -147,6 +147,24 @@ class CircleControllerIntegrationTest {
 	}
 
 	/**
+	 * Tests that a create and a rename save the name without direction overrides,
+	 * that a name of nothing else is refused, and that names are unique without
+	 * them.
+	 */
+	@Test
+	void namesAreSavedWithoutDirectionOverrides() throws Exception {
+		var me = fixtures.user("owner", null);
+		var crew = create(me, "Cr\u202Eew");
+		mockMvc.perform(get("/api/circles/" + crew).with(login(me))).andExpect(jsonPath("$.body.name").value("Crew"));
+		mockMvc.perform(write(post("/api/circles"), me, "{\"name\":\"\u202DCrew\"}")).andExpect(status().isConflict());
+
+		mockMvc.perform(write(patch("/api/circles/" + crew), me, "{\"name\":\"\u2067Art\u2069\u202E\"}"))
+				.andExpect(status().isOk()).andExpect(jsonPath("$.body.name").value("\u2067Art\u2069"));
+		for (var request : List.of(post("/api/circles"), patch("/api/circles/" + crew)))
+			mockMvc.perform(write(request, me, "{\"name\":\"\u202E\u202C\"}")).andExpect(status().isBadRequest());
+	}
+
+	/**
 	 * Tests adding and removing members: both are idempotent, members are listed by
 	 * display name, and someone who is no longer pickable stays without a re-check
 	 * until removed.

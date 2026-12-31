@@ -98,6 +98,16 @@ public record EventRequest(
 	public static final Duration MAX_HORIZON = Duration.ofDays(365);
 
 	/**
+	 * Removes the direction overrides and embeddings from the title, the
+	 * description and the location, before they are validated.
+	 */
+	public EventRequest {
+		title = CircleRequest.withoutOverrides(title);
+		description = CircleRequest.withoutOverrides(description);
+		location = CircleRequest.withoutOverrides(location);
+	}
+
+	/**
 	 * The validation group for rules that apply only when creating an event.
 	 *
 	 * @author mcawful
