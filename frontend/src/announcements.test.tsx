@@ -187,12 +187,74 @@ describe('what a meetup’s page announces', () => {
 
   it.each([
     ['joined', spotsFor({ myStatus: 'CONFIRMED' }), 'This event was cancelled.'],
-    ['not signed up', spotsFor(), 'This event was cancelled.'],
+    ['waitlisted', waitlisted(2), 'This event was cancelled.'],
     ['offered', offered(), 'You were offered a spot, but this event was cancelled.'],
   ])('says the meetup was cancelled (%s)', async (_, spots, words) => {
     const { region, poll } = await meetup(spots);
     await poll(spots, { status: 'CANCELLED' });
     expect(region).toHaveTextContent(words);
+  });
+
+  it('tells the host of a cancel made elsewhere, and leaves their own to the focus', async () => {
+    let cancelled = false;
+    let answer = () => {};
+    signedIn(({ method, path }) => {
+      const base = `/api/events/${walk.id}`;
+      if (method === 'DELETE') {
+        // Held back, as a network would, so the page shows the cancel on its way.
+        return new Promise<Response>((resolve) => {
+          answer = () => {
+            cancelled = true;
+            resolve(new Response(null, { status: 204 }));
+          };
+        }) as unknown as Response;
+      }
+      if (path === base)
+        return envelope('EVENT', {
+          ...walk,
+          isHost: true,
+          myStatus: 'CONFIRMED',
+          audience: [],
+          status: cancelled ? 'CANCELLED' : 'PUBLISHED',
+        });
+      if (path === `${base}/spots`) return envelope('SPOTS', spotsFor({ myStatus: 'CONFIRMED' }));
+      if (path === `${base}/attendees`)
+        return envelope('ATTENDEES', { confirmed: [ada], offered: [], waitlist: [] });
+      return undefined;
+    });
+    const client = createQueryClient();
+    renderApp(`/events/${walk.id}`, client);
+    await screen.findByRole('button', { name: 'Cancel event' });
+    const region = within(screen.getByRole('article')).getByRole('status');
+    const texts = heard(region);
+    await settle();
+    expect(texts).toEqual([]);
+
+    cancelled = true;
+    await act(() => client.invalidateQueries({ queryKey: ['events'] }));
+    await settle();
+    expect(texts).toEqual(['This event was cancelled.']);
+
+    // Back to how it was, to cancel it here.
+    cancelled = false;
+    await act(() => client.invalidateQueries({ queryKey: ['events'] }));
+    await settle();
+    const button = screen.getByRole('button', { name: 'Cancel event' });
+    button.focus();
+    fireEvent.click(button);
+    const confirm = within(screen.getByRole('alertdialog')).getByRole('button', {
+      name: 'Cancel event',
+    });
+    confirm.focus();
+    fireEvent.click(confirm);
+    await settle();
+    await act(async () => answer());
+    const card = await screen.findByText('This event was cancelled.', {
+      selector: '#event-cancelled p',
+    });
+    await waitFor(() => expect(card.parentElement).toHaveFocus());
+    await settle();
+    expect(texts).toEqual(['This event was cancelled.']);
   });
 
   it('says once that signup opened, and nothing while it counts down', async () => {
