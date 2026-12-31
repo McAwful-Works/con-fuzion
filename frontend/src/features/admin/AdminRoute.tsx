@@ -5,6 +5,7 @@ import { isModerator, useMe } from '../../api/me';
 import { ErrorState } from '../../components/ErrorState';
 import { NotFound } from '../../components/NotFound';
 import { Skeleton } from '../../components/Skeleton';
+import { usePageTitle } from '../../components/shell/usePageTitle';
 
 // A separate chunk, left out of the service worker's precache too (vite.config.ts).
 const AdminArea = lazy(() => import('./AdminArea'));
@@ -32,6 +33,7 @@ export function AdminRoute() {
  */
 export function AdminError() {
   const error = useRouteError();
+  usePageTitle(isNotThere(error) ? undefined : 'Something went wrong');
   if (isNotThere(error)) return <NotFound />;
   return <ErrorState error={error} onRetry={() => window.location.reload()} />;
 }

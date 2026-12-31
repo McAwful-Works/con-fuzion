@@ -213,7 +213,7 @@ export function EventDetail() {
   usePageTitle(
     missing
       ? 'Event not found'
-      : (query.data?.title ?? (query.isPending ? 'Meetup' : 'Something went wrong')),
+      : (query.data?.title ?? (query.isPending && online ? 'Meetup' : 'Something went wrong')),
   );
 
   // Offline, React Query holds the request back instead of failing it, which would leave the skeleton

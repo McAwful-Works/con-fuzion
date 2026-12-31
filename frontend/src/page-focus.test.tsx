@@ -168,6 +168,20 @@ describe('the page title', () => {
     await waitFor(() => expect(title()).toBe('Moderation · Con-Fuzion'));
   });
 
+  it('says a moderation address that isn’t there so, and goes back to Moderation after it', async () => {
+    signedIn(() => undefined, moderator);
+    const router = renderApp('/admin/nowhere');
+    await waitFor(() => expect(title()).toBe('Page not found · Con-Fuzion'));
+
+    await act(() => router.navigate('/admin/users'));
+
+    await waitFor(() => expect(title()).toBe('Moderation · Con-Fuzion'));
+    await act(() => router.navigate('/admin/reports/abc'));
+    await waitFor(() => expect(title()).toBe('Page not found · Con-Fuzion'));
+    await act(() => router.navigate('/admin'));
+    await waitFor(() => expect(title()).toBe('Moderation · Con-Fuzion'));
+  });
+
   it('says when the app is down for a while, and goes back with the page', async () => {
     signedIn();
     renderApp('/plans');
@@ -245,7 +259,7 @@ describe('the focus after a page change', () => {
     expect(await heading('People')).toHaveFocus();
   });
 
-  it('makes the heading a place to start from, not a stop of its own', async () => {
+  it('has the heading hold the focus, which Tab goes on from', async () => {
     signedIn();
     renderApp('/');
     await heading('Discover');
@@ -253,6 +267,22 @@ describe('the focus after a page change', () => {
     fireEvent.click(link('My plans'));
 
     expect(await heading('My plans')).toHaveAttribute('tabindex', '-1');
+  });
+
+  it('makes what it focuses a place to start from only while it has the focus', async () => {
+    signedIn();
+    const router = renderApp('/');
+    await heading('Discover');
+    expect(screen.getByRole('main')).not.toHaveAttribute('tabindex');
+
+    await act(() => router.navigate('/plans'));
+    const plans = await heading('My plans');
+    expect(plans).toHaveFocus();
+    expect(plans).toHaveAttribute('tabindex', '-1');
+
+    screen.getByRole('button', { name: 'List' }).focus();
+
+    expect(plans).not.toHaveAttribute('tabindex');
   });
 
   it('stays when only the query changes', async () => {

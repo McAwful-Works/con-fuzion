@@ -1,9 +1,16 @@
-import { useEffect, useRef, type RefObject } from 'react';
+import { useEffect, useEffectEvent, useRef, type RefObject } from 'react';
 import { useLocation, useNavigationType } from 'react-router';
 
-/** Takes the focus to `element`, without scrolling: the scroll is the router's (`ScrollRestoration`). */
+/**
+ * Takes the focus to `element`, without scrolling: the scroll is the router's (`ScrollRestoration`). Made
+ * focusable only while it has the focus, so a click on the page's text, or on a button that Safari doesn't
+ * focus, doesn't land on it.
+ */
 function focusStart(element: HTMLElement) {
-  if (!element.hasAttribute('tabindex')) element.tabIndex = -1;
+  if (!element.hasAttribute('tabindex')) {
+    element.tabIndex = -1;
+    element.addEventListener('blur', () => element.removeAttribute('tabindex'), { once: true });
+  }
   element.focus({ preventScroll: true });
 }
 
@@ -32,9 +39,8 @@ export function usePageFocus(main: RefObject<HTMLElement | null>) {
     };
   }, []);
 
-  useEffect(() => {
-    if (shown.current === pathname) return;
-    shown.current = pathname;
+  // An effect event, so that a change of the query alone doesn't end the wait for a heading.
+  const move = useEffectEvent(() => {
     const page = main.current;
     if (!page || (action === 'REPLACE' && !touched.current)) return;
     const active = document.activeElement;
@@ -54,5 +60,10 @@ export function usePageFocus(main: RefObject<HTMLElement | null>) {
     });
     watch.observe(page, { childList: true, subtree: true });
     return () => watch.disconnect();
-  }, [pathname, action, main]);
+  });
+  useEffect(() => {
+    if (shown.current === pathname) return;
+    shown.current = pathname;
+    return move();
+  }, [pathname]);
 }

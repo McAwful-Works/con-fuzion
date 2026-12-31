@@ -94,9 +94,8 @@ export function AppShell() {
           </div>
         )}
         <main
+          // Holds the focus while a new page has no heading yet (`usePageFocus`).
           ref={main}
-          // Holds the focus while a new page has no heading yet (`usePageFocus`). Not a place to tab to.
-          tabIndex={-1}
           className={
             setup
               ? 'flex w-full flex-1 flex-col focus:outline-none'
