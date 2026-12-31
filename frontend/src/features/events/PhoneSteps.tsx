@@ -132,7 +132,7 @@ export function StepBar({
   return (
     <div
       data-actionbar
-      className="border-outline bg-bar sticky bottom-0 z-10 -mx-4 mt-auto -mb-6 max-h-[70dvh] space-y-2 overflow-y-auto border-t-2 px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] backdrop-blur"
+      className="border-outline bg-bar bar-edge-in-page sticky short:static bottom-0 z-10 mt-auto -mb-6 max-h-[70dvh] short:max-h-none space-y-2 overflow-y-auto short:overflow-visible border-t-2 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] backdrop-blur"
     >
       {children}
       <div className="flex gap-2.5">

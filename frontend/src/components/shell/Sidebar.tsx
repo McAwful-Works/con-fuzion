@@ -59,7 +59,7 @@ export function Sidebar({ user, unread }: { user: Me; unread: number }) {
         <Item place={INBOX} unread={unread} />
         <PlaceLink
           to="/events/new"
-          className="btn btn-primary aria-[current]:outline-side-ink my-3.5 shrink-0 aria-[current]:outline-3 aria-[current]:outline-offset-2"
+          className="btn btn-primary aria-[current]:border-side-ink my-3.5 shrink-0"
         >
           <Plus aria-hidden="true" className="size-5" />
           Host a meetup

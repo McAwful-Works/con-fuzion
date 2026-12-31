@@ -142,7 +142,7 @@ export function Plans() {
               key={s.id}
               type="button"
               aria-pressed={s === segment}
-              className="seg-item max-sm:px-1"
+              className="seg-item max-[22rem]:flex-col max-[22rem]:gap-0 max-sm:px-1"
               onClick={() => show(s, calendarView)}
             >
               {s.label}{' '}

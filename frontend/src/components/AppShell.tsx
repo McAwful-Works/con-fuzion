@@ -57,7 +57,7 @@ export function AppShell() {
     <div className={navigation ? 'lg:grid lg:grid-cols-[16.5rem_minmax(0,1fr)]' : undefined}>
       {user && !setup && <Sidebar user={user} unread={unread} />}
       <div
-        className={`flex min-h-dvh min-w-0 flex-col ${COLUMN} ${tabs ? 'pb-[calc(4.5rem+env(safe-area-inset-bottom))] lg:pb-0' : ''}`}
+        className={`flex min-h-dvh min-w-0 flex-col pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)] ${COLUMN} ${tabs ? 'pb-[calc(4.5rem+env(safe-area-inset-bottom))] short:pb-0 lg:pb-0' : ''}`}
       >
         {!setup && (
           <TopBar user={user} back={user && page} signIn={onWelcome && !user && !unavailable} />

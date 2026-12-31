@@ -114,6 +114,16 @@
 /* `dark:` follows the app's choice, not only the device. Prefer the tokens, which swap by themselves. */
 @custom-variant dark (&:where(.dark, .dark *));
 
+/*
+ * A short window: 400% zoom, a phone held sideways, a window with a lot of text size. Below 28rem
+ * (448px, with the browser's text size) the bars scroll with the page instead of staying on screen.
+ * That is above every phone held sideways (up to about 440px) and 400% zoom, and below what an
+ * upright phone's page gets, even in a browser tab with its toolbars (about 460px on an iPhone SE
+ * in Safari, 510px on a 360 × 640 Android phone). Keep it one height: `scroll-padding` below
+ * follows it. On-screen keyboards must not move it (`interactive-widget` in index.html).
+ */
+@custom-variant short (@media (height < 28rem));
+
 @layer base {
   :root {
     color-scheme: light;
@@ -176,17 +186,22 @@
     @apply outline-focus outline-2 outline-offset-2;
   }
 
-  /* Scroll a focused element clear of the top bar and the tab bar, which stay on screen. */
-  html:has([data-topbar]) {
-    scroll-padding-top: 4.5rem;
-  }
-  @media (width < 64rem) {
-    html:has([data-tabbar]) {
-      scroll-padding-bottom: 6rem;
+  /*
+   * Scroll a focused element clear of the top bar and the tab bar, which stay on screen. In a short
+   * window (the `short` variant) they scroll away with the page, and there is nothing to clear.
+   */
+  @media (height >= 28rem) {
+    html:has([data-topbar]) {
+      scroll-padding-top: 4.5rem;
     }
-    /* The event page's action bar, at its usual heights. The setup's shorter bar shares it. */
-    html:has([data-actionbar]) {
-      scroll-padding-bottom: 11rem;
+    @media (width < 64rem) {
+      html:has([data-tabbar]) {
+        scroll-padding-bottom: 6rem;
+      }
+      /* The event page's action bar, at its usual heights. The setup's shorter bar shares it. */
+      html:has([data-actionbar]) {
+        scroll-padding-bottom: 11rem;
+      }
     }
   }
 }
@@ -195,6 +210,21 @@
  * Shared components. Pages compose these and add their own layout. Interactive ones are at least
  * 44px tall, and take their selected state from ARIA or a checked input.
  */
+
+/*
+ * A phone held sideways has a notch or rounded corners at its left and right. The shell's column
+ * keeps clear of them, and a bar with a background bleeds back out to the screen's edges and pads in
+ * by the same amount: `bar-edge` for a bar in the column, `bar-edge-in-page` for one inside the
+ * page's own 1rem of side padding (so it reaches the edges where the page's column does). The top and bottom insets are on the bars themselves.
+ */
+@utility bar-edge {
+  margin-inline: calc(-1 * env(safe-area-inset-left)) calc(-1 * env(safe-area-inset-right));
+  padding-inline: calc(1rem + env(safe-area-inset-left)) calc(1rem + env(safe-area-inset-right));
+}
+@utility bar-edge-in-page {
+  margin-inline: calc(-1rem - env(safe-area-inset-left)) calc(-1rem - env(safe-area-inset-right));
+  padding-inline: calc(1rem + env(safe-area-inset-left)) calc(1rem + env(safe-area-inset-right));
+}
 
 /* A button: `btn` plus a variant, and `btn-sm` for the compact one. */
 @utility btn {
@@ -349,7 +379,8 @@
  */
 @utility seg {
   @apply rounded-card border-control-outline bg-surface-sunken border-2 p-1;
-  @apply flex w-full max-w-full gap-1.5 sm:w-fit;
+  /* Wraps when the items don't fit, such as with the browser's text at 200%, rather than overflow. */
+  @apply flex w-full max-w-full flex-wrap gap-1.5 sm:w-fit;
 }
 @utility seg-item {
   @apply rounded-control text-ink-muted border-2 border-transparent;
@@ -396,5 +427,104 @@
   }
   &[data-full] > * {
     @apply bg-ink-muted;
+  }
+}
+
+/*
+ * Forced colors (Windows high contrast) drop backgrounds and shadows, so a fill or a ring can't be
+ * what says "selected" or "on". Here the system's own highlight does, and the calendar's dots get
+ * shapes. Not in a layer, so that it beats the utilities, which are in one. Nothing outside forced
+ * colors is touched.
+ */
+@media (forced-colors: active) {
+  /* Selected: segments, chips, the current page in the sidebar and tab bar, the calendar's day. */
+  [aria-pressed='true'],
+  .chip[aria-current]:not([aria-current='false']),
+  .chip:has(:checked),
+  .seg-item[aria-current]:not([aria-current='false']),
+  .seg-item:has(:checked),
+  [data-sidebar] [aria-current]:not([aria-current='false']),
+  [data-tabbar] [aria-current]:not([aria-current='false']),
+  [role='gridcell'][aria-selected='true'] > button {
+    /* Keeps the text off the backplate that forced colors puts behind it, where the fill is ours. */
+    forced-color-adjust: none;
+    background-color: Highlight;
+    color: HighlightText;
+    /* The focus ring is the system's text color, which the author's own can't be trusted to match. */
+    outline-color: CanvasText;
+  }
+  /*
+   * The same on what's inside them, which would otherwise keep the page's own colors: with the
+   * adjustment off, text in HighlightText over a fill of the app's choosing is no pair at all.
+   */
+  [aria-pressed='true'] *,
+  .chip:has(:checked) *,
+  .seg-item:has(:checked) *,
+  [data-sidebar] [aria-current]:not([aria-current='false']) *,
+  [data-tabbar] [aria-current]:not([aria-current='false']) *,
+  [role='gridcell'][aria-selected='true'] > button * {
+    color: inherit;
+  }
+  [aria-pressed='true'] *:not([data-dot]),
+  .chip:has(:checked) *:not([data-dot]),
+  .seg-item:has(:checked) *:not([data-dot]),
+  [data-sidebar] [aria-current]:not([aria-current='false']) *:not([data-dot]),
+  [data-tabbar] [aria-current]:not([aria-current='false']) *:not([data-dot]),
+  [role='gridcell'][aria-selected='true'] > button *:not([data-dot]) {
+    background-color: transparent;
+  }
+
+  /* On: a highlighted track with a light knob. Off: an empty track with a dark knob. */
+  .switch::before {
+    background-color: CanvasText;
+  }
+  .switch[aria-checked='true'] {
+    background-color: Highlight;
+  }
+  .switch[aria-checked='true']::before {
+    background-color: HighlightText;
+    border-color: HighlightText;
+  }
+
+  /*
+   * The calendar's days: today has a border, since its ring is a shadow. Every day has one, in the
+   * page's own color, so that nothing moves.
+   */
+  [role='gridcell'] > button {
+    border: 2px solid Canvas;
+  }
+  [role='gridcell'] > button[aria-current='date'] {
+    border-color: CanvasText;
+  }
+
+  /*
+   * The dots, and their key, tell the kinds of plan apart by shape instead of color: a disc for
+   * going, a ring for waiting, a square for an offer, a diamond for hosting and a dash for cancelled.
+   */
+  [data-dot] {
+    background-color: CanvasText;
+    border: 0 solid CanvasText;
+  }
+  [role='gridcell'][aria-selected='true'] [data-dot] {
+    border-color: HighlightText;
+  }
+  [role='gridcell'][aria-selected='true'] [data-dot]:not([data-dot='waiting']) {
+    background-color: HighlightText;
+  }
+  [data-dot='waiting'] {
+    background-color: transparent;
+    border-width: 2px;
+  }
+  [data-dot='offer'] {
+    border-radius: 0;
+  }
+  [data-dot='hosting'] {
+    border-radius: 0;
+    clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
+  }
+  [data-dot='cancelled'] {
+    height: 2px;
+    border-radius: 0;
+    align-self: center;
   }
 }

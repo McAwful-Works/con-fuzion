@@ -196,7 +196,7 @@ function EventPage({ event, load }: { event: Event; load: Reload }) {
         <div
           data-actionbar
           // `empty:hidden`: the host of an ended event has nothing to put in it.
-          className="border-outline empty:hidden bg-bar lg:card sticky bottom-0 z-10 -mx-4 mt-auto -mb-6 max-h-[70dvh] overflow-y-auto border-t-2 px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] backdrop-blur has-[[data-calendar-menu]]:overflow-visible lg:top-8 lg:bottom-auto lg:m-0 lg:max-h-[calc(100dvh-4rem)] lg:p-5"
+          className="border-outline empty:hidden bg-bar bar-edge-in-page lg:card sticky short:static bottom-0 z-10 mt-auto -mb-6 max-h-[70dvh] short:max-h-none overflow-y-auto short:overflow-visible border-t-2 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] backdrop-blur has-[[data-calendar-menu]]:overflow-visible lg:top-8 lg:bottom-auto lg:m-0 lg:max-h-[calc(100dvh-4rem)] lg:p-5"
         >
           {event.isHost ? <HostActions event={event} load={load} /> : <RsvpPanel event={event} />}
         </div>
