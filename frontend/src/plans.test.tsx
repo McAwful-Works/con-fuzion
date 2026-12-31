@@ -1,9 +1,9 @@
-import { onlineManager } from '@tanstack/react-query';
+import { focusManager, onlineManager } from '@tanstack/react-query';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createQueryClient } from './api/queryClient';
 import type { components } from './api/schema';
-import { forgetServerClock, noteServerDate } from './api/serverClock';
+import { forgetServerClock, noteServerDate, serverAhead } from './api/serverClock';
 import {
   envelope,
   errorEnvelope,
@@ -663,6 +663,62 @@ describe('My plans, when the service worker answers from its saved copy', () => 
 
     await waitFor(() => expect(note()).toBeNull());
     expect(retry()).toBeNull();
+  });
+
+  describe('after the device slept, which stopped the tab’s timer', () => {
+    // The server's clock `slept` ahead of the device's, as the tab's timer sees it after the sleep.
+    let slept = 0;
+    afterEach(() => {
+      slept = 0;
+      focusManager.setFocused(undefined);
+    });
+    const server = () => Date.now() + slept;
+    /** Comes back to the app: the unread count answers at once, and My plans is asked again. */
+    async function wake() {
+      slept = HOUR;
+      const before = serverAhead();
+      act(() => focusManager.setFocused(false));
+      act(() => focusManager.setFocused(true));
+      // The unread count's answer has moved what the server's clock is thought to be.
+      await waitFor(() => expect(serverAhead()).toBeGreaterThan(before + HOUR / 2));
+    }
+
+    it('doesn’t call the fresh plans saved while they are being fetched again', async () => {
+      let release = () => {};
+      const hold = new Promise<void>((resolve) => (release = resolve));
+      dated(server, server, { hold });
+      renderApp('/plans');
+      await loaded();
+      await screen.findByText('4 upcoming');
+      await act(() => new Promise<void>((resolve) => setTimeout(resolve, 50)));
+      expect(note()).toBeNull();
+
+      await wake();
+      await act(() => new Promise<void>((resolve) => setTimeout(resolve, 50)));
+      expect(note()).toBeNull();
+      release();
+      await act(() => new Promise<void>((resolve) => setTimeout(resolve, 50)));
+
+      expect(note()).toBeNull();
+      expect(retry()).toBeNull();
+    });
+
+    it('says so when the fetch after it gets the old saved copy', async () => {
+      let release = () => {};
+      const hold = new Promise<void>((resolve) => (release = resolve));
+      dated(server, (load) => (load === 1 ? server() : server() - 3 * DAY), { hold });
+      renderApp('/plans');
+      await loaded();
+      await screen.findByText('4 upcoming');
+      await act(() => new Promise<void>((resolve) => setTimeout(resolve, 50)));
+      expect(note()).toBeNull();
+
+      await wake();
+      expect(note()).toBeNull();
+      release();
+
+      expect(await screen.findByText(/These are the plans saved on/)).toBeInTheDocument();
+    });
   });
 
   it('keeps the note, and says so, when trying again gets nowhere', async () => {

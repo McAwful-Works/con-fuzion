@@ -395,7 +395,7 @@ test.describe('My plans', () => {
     await expect(card('Later')).toBeVisible();
   });
 
-  test('71. says so when a slow server gets the saved copy of My plans', async ({ join }) => {
+  test('72. says so when a slow server gets the saved copy of My plans', async ({ join }) => {
     const { con, host, guests } = await crowd(join, 1);
     const [me] = guests;
     const tag = me.user.id.slice(-6);

@@ -12,8 +12,10 @@ import { useSyncExternalStore } from 'react';
  * the two drift apart in a tab left open for days.
  *
  * The device's own clock (`Date.now()`) is not used at all, so a phone that is minutes or hours off
- * changes nothing. A browser that stops `performance.now()` while the device sleeps only makes the value
- * too low, until the next live answer. Until some answer has a `Date`, nothing is known: `-Infinity`.
+ * changes nothing. A browser that stops `performance.now()` while the device sleeps is the one thing
+ * that can: the next live answer then raises the value by the whole sleep, so plans fetched before it
+ * look older than they were. Whoever reads this must not trust a change of it while a fresh answer is
+ * on its way (`useSavedPlansDate`). Until some answer has a `Date`, nothing is known: `-Infinity`.
  */
 let live = -Infinity;
 let saved = -Infinity;

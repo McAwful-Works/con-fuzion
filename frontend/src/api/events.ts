@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import {
   keepPreviousData,
   useInfiniteQuery,
@@ -129,10 +130,17 @@ const planDates = (plans: { sentAt: number; askedAt: number }) => ({
  * margin covers `Date`'s whole seconds and the server's own clocks differing a little.
  */
 export function useSavedPlansDate(): number | null {
-  const plans = useQuery({ ...plansQuery, select: planDates }).data;
+  const query = useQuery({ ...plansQuery, select: planDates });
+  const plans = query.data;
   const ahead = useServerAhead();
-  if (!plans) return null;
-  return plans.sentAt < ahead + plans.askedAt - SAVED_AFTER_MS ? plans.sentAt : null;
+  const saved = plans !== undefined && plans.sentAt < ahead + plans.askedAt - SAVED_AFTER_MS;
+  // The note doesn't start while the plans are being fetched: if the tab's timer stood still while the
+  // device slept, the next answer from the server moves `ahead` by the whole sleep, and plans that were
+  // fresh would look saved until their own refetch answers. Once showing it stays, so Try again keeps it.
+  const [showing, setShowing] = useState(false);
+  const show = saved && (showing || !query.isFetching);
+  if (show !== showing) setShowing(show);
+  return show && plans ? plans.sentAt : null;
 }
 
 export function eventQuery(eventId: string) {
