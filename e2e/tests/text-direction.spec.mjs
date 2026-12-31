@@ -77,9 +77,9 @@ test('88. a name with hidden characters stays in its place, on a card and in a c
 test('89. a name too long for its line is cut off at its end, whichever way it reads', async ({
   join,
 }) => {
-  // The first letter, then enough of another to overflow, then the last.
-  const long = (first, filler, last) => `${first}${filler.repeat(60)}${last}`;
-  for (const name of [long('\u05D0', '\u05D1', '\u05EA'), long('A', 'b', 'z')]) {
+  // The first letter, then enough of a wide one to overflow, then the last: 32, Discord's most.
+  const long = (first, filler, last) => `${first}${filler.repeat(30)}${last}`;
+  for (const name of [long('\u05D0', '\u05DE', '\u05EA'), long('A', 'm', 'z')]) {
     const me = await join('long', [], named(name));
     await me.page.setViewportSize({ width: 375, height: 700 });
     await me.page.goto('/you');
