@@ -806,7 +806,7 @@ describe('when a press takes away what had the focus', () => {
     await settle();
     await act(async () => answer());
     const text = await screen.findByText('This event was cancelled.');
-    await waitFor(() => expect(text.closest('[role=status]')).toHaveFocus());
+    await waitFor(() => expect(text.closest('#event-cancelled')).toHaveFocus());
   });
 
   it('making a circle: to the field, for another', async () => {

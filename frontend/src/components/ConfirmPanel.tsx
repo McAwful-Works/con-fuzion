@@ -30,6 +30,7 @@ export function ConfirmPanel({
   error,
 }: Props) {
   const titleId = useId();
+  const textId = useId();
   const cancelRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   // Read before the page changes: hiding the opener takes the focus off it, though not in jsdom.
@@ -46,13 +47,16 @@ export function ConfirmPanel({
       ref={panelRef}
       role="alertdialog"
       aria-labelledby={titleId}
+      aria-describedby={textId}
       onKeyDown={(e) => e.key === 'Escape' && !pending && onCancel()}
       className="border-line bg-surface-raised rounded-card space-y-3 border p-4"
     >
       <h3 id={titleId} className="font-semibold">
         {title}
       </h3>
-      <div className="space-y-2 text-sm">{children}</div>
+      <div id={textId} className="space-y-2 text-sm">
+        {children}
+      </div>
       {error !== undefined && error !== null && <ErrorState error={error} />}
       <div className="flex flex-col gap-2 sm:flex-row">
         <button

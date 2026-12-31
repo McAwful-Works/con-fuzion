@@ -18,6 +18,7 @@ import {
 } from '../features/events/useHasEnded';
 import { ReportSheet } from '../features/reports/ReportSheet';
 import { AttendeeList, LockedGuestList } from '../features/rsvp/AttendeeList';
+import { useStandingNews } from '../features/rsvp/news';
 import { RsvpPanel } from '../features/rsvp/RsvpPanel';
 import { useOnline } from '../features/rsvp/useOnline';
 import { usePageTitle } from '../components/shell/usePageTitle';
@@ -161,6 +162,13 @@ function EventPage({ event, load }: { event: Event; load: Reload }) {
   const cancelled = event.status === 'CANCELLED';
   // Only the host and confirmed attendees get the list; anyone else would get a 404.
   const seesGuests = event.isHost || event.myStatus === 'CONFIRMED';
+  // The host has no signup panel to say this. Their own cancel puts the focus on the card, so what's
+  // left to announce is a cancel made elsewhere.
+  const hostNews = useStandingNews(
+    event.isHost ? (cancelled ? 'cancelled' : 'open') : null,
+    null,
+    'event-cancelled',
+  );
   return (
     // `data-event-page` makes the shell's main column wider on desktop, and full height.
     <article
@@ -169,8 +177,13 @@ function EventPage({ event, load }: { event: Event; load: Reload }) {
     >
       <div className="min-w-0 space-y-5">
         <EventHero event={event} />
+        {event.isHost && (
+          <p role="status" className="sr-only">
+            {hostNews}
+          </p>
+        )}
         {cancelled && (
-          <div id="event-cancelled" role="status" className="card p-4">
+          <div id="event-cancelled" className="card p-4">
             <p className="font-semibold">This event was cancelled.</p>
           </div>
         )}

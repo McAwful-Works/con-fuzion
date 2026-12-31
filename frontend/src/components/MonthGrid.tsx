@@ -27,7 +27,7 @@ interface Props {
   today: string;
   /** What to draw under a day's number. Screen readers get `dayLabel` instead. */
   renderDay: (day: string) => ReactNode;
-  /** Ends a day's accessible name, after its date: "3 plans". */
+  /** Follows the date in a day's accessible name: "3 plans". */
   dayLabel: (day: string) => string;
   /** Days that can't be picked. The arrow keys still reach them. */
   isDisabled?: (day: string) => boolean;
@@ -177,7 +177,8 @@ export function MonthGrid({
                     aria-current={isToday ? 'date' : undefined}
                     // Not `disabled`, which the arrow keys couldn't move onto.
                     aria-disabled={disabled || undefined}
-                    aria-label={`${format(day, { dateStyle: 'full' })}, ${dayLabel(day)}`}
+                    // The cell's `aria-selected` isn't read with the button, which has the focus.
+                    aria-label={`${format(day, { dateStyle: 'full' })}, ${dayLabel(day)}${isSelected ? ', selected' : ''}`}
                     className={[
                       'rounded-control flex min-h-12 w-full min-w-0 flex-col items-center pt-1.5 text-sm',
                       titles && 'xl:min-h-26 xl:items-stretch xl:p-1.5',

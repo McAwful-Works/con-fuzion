@@ -68,6 +68,8 @@ terms forbid scripting it. Nothing here touches the real Discord, and no credent
   its own and changes `sw.js` there, which the browser takes for a release.
 - `tests/focus.spec.mjs` checks that a control keeps the keyboard's focus while it saves, which jsdom can't show: it
   leaves the focus on a `disabled` button, and a browser doesn't.
+- `tests/announcements.spec.mjs` (#268) checks what a screen reader is told on a meetup's page: a spot offered while
+  the page is open is announced, and what the focus lands on isn't.
 
 ## Run it locally
 

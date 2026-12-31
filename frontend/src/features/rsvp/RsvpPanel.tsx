@@ -1,6 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { Ban, CalendarX, Check, CircleCheck, Hourglass, Lock, type LucideIcon } from 'lucide-react';
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { ApiError } from '../../api/client';
 import type { Event } from '../../api/events';
 import { useAccept, useJoin, useLeave, useSpots } from '../../api/rsvp';
@@ -8,6 +8,7 @@ import { ConfirmPanel } from '../../components/ConfirmPanel';
 import { ErrorState } from '../../components/ErrorState';
 import { focusAfter, whileSaving } from '../../components/focus';
 import { AddToCalendar, useCanAddToCalendar } from '../events/AddToCalendar';
+import { useStandingNews, type Standing } from './news';
 import { formatCountdown, formatDeadline, useNow, useSignupUnlocked } from './signup';
 import { useOnline } from './useOnline';
 
@@ -82,7 +83,7 @@ function LeaveEvent({
 /** A state with nothing to press: removed, cancelled or started. */
 function Notice({ icon: Icon, children }: { icon: LucideIcon; children: ReactNode }) {
   return (
-    <p id={STATE} role="status" className="flex items-start gap-2 text-sm font-semibold">
+    <p id={STATE} className="flex items-start gap-2 text-sm font-semibold">
       <Icon aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
       <span>{children}</span>
     </p>
@@ -94,7 +95,8 @@ function Notice({ icon: Icon, children }: { icon: LucideIcon; children: ReactNod
  * clock toward the server's deadline: it says "expired" the moment the deadline passes, without
  * waiting for a poll (a badly wrong clock shows it early or late; the server decides either way).
  * Screen readers get the fixed deadline and the expiry, not an announcement every second.
- * `onLapsed` tells the panel the offer ran out, so it can say so after the server stops reporting it.
+ * `onLapsed` gives the panel the deadline of an offer that ran out, so it can say so after the server
+ * stops reporting it.
  */
 function OfferedSpot({
   event,
@@ -105,7 +107,7 @@ function OfferedSpot({
   event: Event;
   expiresAt: string | null;
   full: boolean;
-  onLapsed: () => void;
+  onLapsed: (deadline: string) => void;
 }) {
   const accept = useAccept(event.id);
   const online = useOnline();
@@ -117,9 +119,9 @@ function OfferedSpot({
   // Ask the server what became of the offer (a read treats it as gone: D-014 rule 15).
   useEffect(() => {
     if (!expired) return;
-    onLapsed();
+    onLapsed(expiresAt ?? '');
     void queryClient.invalidateQueries({ queryKey: ['events'] });
-  }, [expired, onLapsed, queryClient]);
+  }, [expired, expiresAt, onLapsed, queryClient]);
 
   // The "expired" wording is the panel's, so it survives this component going away.
   if (expired) return <JoinButton key="rejoin" event={event} full={full} />;
@@ -156,7 +158,9 @@ function OfferedSpot({
           {...whileSaving(accept.isPending, () =>
             accept.mutate(undefined, {
               onError: (error) => {
-                if (error instanceof ApiError && error.code === 'OFFER_EXPIRED') onLapsed();
+                if (error instanceof ApiError && error.code === 'OFFER_EXPIRED') {
+                  onLapsed(expiresAt ?? '');
+                }
               },
             }),
           )}
@@ -171,10 +175,24 @@ function OfferedSpot({
 }
 
 /** The Join button before, during and after the signup countdown. Keyed by the signup time. */
-function JoinButton({ event, full }: { event: Event; full: boolean }) {
+function JoinButton({
+  event,
+  full,
+  onLocked,
+}: {
+  event: Event;
+  full: boolean;
+  /** Hears whether the button is waiting for signup to open. */
+  onLocked?: (locked: boolean) => void;
+}) {
   const join = useJoin(event.id);
   const online = useOnline();
   const unlocked = useSignupUnlocked(event.signupOpensAt);
+  useEffect(() => {
+    if (unlocked || !onLocked) return;
+    onLocked(true);
+    return () => onLocked(false);
+  }, [unlocked, onLocked]);
   const now = useNow(1000, !unlocked);
   const remaining = event.signupOpensAt ? Date.parse(event.signupOpensAt) - now : 0;
 
@@ -226,20 +244,50 @@ export function RsvpPanel({ event }: { event: Event }) {
     }
   }, [spotsStatus, event.myStatus, event.id, queryClient]);
   const position = spots?.myPosition ?? null;
-  // Set when an offer ran out. The server soon reports no RSVP at all, so the panel keeps saying so.
-  const [lapsed, setLapsed] = useState(false);
-  const onLapsed = useCallback(() => setLapsed(true), []);
+  const offerUntil = spots?.offerExpiresAt ?? null;
+  // The deadline of an offer that ran out. The server soon reports no RSVP at all, so the panel keeps
+  // saying so, until a newer RSVP or offer replaces it.
+  const [lapsed, setLapsed] = useState<string | null>(null);
   const joinedSince = status === 'CONFIRMED' || status === 'WAITLISTED';
-  const showLapsed = lapsed && !joinedSince && !cancelled;
+  const newOffer = status === 'OFFERED' && offerUntil !== null && offerUntil !== lapsed;
+  if (lapsed !== null && (joinedSince || newOffer)) setLapsed(null);
+  const showLapsed = lapsed !== null && !cancelled;
+  const [locked, setLocked] = useState(false);
   // Only a person who can still join needs the clock, to notice that the event has started.
   const now = useNow(1000, !cancelled && status === 'NONE');
   const started = Date.parse(event.startsAt) <= now;
   const calendar = useCanAddToCalendar(event);
 
+  const standing: Standing = showLapsed
+    ? 'lapsed'
+    : status === 'REMOVED'
+      ? 'removed'
+      : status === 'OFFERED'
+        ? cancelled
+          ? 'offerCancelled'
+          : 'offered'
+        : cancelled
+          ? 'cancelled'
+          : status === 'CONFIRMED'
+            ? 'confirmed'
+            : status === 'WAITLISTED'
+              ? 'waitlisted'
+              : started
+                ? 'started'
+                : locked
+                  ? 'locked'
+                  : 'open';
+  const news = useStandingNews(
+    // Not until `/spots` has answered: what the page shows first isn't news.
+    cancelled || spotsQuery.isFetchedAfterMount ? standing : null,
+    standing === 'waitlisted' ? position : standing === 'offered' ? offerUntil : null,
+    STATE,
+  );
+
   let action: ReactNode;
   if (status === 'CONFIRMED') {
     const joined = (
-      <p id={STATE} role="status" className="pill pill-going lg:self-start">
+      <p id={STATE} className="pill pill-going lg:self-start">
         <CircleCheck aria-hidden="true" />
         Joined
       </p>
@@ -260,7 +308,7 @@ export function RsvpPanel({ event }: { event: Event }) {
   } else if (status === 'WAITLISTED') {
     action = (
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <p id={STATE} role="status" className="pill pill-waitlisted">
+        <p id={STATE} className="pill pill-waitlisted">
           <Hourglass aria-hidden="true" />
           {position === null ? 'Waitlisted' : `Waitlisted #${position}`}
         </p>
@@ -273,14 +321,7 @@ export function RsvpPanel({ event }: { event: Event }) {
       <Notice icon={CalendarX}>You were offered a spot, but this event was cancelled.</Notice>
     );
   } else if (status === 'OFFERED') {
-    action = (
-      <OfferedSpot
-        event={event}
-        expiresAt={spots?.offerExpiresAt ?? null}
-        full={full}
-        onLapsed={onLapsed}
-      />
-    );
+    action = <OfferedSpot event={event} expiresAt={offerUntil} full={full} onLapsed={setLapsed} />;
   } else if (status === 'REMOVED') {
     action = <Notice icon={Ban}>You can’t rejoin this event.</Notice>;
   } else if (cancelled) {
@@ -289,15 +330,15 @@ export function RsvpPanel({ event }: { event: Event }) {
     action = started ? (
       <Notice icon={Lock}>Signup is closed because the event has started.</Notice>
     ) : (
-      <JoinButton key={event.signupOpensAt} event={event} full={full} />
+      <JoinButton key={event.signupOpensAt} event={event} full={full} onLocked={setLocked} />
     );
   }
 
   return (
     <section aria-label="Spots and signup" className="flex flex-col gap-2">
-      {/* Always mounted, so a screen reader announces the text when it appears. */}
-      <p role="status" className="text-sm font-semibold empty:sr-only">
-        {showLapsed ? 'Your offer expired. The spot went to the next person in line.' : null}
+      {/* Always mounted, so a screen reader announces what arrives in it. */}
+      <p role="status" className={showLapsed ? 'text-sm font-semibold' : 'sr-only'}>
+        {showLapsed ? 'Your offer expired. The spot went to the next person in line.' : news}
       </p>
       {action}
     </section>

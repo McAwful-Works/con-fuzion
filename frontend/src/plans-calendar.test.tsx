@@ -144,7 +144,9 @@ describe('the My plans calendar', () => {
     expect(marks('December 2', 'dot')).toEqual(['cancelled']);
 
     expect(day('November 26')).toHaveAccessibleName('Thursday, November 26, 2026, no plans');
-    expect(day('November 28')).toHaveAccessibleName('Saturday, November 28, 2026, 2 plans');
+    expect(day('November 28')).toHaveAccessibleName(
+      'Saturday, November 28, 2026, 2 plans, selected',
+    );
     expect(day('December 2')).toHaveAccessibleName('Wednesday, December 2, 2026, 1 plan');
     const legend = within(screen.getByRole('list', { name: 'Dot colors' }));
     expect(legend.getAllByRole('listitem').map((item) => item.textContent)).toEqual([
@@ -231,7 +233,7 @@ describe('the My plans calendar', () => {
     press('Which plans', /^Going/);
     expect(search()).toBe('?tab=going&view=calendar');
     expect(day('November 29')).toHaveAccessibleName(/, 3 plans$/);
-    expect(day('November 28')).toHaveAccessibleName(/, no plans$/);
+    expect(day('November 28')).toHaveAccessibleName(/, no plans, selected$/);
     fireEvent.click(day('November 29'));
     expect(titles(dayList('Nov 29'))).toEqual(['Ramen run', 'Photo walk', 'Pub quiz']);
     // A clash with a meetup of another segment is still marked.

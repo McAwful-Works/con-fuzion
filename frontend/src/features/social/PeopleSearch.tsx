@@ -45,11 +45,22 @@ export function PeopleSearch({
 }: Props) {
   const [text, setText] = useState('');
   const id = useId();
-  // The last person added, and whether by keyboard. Their Add button is about to go.
-  const [picked, setPicked] = useState<{ id: string; byKeyboard: boolean } | null>(null);
+  // The last person added since the typing, and whether by keyboard. Their Add button is about to go.
+  const [picked, setPicked] = useState<{ id: string; name: string; byKeyboard: boolean } | null>(
+    null,
+  );
   const query = useDebounced(text, 250).trim();
   const results = usePeopleSearch(query);
   const tooShort = text.trim().length < PEOPLE_QUERY_MIN;
+  const none = !tooShort && results.data?.length === 0;
+  // For screen readers: who was added, or how many were found once the typing pauses.
+  let news = '';
+  if (picked) {
+    if (chosenIds.has(picked.id)) news = `Added ${picked.name}.`;
+  } else if (!tooShort && text.trim() === query && results.data?.length) {
+    const found = results.data.length;
+    news = found === 1 ? '1 person found.' : `${found} people found.`;
+  }
 
   return (
     <div className="space-y-3">
@@ -60,16 +71,25 @@ export function PeopleSearch({
           type="search"
           value={text}
           maxLength={PEOPLE_QUERY_MAX}
-          onChange={(e) => setText(e.target.value)}
+          onChange={(e) => {
+            setText(e.target.value);
+            setPicked(null);
+          }}
           // This search sits inside forms (the event audience); Enter must not submit them.
           onKeyDown={(e) => e.key === 'Enter' && e.preventDefault()}
           className="field-control"
         />
       </label>
-      <p className="text-ink-muted text-sm">
-        Type at least {PEOPLE_QUERY_MIN} characters. You can add friends and people who are in a
-        server with you where you’re both discoverable.
-      </p>
+      <div>
+        <p className="text-ink-muted text-sm">
+          Type at least {PEOPLE_QUERY_MIN} characters. You can add friends and people who are in a
+          server with you where you’re both discoverable.
+        </p>
+        {/* Always mounted, so a screen reader announces what arrives in it. */}
+        <p role="status" className={none ? 'text-ink-muted mt-3' : 'sr-only'}>
+          {none ? 'No one found.' : news}
+        </p>
+      </div>
       {pickError !== undefined &&
         pickError !== null &&
         (pickError instanceof ApiError && pickError.status === 404 ? (
@@ -81,9 +101,6 @@ export function PeopleSearch({
         ))}
       {!tooShort && results.isError && (
         <ErrorState error={results.error} onRetry={() => void results.refetch()} />
-      )}
-      {!tooShort && results.data && results.data.length === 0 && (
-        <p className="text-ink-muted">No one found.</p>
       )}
       {!tooShort && results.data && results.data.length > 0 && (
         <CardList aria-label="Search results">
@@ -107,7 +124,13 @@ export function PeopleSearch({
                     )}
                     {...whileSaving(pending, (e) => {
                       // First, because the meetup form takes the button away at once.
-                      flushSync(() => setPicked({ id: person.id, byKeyboard: e.detail === 0 }));
+                      flushSync(() =>
+                        setPicked({
+                          id: person.id,
+                          name: person.displayName,
+                          byKeyboard: e.detail === 0,
+                        }),
+                      );
                       onPick(person);
                     })}
                   >
