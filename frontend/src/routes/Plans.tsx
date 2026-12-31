@@ -1,18 +1,19 @@
 import { CalendarDays, List, Plus, Timer } from 'lucide-react';
-import { Fragment } from 'react';
+import { Fragment, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
-import { usePlans, type Event } from '../api/events';
+import { usePlans, useSavedPlansDate, type Event } from '../api/events';
 import { ErrorState } from '../components/ErrorState';
 import { useDesktop } from '../components/shell/useDesktop';
 import { NeedsAnswer } from '../features/discover/SideCards';
 import { EventCard } from '../features/events/EventCard';
 import { EventDays, LoadingCards } from '../features/events/EventFeed';
 import { findOverlaps } from '../features/events/schedule';
-import { dayHeading, dayKey, shownZone } from '../features/events/time';
+import { clock, dayHeading, dayKey, shownZone } from '../features/events/time';
 import { useViewerZone } from '../features/events/useViewerZone';
 import { DayPlans, PlanMonth, useCalendarState } from '../features/plans/PlanCalendar';
 import { NudgeCard } from '../features/push/NudgeCard';
 import { isOpenOffer, useOfferCountdown } from '../features/rsvp/offers';
+import { useOnline } from '../features/rsvp/useOnline';
 import { formatCountdown } from '../features/rsvp/signup';
 
 interface Segment {
@@ -83,6 +84,9 @@ export function Plans() {
     );
   const plans = usePlans();
   const events = plans.data;
+  // Offline, the shell says so already.
+  const savedAt = useSavedPlansDate();
+  const online = useOnline();
   // Cancelled meetups stay in the list, but they aren't coming up.
   const upcoming = events?.filter((event) => event.status !== 'CANCELLED').length;
   const shown = events?.filter(segment.has);
@@ -148,6 +152,12 @@ export function Plans() {
             </button>
           ))}
         </div>
+        <SavedNote
+          sentAt={events && online ? savedAt : null}
+          asking={plans.isFetching}
+          failed={plans.isRefetchError}
+          onRetry={() => void plans.refetch()}
+        />
         {!events ? (
           plans.isError ? (
             <ErrorState error={plans.error} onRetry={() => void plans.refetch()} />
@@ -173,6 +183,65 @@ export function Plans() {
           <NeedsAnswer plans={events ?? []} />
           <NudgeCard />
         </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * When `sentAt` is set, the plans are a copy the service worker saved while online, because the server was
+ * slow. The words are in a status region that is always there, so that a screen reader hears them when they
+ * appear, and the button is outside it, so that its label changing isn't read out too. Nothing takes the
+ * focus.
+ */
+function SavedNote({
+  sentAt,
+  asking,
+  failed,
+  onRetry,
+}: {
+  sentAt: number | null;
+  asking: boolean;
+  failed: boolean;
+  onRetry: () => void;
+}) {
+  const zone = useViewerZone();
+  // What the copy's date was when Try again was last tapped: the same copy again means no answer came.
+  const [tried, setTried] = useState<number | null>(null);
+  const iso = sentAt === null ? null : new Date(sentAt).toISOString();
+  const unanswered = !asking && (failed || tried === sentAt);
+  return (
+    // Empty, it is out of the way but still in the page.
+    <div
+      className={
+        iso === null
+          ? 'sr-only'
+          : 'card flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3 text-sm'
+      }
+    >
+      <p role="status" className="min-w-0 flex-1 basis-60">
+        {iso !== null && (
+          <>
+            These are the plans saved on {dayHeading(dayKey(iso, zone))} at {clock(iso, zone, true)}
+            , and they may have changed.
+            {unanswered && ' Couldn’t get new ones just now.'}
+          </>
+        )}
+      </p>
+      {iso !== null && (
+        <button
+          type="button"
+          // Not `disabled`, which would take the focus off the button while it asks.
+          aria-disabled={asking}
+          className="btn btn-secondary"
+          onClick={() => {
+            if (asking) return;
+            setTried(sentAt);
+            onRetry();
+          }}
+        >
+          {asking ? 'Trying…' : 'Try again'}
+        </button>
       )}
     </div>
   );

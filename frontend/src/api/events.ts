@@ -6,6 +6,7 @@ import {
   useQueryClient,
 } from '@tanstack/react-query';
 import { api, apiDated, fillPath, type ContractPath } from './client';
+import { useServerAhead } from './serverClock';
 import type { components, operations } from './schema';
 
 type Schemas = components['schemas'];
@@ -74,6 +75,8 @@ const plansQuery = {
   networkMode: 'offlineFirst' as const,
   queryFn: async () => {
     const plans: Event[] = [];
+    // When we asked, on the tab's monotonic clock. `useSavedPlansDate` compares it with the server's clock.
+    const askedAt = performance.now();
     // When the server sent the oldest page.
     let sentAt = Infinity;
     let cursor: string | null = null;
@@ -88,7 +91,7 @@ const plansQuery = {
       plans.push(...page.events);
       cursor = page.nextCursor;
     } while (cursor);
-    return { events: plans, sentAt };
+    return { events: plans, sentAt, askedAt };
   },
 };
 
@@ -105,6 +108,31 @@ export function usePlans() {
  */
 export function useDatedPlans(enabled: boolean) {
   return useQuery({ ...plansQuery, enabled });
+}
+
+/** A copy asked for no more than this long before the server's clock now says is not called saved. */
+const SAVED_AFTER_MS = 10_000;
+
+const planDates = (plans: { sentAt: number; askedAt: number }) => ({
+  sentAt: plans.sentAt,
+  askedAt: plans.askedAt,
+});
+
+/**
+ * When the server sent the plans on screen, if they are a copy the service worker saved earlier (it
+ * answers for a server that takes over 5 seconds), else `null`: also while it can't be told, because
+ * nothing has said what the server's clock reads yet (see `serverClock.ts`).
+ *
+ * A fresh answer was sent after we asked, so the server's clock then was no later than its `Date`. A saved
+ * one was sent before. The server's clock when we asked is worked out from another answer's `Date` and
+ * the time since, on the tab's own monotonic clock, so a wrong clock on the device doesn't matter. The
+ * margin covers `Date`'s whole seconds and the server's own clocks differing a little.
+ */
+export function useSavedPlansDate(): number | null {
+  const plans = useQuery({ ...plansQuery, select: planDates }).data;
+  const ahead = useServerAhead();
+  if (!plans) return null;
+  return plans.sentAt < ahead + plans.askedAt - SAVED_AFTER_MS ? plans.sentAt : null;
 }
 
 export function eventQuery(eventId: string) {
