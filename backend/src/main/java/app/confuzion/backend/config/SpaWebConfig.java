@@ -19,8 +19,14 @@
 package app.confuzion.backend.config;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
+import java.util.HexFormat;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.io.Resource;
@@ -35,8 +41,11 @@ import org.springframework.web.util.UriUtils;
  * Serves the built PWA that the {@code bootJar} task copies to
  * {@code classpath:/static/}. Hashed {@code /assets/**} files are cached for a
  * year. Everything else (the shell, the service worker, the manifest) is always
- * revalidated, and a path with no file extension that isn't under {@code /api}
- * falls back to {@code index.html} so client-side routes survive a reload.
+ * revalidated by content: it has an {@code ETag} made from its bytes and no
+ * {@code Last-Modified}, so a rolled-back release (older file dates) is never
+ * mistaken for the newer one a browser already holds. A path with no file
+ * extension that isn't under {@code /api} falls back to {@code index.html} so
+ * client-side routes survive a reload.
  * <p>
  * {@code /api} is never shadowed: controllers and actuator endpoints are
  * matched before any resource handler, and an unmatched {@code /api/**} path
@@ -60,6 +69,12 @@ public class SpaWebConfig implements WebMvcConfigurer {
 	private static final String API_PREFIX = "/api";
 
 	/**
+	 * The {@code ETag} of each file served outside {@code /assets/}, by its URL.
+	 * The files can't change while the app runs, so each is hashed once.
+	 */
+	private final Map<String, String> etags = new ConcurrentHashMap<>();
+
+	/**
 	 * Sends {@code /} to the shell. A resource handler never serves an empty path.
 	 *
 	 * @param registry the {@link ViewControllerRegistry}
@@ -79,7 +94,31 @@ public class SpaWebConfig implements WebMvcConfigurer {
 		registry.addResourceHandler("/assets/**").addResourceLocations(STATIC_LOCATION + "assets/")
 				.setCacheControl(CacheControl.maxAge(Duration.ofDays(365)).cachePublic().immutable());
 		registry.addResourceHandler("/**").addResourceLocations(STATIC_LOCATION).setCacheControl(CacheControl.noCache())
-				.resourceChain(false).addResolver(new SpaFallbackResolver());
+				.setUseLastModified(false).setEtagGenerator(this::etagOf).resourceChain(false)
+				.addResolver(new SpaFallbackResolver());
+	}
+
+	/**
+	 * Works out the {@code ETag} of a file from its bytes (SHA-256), so the same
+	 * bytes give the same value in any build. The value is remembered per file.
+	 *
+	 * @param resource the file about to be served
+	 * @return the hex digest, or {@code null} when the file can't be read
+	 */
+	private String etagOf(Resource resource) {
+		try {
+			return etags.computeIfAbsent(resource.getURL().toString(), key -> {
+				try (var in = resource.getInputStream()) {
+					return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(in.readAllBytes()));
+				} catch (IOException e) {
+					throw new UncheckedIOException(e);
+				} catch (NoSuchAlgorithmException e) {
+					throw new IllegalStateException(e);
+				}
+			});
+		} catch (IOException | UncheckedIOException e) {
+			return null;
+		}
 	}
 
 	/**
