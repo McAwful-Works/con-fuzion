@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { REPORT_NOTE_MAX, useSendReport, type ReportReason } from '../../api/reports';
 import { useInvalidateSocial } from '../../api/social';
 import { ErrorState } from '../../components/ErrorState';
+import { whileSaving } from '../../components/focus';
 
 export const REASONS: { value: ReportReason; label: string }[] = [
   { value: 'HARASSMENT', label: 'Harassment or bullying' },
@@ -157,12 +158,16 @@ export function ReportSheet({ targetType, targetId, label, blockable, onDone }: 
         <button
           type="button"
           className="btn btn-secondary"
-          disabled={send.isPending}
-          onClick={onDone}
+          {...whileSaving(send.isPending, onDone)}
         >
           Cancel
         </button>
-        <button type="submit" className="btn btn-primary" disabled={!reason || send.isPending}>
+        <button
+          type="submit"
+          className="btn btn-primary"
+          disabled={!reason}
+          aria-disabled={send.isPending || undefined}
+        >
           {send.isPending ? 'Sending…' : 'Send report'}
         </button>
       </div>

@@ -2,6 +2,7 @@ import { ChevronRight, type LucideIcon } from 'lucide-react';
 import { useId, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { CardList } from '../../components/CardList';
+import { whileSaving } from '../../components/focus';
 
 const ROW = 'rounded-card flex min-h-16 w-full items-center gap-3 px-3.5 py-3 text-left';
 
@@ -75,10 +76,10 @@ export function LinkRow({ to, ...label }: Label & { to: string }) {
 
 /** A row that is one button. The title alone is its name; the line under it describes it. */
 export function ButtonRow({
-  disabled,
+  saving,
   onClick,
   ...label
-}: Label & { disabled: boolean; onClick: () => void }) {
+}: Label & { saving: boolean; onClick: () => void }) {
   const id = useId();
   const titleId = `${id}-title`;
   const subId = `${id}-sub`;
@@ -88,9 +89,8 @@ export function ButtonRow({
         type="button"
         aria-labelledby={titleId}
         aria-describedby={label.sub ? subId : undefined}
-        disabled={disabled}
-        onClick={onClick}
-        className={`${ROW} disabled:opacity-50`}
+        {...whileSaving(saving, onClick)}
+        className={`${ROW} aria-disabled:opacity-50`}
       >
         <RowLabel {...label} titleId={titleId} subId={subId} />
       </button>

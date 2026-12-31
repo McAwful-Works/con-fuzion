@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, type ReactNode } from 'react';
 import { ErrorState } from './ErrorState';
+import { whileSaving } from './focus';
 
 interface Props {
   title: string;
@@ -55,12 +56,11 @@ export function ConfirmPanel({
           type="button"
           ref={cancelRef}
           className="btn btn-secondary"
-          disabled={pending}
-          onClick={onCancel}
+          {...whileSaving(pending, onCancel)}
         >
           {cancelLabel}
         </button>
-        <button type="button" className="btn btn-primary" disabled={pending} onClick={onConfirm}>
+        <button type="button" className="btn btn-primary" {...whileSaving(pending, onConfirm)}>
           {confirmLabel}
         </button>
       </div>

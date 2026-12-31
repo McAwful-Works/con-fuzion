@@ -10,6 +10,7 @@ import {
 import { ApiError } from '../../api/client';
 import { CardList } from '../../components/CardList';
 import { ErrorState } from '../../components/ErrorState';
+import { whileSaving } from '../../components/focus';
 import { PersonRow } from './PersonRow';
 
 /** Waits for a pause in typing so each keystroke isn't a request. */
@@ -27,7 +28,7 @@ interface Props {
   chosenIds: ReadonlySet<string>;
   chosenLabel: string;
   onPick: (person: Person) => void;
-  /** Disables Add while a pick is being saved. */
+  /** Add ignores presses while a pick is being saved. */
   pending?: boolean;
   /** A failed pick, shown above the results. */
   pickError?: unknown;
@@ -90,8 +91,7 @@ export function PeopleSearch({
                   type="button"
                   className="btn btn-secondary btn-sm"
                   aria-label={`Add ${person.displayName}`}
-                  disabled={pending}
-                  onClick={() => onPick(person)}
+                  {...whileSaving(pending, () => onPick(person))}
                 >
                   Add
                 </button>

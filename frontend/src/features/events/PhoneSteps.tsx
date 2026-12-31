@@ -1,5 +1,6 @@
 import { ChevronRight } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode, type Ref } from 'react';
+import { whileSaving } from '../../components/focus';
 import type { FieldErrors } from './validation';
 
 /** The phone's five steps, in order. The first four are the form's sections, each with its fields. */
@@ -141,8 +142,7 @@ export function StepBar({
             className="btn btn-secondary"
             aria-label={`Back to ${STEPS[step - 1]!.label}`}
             // Changes made while a save is on its way would be lost.
-            disabled={pending}
-            onClick={onBack}
+            {...whileSaving(pending, onBack)}
           >
             Back
           </button>
@@ -150,7 +150,7 @@ export function StepBar({
         <button
           type="submit"
           className="btn btn-primary flex-1"
-          disabled={pending}
+          aria-disabled={pending || undefined}
           // A double tap on the last Next mustn't also press the button that takes its place.
           onClick={(e) => !next && e.detail > 1 && e.preventDefault()}
         >

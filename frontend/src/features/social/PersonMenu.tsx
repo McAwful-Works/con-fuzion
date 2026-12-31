@@ -7,7 +7,8 @@ export interface MenuAction {
   label: string;
   icon: LucideIcon;
   onSelect: () => void;
-  disabled?: boolean;
+  /** While its own request is on its way. */
+  saving?: boolean;
 }
 
 /**
@@ -64,14 +65,15 @@ export function PersonMenu({ name, actions }: { name: string; actions: MenuActio
           ref={panel}
           className="card absolute top-full right-0 z-20 mt-1 flex w-44 flex-col p-1"
         >
-          {actions.map(({ text, label, icon: Icon, onSelect, disabled }) => (
+          {actions.map(({ text, label, icon: Icon, onSelect, saving }) => (
             <button
               key={text}
               type="button"
               aria-label={label}
-              disabled={disabled}
-              className="rounded-control hover:bg-surface-sunken flex min-h-11 items-center gap-2.5 px-3 text-sm font-semibold disabled:opacity-50"
+              className="rounded-control hover:bg-surface-sunken flex min-h-11 items-center gap-2.5 px-3 text-sm font-semibold aria-disabled:opacity-50"
+              aria-disabled={saving}
               onClick={() => {
+                if (saving) return;
                 // So that whatever this opens can hand focus back to the "…" button.
                 toggle.current?.focus();
                 setOpen(false);

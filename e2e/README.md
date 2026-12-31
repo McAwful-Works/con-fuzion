@@ -58,6 +58,8 @@ terms forbid scripting it. Nothing here touches the real Discord, and no credent
   is accepted, a new friend's name there, the locked guest list's count and My plans' "upcoming" count.
 - `tests/update.spec.mjs` covers the new version note (D-020). It serves the jar's frontend again on a free port of
   its own and changes `sw.js` there, which the browser takes for a release.
+- `tests/focus.spec.mjs` checks that a control keeps the keyboard's focus while it saves, which jsdom can't show: it
+  leaves the focus on a `disabled` button, and a browser doesn't.
 
 ## Run it locally
 

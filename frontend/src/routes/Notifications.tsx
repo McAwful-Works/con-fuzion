@@ -32,7 +32,7 @@ export function Notifications() {
         {items.length > 0 && (
           <button
             type="button"
-            className="btn btn-ghost btn-sm aria-disabled:opacity-50"
+            className="btn btn-ghost btn-sm"
             // Not `disabled`, which would drop the keyboard to the top of the page once pressed.
             aria-disabled={!anyUnread || markRead.isPending}
             onClick={() => {

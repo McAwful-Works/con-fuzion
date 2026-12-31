@@ -3,6 +3,7 @@ import { Copy, Share2 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { useCreateInvite, type Invite } from '../../api/social';
 import { ErrorState } from '../../components/ErrorState';
+import { whileSaving } from '../../components/focus';
 
 /**
  * The invite link as a QR code, generated here from the link itself. Any phone camera opens it, so
@@ -115,8 +116,7 @@ export function InvitePanel() {
       <button
         type="button"
         className={`btn w-full ${invite ? 'btn-secondary' : 'btn-primary'}`}
-        disabled={create.isPending}
-        onClick={() => create.mutate()}
+        {...whileSaving(create.isPending, () => create.mutate())}
       >
         {invite ? 'Make a new link' : 'Make an invite link'}
       </button>

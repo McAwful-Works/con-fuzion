@@ -6,6 +6,7 @@ import type { Event } from '../../api/events';
 import { useAccept, useJoin, useLeave, useSpots } from '../../api/rsvp';
 import { ConfirmPanel } from '../../components/ConfirmPanel';
 import { ErrorState } from '../../components/ErrorState';
+import { whileSaving } from '../../components/focus';
 import { AddToCalendar, useCanAddToCalendar } from '../events/AddToCalendar';
 import { formatCountdown, formatDeadline, useNow, useSignupUnlocked } from './signup';
 import { useOnline } from './useOnline';
@@ -138,14 +139,14 @@ function OfferedSpot({
         <button
           type="button"
           className="btn btn-primary flex-1"
-          disabled={!online || accept.isPending}
-          onClick={() =>
+          disabled={!online}
+          {...whileSaving(accept.isPending, () =>
             accept.mutate(undefined, {
               onError: (error) => {
                 if (error instanceof ApiError && error.code === 'OFFER_EXPIRED') onLapsed();
               },
-            })
-          }
+            }),
+          )}
         >
           <Check aria-hidden="true" className="size-4.5" />
           Accept spot
@@ -179,8 +180,8 @@ function JoinButton({ event, full }: { event: Event; full: boolean }) {
       <button
         type="button"
         className="btn btn-primary w-full"
-        disabled={!unlocked || !online || join.isPending}
-        onClick={() => join.mutate()}
+        disabled={!unlocked || !online}
+        {...whileSaving(join.isPending, () => join.mutate())}
       >
         {!unlocked && <Lock aria-hidden="true" className="size-4.5" />}
         Join

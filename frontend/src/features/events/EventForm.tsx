@@ -155,6 +155,7 @@ export function EventForm({
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
+    if (pending) return;
     const result = validateEvent(values, new Date(), event, viewerZone);
     // A phone's Next, and Enter before Review: only this step's fields hold it back.
     if (!desktop && !review) {
@@ -270,7 +271,11 @@ export function EventForm({
         {desktop && (
           <>
             {messages}
-            <button type="submit" className="btn btn-primary w-full" disabled={pending}>
+            <button
+              type="submit"
+              className="btn btn-primary w-full"
+              aria-disabled={pending || undefined}
+            >
               {submitContent}
             </button>
           </>

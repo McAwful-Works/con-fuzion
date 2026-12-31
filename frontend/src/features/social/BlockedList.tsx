@@ -1,6 +1,7 @@
 import { useBlocks, useUnblock } from '../../api/social';
 import { CardList } from '../../components/CardList';
 import { ErrorState } from '../../components/ErrorState';
+import { whileSaving } from '../../components/focus';
 import { Skeleton } from '../../components/Skeleton';
 import { PersonRow } from './PersonRow';
 
@@ -40,8 +41,7 @@ export function BlockedList() {
               type="button"
               className="btn btn-secondary btn-sm"
               aria-label={`Unblock ${person.displayName}`}
-              disabled={unblock.isPending}
-              onClick={() => unblock.mutate(person.id)}
+              {...whileSaving(unblock.isPending, () => unblock.mutate(person.id))}
             >
               Unblock
             </button>
