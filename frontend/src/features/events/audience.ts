@@ -1,4 +1,5 @@
 import type { AudienceEntry, AudienceEntryRequest } from '../../api/events';
+import { isolate } from '../../components/isolate';
 
 /** Shown for a server entry the host can no longer use: the API sends `label: null` for it. */
 export const UNUSABLE_SERVER_LABEL = 'A server you’re not discoverable in';
@@ -51,6 +52,11 @@ export function entryLabel(entry: AudienceEntry): string {
   return entry.type === 'GUILD' ? UNUSABLE_SERVER_LABEL : 'Someone you can no longer pick';
 }
 
+/** `entryLabel` for a plain string, where a name is kept apart from our words. */
+export function isolatedLabel(entry: AudienceEntry): string {
+  return entry.label ? isolate(entry.label) : entryLabel(entry);
+}
+
 function list(items: string[]): string {
   if (items.length <= 1) return items.join('');
   return `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
@@ -66,16 +72,16 @@ export function audienceSummary(entries: AudienceEntry[]): string {
   const idle = entries.filter((e) => e.type === 'GUILD' && e.label === null);
   if (servers.length > 0) {
     parts.push(
-      `members of ${list(servers.map(entryLabel))} who’ve chosen to be discoverable there`,
+      `members of ${list(servers.map(isolatedLabel))} who’ve chosen to be discoverable there`,
     );
   }
   const circles = entries.filter((e) => e.type === 'CIRCLE');
   if (circles.length > 0) {
     const noun = circles.length === 1 ? 'circle' : 'circles';
-    parts.push(`people in your ${noun} ${list(circles.map(entryLabel))}`);
+    parts.push(`people in your ${noun} ${list(circles.map(isolatedLabel))}`);
   }
   const people = entries.filter((e) => e.type === 'USER');
-  if (people.length > 0) parts.push(list(people.map(entryLabel)));
+  if (people.length > 0) parts.push(list(people.map(isolatedLabel)));
   const note =
     idle.length === 0
       ? ''

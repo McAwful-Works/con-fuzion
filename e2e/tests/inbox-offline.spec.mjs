@@ -1,6 +1,7 @@
 import { expect, test } from './hooks.mjs';
 import { befriend, bell, createEvent, openInbox } from './social.mjs';
 import { crowd, fullEvent, joinEvent, leaveEvent, openEvent, panel, server } from './rsvp.mjs';
+import { isolated } from './support.mjs';
 
 // What the Inbox, offline pages and counts say (#174). Each test signs in several users, so the default 30 seconds
 // is tight on a slow runner.
@@ -95,7 +96,7 @@ test('62. the Inbox names a new friend, and a cancelled meetup isn’t counted a
 
   await openInbox(inviter);
   await expect(inviter.page.getByRole('listitem')).toContainText(
-    `${friend.name} accepted your friend invite.`,
+    `${isolated(friend.name)} accepted your friend invite.`,
   );
 
   const id = await createEvent(inviter, { title: 'Rained off', audience: { friends: true } });

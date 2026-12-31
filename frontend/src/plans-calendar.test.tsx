@@ -2,7 +2,7 @@ import { onlineManager } from '@tanstack/react-query';
 import { fireEvent, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { components } from './api/schema';
-import { envelope, me, mockApi, onDesktop, renderApp } from './test-utils';
+import { envelope, me, mockApi, onDesktop, renderApp, wholeText } from './test-utils';
 
 type EventBody = components['schemas']['EventResponse'];
 
@@ -237,7 +237,7 @@ describe('the My plans calendar', () => {
     fireEvent.click(day('November 29'));
     expect(titles(dayList('Nov 29'))).toEqual(['Ramen run', 'Photo walk', 'Pub quiz']);
     // A clash with a meetup of another segment is still marked.
-    expect(screen.getByText('“Ramen run” and “Crawl” overlap')).toBeInTheDocument();
+    expect(screen.getByText(wholeText('“Ramen run” and “Crawl” overlap'))).toBeInTheDocument();
 
     press('View', /List/);
     expect(search()).toBe('?tab=going');

@@ -1,6 +1,8 @@
 import { useId, useRef, useState } from 'react';
 import { REASON_MAX, SUSPEND_MAX_DAYS, useSuspend, useUnsuspend } from '../../api/admin';
 import { ModAction } from './ModAction';
+import { Bdi } from '../../components/Bdi';
+import { isolate } from '../../components/isolate';
 
 /** The local day `days` from today, as a date input writes it (`YYYY-MM-DD`). */
 export function localDay(days: number): string {
@@ -39,7 +41,11 @@ export function SuspendAction({ userId, name, suspended = false }: Props) {
       {/* Side by side where there's room, until one opens its form. */}
       <div className="flex flex-wrap items-start gap-3 *:flex-1 *:basis-36 *:has-[form]:basis-full">
         <ModAction
-          label={`Suspend ${name}`}
+          label={
+            <>
+              Suspend <Bdi>{name}</Bdi>
+            </>
+          }
           confirm="Suspend"
           mutation={suspend}
           onOpen={() => {
@@ -55,7 +61,7 @@ export function SuspendAction({ userId, name, suspended = false }: Props) {
               {
                 onSuccess: () => {
                   close();
-                  setDone(`${name} is suspended.`);
+                  setDone(`${isolate(name)} is suspended.`);
                 },
               },
             )
@@ -85,12 +91,16 @@ export function SuspendAction({ userId, name, suspended = false }: Props) {
           </div>
         </ModAction>
         <ModAction
-          label={`Unsuspend ${name}`}
+          label={
+            <>
+              Unsuspend <Bdi>{name}</Bdi>
+            </>
+          }
           confirm="Unsuspend"
           mutation={unsuspend}
           offered={suspended}
           onGone={() => {
-            setDone(`The suspension of ${name} is no longer in force.`);
+            setDone(`The suspension of ${isolate(name)} is no longer in force.`);
             doneRef.current?.focus();
           }}
           onOpen={() => setDone('')}
@@ -99,7 +109,7 @@ export function SuspendAction({ userId, name, suspended = false }: Props) {
               onSuccess: () => {
                 // The button goes once the search shows the new state.
                 if (close()) doneRef.current?.focus();
-                setDone(`${name} is no longer suspended.`);
+                setDone(`${isolate(name)} is no longer suspended.`);
               },
             })
           }

@@ -15,13 +15,14 @@ import {
   userId,
 } from './rsvp.mjs';
 import { expireOffer, pushEndpoints } from './db.mjs';
+import { isolated } from './support.mjs';
 
 // M4 (D-014): offers with a deadline, the inbox and its unread badge, and the push subscribe call. Each test signs in
 // several users, so the default 30 seconds is tight on a slow runner.
 test.describe.configure({ timeout: 90_000 });
 
 /** The "offered a spot" wording of the inbox for an event. */
-const offeredText = (title) => new RegExp(`You were offered a spot in “${title}”`);
+const offeredText = (title) => new RegExp(`You were offered a spot in “${isolated(title)}”`);
 
 /** The offer on the event page: the held-spot text, the countdown and the two buttons. */
 async function expectOffer(player, eventId) {
@@ -177,7 +178,7 @@ test.describe('the inbox', () => {
 
       await openInbox(player);
       await expect(player.page.getByRole('listitem')).toHaveCount(1);
-      await expect(player.page.getByRole('listitem')).toContainText(`“${title}” was cancelled.`);
+      await expect(player.page.getByRole('listitem')).toContainText(`“${isolated(title)}” was cancelled.`);
       await expect(player.page.getByRole('listitem')).toContainText('New');
       await expect(bell(player)).toHaveAccessibleName('Inbox');
       await player.page.reload();

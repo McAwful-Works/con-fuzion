@@ -21,6 +21,7 @@ import {
   expectSchedule,
   openInbox,
 } from './social.mjs';
+import { isolated } from './support.mjs';
 
 // M5 (D-015): the MFA gate, role grants, reports and hiding, suspensions and bans. Each test signs in several users,
 // so the default 30 seconds is tight on a slow runner.
@@ -98,7 +99,7 @@ test.describe('roles', () => {
     await card.getByRole('button', { name: `Roles for ${user.name}` }).click();
     await card.getByRole('checkbox', { name: 'Moderator' }).check();
     await card.getByRole('button', { name: 'Save roles' }).click();
-    await expect(card.getByText(`Roles for ${user.name} saved.`)).toBeVisible();
+    await expect(card.getByText(`Roles for ${isolated(user.name)} saved.`)).toBeVisible();
 
     // The change ends their sessions (D-015), so the old one can't carry the new role.
     await expectSignedOut(user);
@@ -150,7 +151,7 @@ test.describe('reports and hidden events', () => {
       .getByRole('listitem')
       .filter({ hasText: 'A new report is waiting for review.' });
     await received.getByRole('link', { name: 'Open reports' }).click();
-    await openReport(moderator, `Event: ${title}`);
+    await openReport(moderator, `Event: ${isolated(title)}`);
     const detail = moderator.page.getByRole('article');
     await expect(detail).toContainText('Spam or a scam');
     await expect(detail).toContainText(note);
@@ -184,8 +185,8 @@ test.describe('reports and hidden events', () => {
     await openInbox(host);
     const toHost = host.page.getByRole('listitem');
     await expect(toHost).toHaveCount(1);
-    await expect(toHost).toContainText(`“${title}” was hidden by the moderators.`);
-    await expect(toHost).toContainText(`Reason: ${reason}`);
+    await expect(toHost).toContainText(`“${isolated(title)}” was hidden by the moderators.`);
+    await expect(toHost).toContainText(`Reason: ${isolated(reason)}`);
 
     await detail.getByRole('button', { name: 'Resolve report' }).click();
     await detail.getByRole('radio', { name: 'Actioned' }).check();
@@ -230,7 +231,7 @@ test.describe('reports and hidden events', () => {
       note: null,
     });
     expect(sent.status()).toBe(204);
-    const title = `Person: ${reported.name}`;
+    const title = `Person: ${isolated(reported.name)}`;
     const { page } = admin;
 
     await page.goto('/admin');
@@ -283,7 +284,7 @@ test.describe('reports and hidden events', () => {
     ]) {
       await page.setViewportSize({ width, height });
       await page.goto('/admin');
-      await openReport(admin, `Event: ${title}`);
+      await openReport(admin, `Event: ${isolated(title)}`);
       await expect(page.getByRole('heading', { level: 2, name: /^Report \d+$/ })).toBeFocused();
       // A queue longer than the panel, scrolled part of the way down: the hard case for a tall panel.
       await page.getByRole('region', { name: 'Reports' }).evaluate((queue) => {
@@ -357,7 +358,7 @@ test.describe('reports and hidden events', () => {
     const { page } = admin;
     await page.setViewportSize({ width: 1024, height: 768 });
     await page.goto('/admin');
-    await openReport(admin, `Event: ${title}`);
+    await openReport(admin, `Event: ${isolated(title)}`);
     const first = Number(new URL(page.url()).pathname.split('/').pop());
     const { body: real } = await (await page.request.get(`/api/admin/reports/${first}`)).json();
 
@@ -504,7 +505,7 @@ test.describe('reports and hidden events', () => {
     const actions = page.getByRole('button', { name: /^(Hide|Unhide|Cancel) event$/ });
 
     await page.goto('/admin');
-    await openReport(admin, `Event: ${title}`);
+    await openReport(admin, `Event: ${isolated(title)}`);
     const detail = page.getByRole('article');
     await expect(detail.getByRole('button', { name: 'Cancel event' })).toBeVisible();
     // With the keyboard, so a lost focus would strand it at the top of the page.
@@ -546,7 +547,7 @@ test.describe('reports and hidden events', () => {
       page.getByRole('button', { name: /^(Hide|Unhide|Cancel) event$/ });
     const open = async (moderator) => {
       await moderator.page.goto('/admin');
-      await openReport(moderator, `Event: ${title}`);
+      await openReport(moderator, `Event: ${isolated(title)}`);
       return moderator.page.getByRole('article');
     };
     /** With the keyboard, so a focus that's lost would strand it at the top of the page. */
@@ -631,14 +632,14 @@ test.describe('suspensions and bans', () => {
     await card.getByLabel('Suspended until').fill(dayFromNow(7));
     await card.getByLabel('Reason (the person never sees it)').fill('Cooling off.');
     await card.getByRole('button', { name: 'Suspend', exact: true }).click();
-    await expect(card.getByText(`${user.name} is suspended.`)).toBeVisible();
+    await expect(card.getByText(`${isolated(user.name)} is suspended.`)).toBeVisible();
 
     await expectSignedOut(user);
     await expectSignInRefused(user);
 
     await card.getByRole('button', { name: `Unsuspend ${user.name}` }).click();
     await card.getByRole('button', { name: 'Unsuspend', exact: true }).click();
-    const message = card.getByText(`${user.name} is no longer suspended.`);
+    const message = card.getByText(`${isolated(user.name)} is no longer suspended.`);
     await expect(message).toBeVisible();
     // The button goes with the suspension, and focus stays here rather than going with it.
     await expect(card.getByRole('button', { name: `Unsuspend ${user.name}` })).toHaveCount(0);
@@ -668,7 +669,7 @@ test.describe('suspensions and bans', () => {
     await card.getByLabel('Reason (the person never sees it)').fill(reason);
     await card.getByLabel(`Type the Discord ID ${host.user.id} to confirm`).fill(host.user.id);
     await card.getByRole('button', { name: 'Ban', exact: true }).click();
-    await expect(card.getByText(`${host.name} is banned.`)).toBeVisible();
+    await expect(card.getByText(`${isolated(host.name)} is banned.`)).toBeVisible();
 
     await expectSignedOut(host);
     await expectSignInRefused(host);
@@ -678,7 +679,7 @@ test.describe('suspensions and bans', () => {
       const told = player.page.getByRole('listitem');
       await expect(told).toHaveCount(1);
       // The usual cancel notice: no reason, and nothing about moderators or the ban.
-      await expect(told).toContainText(`“${title}” was cancelled.`);
+      await expect(told).toContainText(`“${isolated(title)}” was cancelled.`);
       await expect(told).not.toContainText(reason);
       await player.page.goto(`/events/${id}`);
       await expect(player.page.getByText('This event was cancelled.')).toBeVisible();

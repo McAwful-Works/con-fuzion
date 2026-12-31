@@ -1,5 +1,6 @@
 import type { Report, ReportStatus } from '../../api/admin';
 import { REASONS } from '../reports/ReportSheet';
+import { isolate } from '../../components/isolate';
 
 export const STATUS_LABELS: Record<ReportStatus, string> = {
   OPEN: 'Open',
@@ -32,5 +33,6 @@ export function duration(ms: number): string {
 /** "Event: Photo walk". The label is null once the event is purged or the account deleted. */
 export function targetName(report: Report): string {
   const kind = report.targetType === 'EVENT' ? 'Event' : 'Person';
-  return `${kind}: ${report.targetLabel ?? 'no longer exists'}`;
+  const label = report.targetLabel === null ? 'no longer exists' : isolate(report.targetLabel);
+  return `${kind}: ${label}`;
 }

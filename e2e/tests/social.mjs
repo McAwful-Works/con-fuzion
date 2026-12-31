@@ -3,7 +3,7 @@
 // signed-in context's request.
 
 import { expect } from '@playwright/test';
-import { newUser, signIn } from './support.mjs';
+import { newUser, signIn, isolated } from './support.mjs';
 
 /** A name as a regular expression that matches it literally. */
 const literal = (text) => new RegExp(text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
@@ -103,8 +103,8 @@ export const friendRow = ({ page }, who) =>
 
 /** On the friends list: blocks `who` from their "…" menu and confirms. */
 export async function blockFriend({ page }, who) {
-  await page.getByRole('button', { name: `More actions for ${who.name}` }).click();
-  await page.getByRole('button', { name: `Block ${who.name}` }).click();
+  await page.getByRole('button', { name: `More actions for ${isolated(who.name)}` }).click();
+  await page.getByRole('button', { name: `Block ${isolated(who.name)}` }).click();
   await page.getByRole('button', { name: 'Block', exact: true }).click();
 }
 
@@ -117,7 +117,7 @@ export async function makeCircle({ page }, circleName, members) {
   await expect(page.getByRole('heading', { level: 1, name: circleName })).toBeVisible();
   for (const member of members) {
     await page.getByLabel('Search by name').fill(member.name);
-    await page.getByRole('button', { name: `Add ${member.name}` }).click();
+    await page.getByRole('button', { name: `Add ${isolated(member.name)}` }).click();
     await expect(
       page.getByRole('listitem').filter({ hasText: member.name }).getByText('In this circle'),
     ).toBeVisible();
@@ -164,7 +164,7 @@ export async function createEvent(
   for (const c of audience.circles ?? []) await pick(c);
   for (const person of audience.people ?? []) {
     await page.getByLabel('Search by name').fill(person.name);
-    await page.getByRole('button', { name: `Add ${person.name}` }).click();
+    await page.getByRole('button', { name: `Add ${isolated(person.name)}` }).click();
     await expect(
       page.getByRole('listitem').filter({ hasText: person.name }).getByText('Added'),
     ).toBeVisible();
@@ -251,6 +251,7 @@ export async function searchPeople({ page }, prefix) {
   return results
     .getByRole('button', { name: /^Add / })
     .evaluateAll((buttons) =>
-      buttons.map((b) => b.getAttribute('aria-label').slice('Add '.length)),
+      // The name is between isolate characters.
+      buttons.map((b) => b.getAttribute('aria-label').slice('Add \u2068'.length, -1)),
     );
 }

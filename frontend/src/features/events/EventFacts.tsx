@@ -5,8 +5,17 @@ import { useSpots, type Spots } from '../../api/rsvp';
 import { HIDDEN_LOCATION_TEXT } from './EventCard';
 import { eventTimes, shownZone } from './time';
 import { useViewerZone } from './useViewerZone';
+import { Bdi } from '../../components/Bdi';
 
-function Fact({ icon: Icon, title, note }: { icon: LucideIcon; title: string; note?: ReactNode }) {
+function Fact({
+  icon: Icon,
+  title,
+  note,
+}: {
+  icon: LucideIcon;
+  title: ReactNode;
+  note?: ReactNode;
+}) {
   return (
     <div className="flex items-start gap-3 px-3.5 py-3">
       <span className="bg-surface-sunken text-accent-text rounded-control flex size-9 shrink-0 items-center justify-center">
@@ -70,7 +79,7 @@ export function EventFacts({ event }: { event: Event }) {
       />
       <Fact
         icon={event.locationHidden ? Lock : MapPin}
-        title={event.locationHidden ? HIDDEN_LOCATION_TEXT : (event.location ?? '')}
+        title={event.locationHidden ? HIDDEN_LOCATION_TEXT : <Bdi>{event.location ?? ''}</Bdi>}
         note={
           event.isHost &&
           event.locationVisibility === 'CONFIRMED' &&

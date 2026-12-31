@@ -11,6 +11,7 @@ import { AddToCalendar, useCanAddToCalendar } from '../events/AddToCalendar';
 import { useStandingNews, type Standing } from './news';
 import { formatCountdown, formatDeadline, useNow, useSignupUnlocked } from './signup';
 import { useOnline } from './useOnline';
+import { Bdi } from '../../components/Bdi';
 
 /** The ID of what shows where the viewer stands. It gets the focus when their press changes that. */
 const STATE = 'rsvp-state';
@@ -50,7 +51,11 @@ function LeaveEvent({
       {asking && (
         <div ref={focusAfter(leave.isPending || leave.isSuccess, STATE)} className="w-full">
           <ConfirmPanel
-            title={declining ? `Decline the spot in “${event.title}”?` : `Leave “${event.title}”?`}
+            title={
+              <>
+                {declining ? 'Decline the spot in' : 'Leave'} “<Bdi>{event.title}</Bdi>”?
+              </>
+            }
             confirmLabel={declining ? 'Decline' : 'Leave'}
             cancelLabel={declining ? 'Keep the offer' : 'Stay'}
             pending={leave.isPending}

@@ -7,6 +7,7 @@ import { focusAfter, whileSaving } from '../components/focus';
 import { Skeleton } from '../components/Skeleton';
 import { pendingInvite } from '../features/social/pendingInvite';
 import { usePageTitle } from '../components/shell/usePageTitle';
+import { Bdi } from '../components/Bdi';
 
 /** Every unusable link looks the same, so nothing here says why (D-011). */
 function InvalidInvite() {
@@ -78,7 +79,7 @@ export function Invite() {
       <div className="flex items-center gap-3">
         <img src={inviter.avatarUrl} alt="" className="size-14 shrink-0 rounded-full" />
         <h1 className="text-2xl font-semibold break-words">
-          {inviter.displayName} invited you to be friends
+          <Bdi>{inviter.displayName}</Bdi> invited you to be friends
         </h1>
       </div>
       <p className="text-ink-muted">

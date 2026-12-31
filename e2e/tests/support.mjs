@@ -115,3 +115,6 @@ export function recordGuildPuts(page) {
   });
   return puts;
 }
+
+/** A person's words as the app puts them in a plain string, between isolate characters (#270). */
+export const isolated = (text) => `\u2068${text}\u2069`;

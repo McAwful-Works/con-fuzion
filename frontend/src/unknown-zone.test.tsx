@@ -240,10 +240,10 @@ describe('an event in a time zone this browser doesn’t know', () => {
     );
     renderApp('/inbox');
 
-    const lostOne = (await screen.findByText(/“Meetup 1” starts soon/)).closest('li')!;
+    const lostOne = (await screen.findByText(/“\u2068Meetup 1\u2069” starts soon/)).closest('li')!;
     expect(lostOne).toHaveTextContent(clock(lost.startsAt, 'America/Chicago', true, true));
     expect(within(lostOne).getByText(NOTE)).toBeInTheDocument();
-    const other = screen.getByText(/“Meetup 2” starts soon/).closest('li')!;
+    const other = screen.getByText(/“\u2068Meetup 2\u2069” starts soon/).closest('li')!;
     expect(other).toHaveTextContent(clock(lost.startsAt, 'Asia/Tokyo', true, true));
     expect(within(other).queryByText(NOTE)).toBeNull();
   });

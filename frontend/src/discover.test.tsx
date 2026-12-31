@@ -10,7 +10,9 @@ import {
   mockApi,
   renderApp,
   type RecordedCall,
+  wholeText,
 } from './test-utils';
+import { isolate } from './components/isolate';
 
 type Schemas = components['schemas'];
 type EventBody = Schemas['EventResponse'];
@@ -203,10 +205,10 @@ describe('the event card', () => {
 
     expect(
       (await card('Server one')).getByText(
-        'Hosted by Ada · Test Con · Anime Weekend · Friend of the host · Invited',
+        wholeText('Hosted by Ada · Test Con · Anime Weekend · Friend of the host · Invited'),
       ),
     ).toBeInTheDocument();
-    expect((await card('Kept')).getByText('Hosted by Ada')).toBeInTheDocument();
+    expect((await card('Kept')).getByText(wholeText('Hosted by Ada'))).toBeInTheDocument();
     expect((await card('Mine')).getByText('You’re hosting')).toBeInTheDocument();
   });
 });
@@ -539,10 +541,9 @@ describe('the side cards', () => {
     const needs = within(await region('Needs your answer'));
     expect(await needs.findByRole('timer')).toHaveTextContent(/^(23m|24m) \d\ds$/);
     expect(needs.getByRole('timer')).toHaveAttribute('aria-live', 'off');
-    expect(needs.getByRole('link', { name: 'Review offer: Board games' })).toHaveAttribute(
-      'href',
-      `/events/${offer.id}`,
-    );
+    expect(
+      needs.getByRole('link', { name: `Review offer: ${isolate('Board games')}` }),
+    ).toHaveAttribute('href', `/events/${offer.id}`);
     expect(needs.queryByText('Called off')).toBeNull();
     expect(calls.filter((c) => c.path.endsWith('/spots'))).toHaveLength(1);
     expect(calls.some((c) => c.path === '/api/events?scope=attending&limit=50')).toBe(true);

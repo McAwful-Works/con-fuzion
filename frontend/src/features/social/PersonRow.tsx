@@ -21,7 +21,10 @@ export function PersonRow({
     <li ref={ref} className="space-y-3 px-3.5 py-3">
       <div className="flex flex-wrap items-center gap-3">
         <img src={person.avatarUrl} alt="" className="size-11 shrink-0 rounded-full" />
-        <span className="min-w-0 flex-1 basis-28 truncate font-bold">{person.displayName}</span>
+        {/* The name's own direction, so that it is cut off at its end. It stays by the avatar. */}
+        <span dir="auto" className="min-w-0 flex-1 basis-28 truncate text-left font-bold">
+          {person.displayName}
+        </span>
         <div className="flex flex-wrap gap-2">{children}</div>
       </div>
       {below}

@@ -11,7 +11,7 @@ interface Note {
 }
 
 interface FormProps {
-  title: string;
+  title: ReactNode;
   confirm: string;
   /** What will happen, then any extra fields. */
   children: ReactNode;
@@ -56,6 +56,7 @@ function ActionForm({ title, confirm, children, note, ready = true, ...props }: 
           </label>
           <textarea
             id={ids.note}
+            dir="auto"
             value={text}
             rows={3}
             maxLength={note.max}
@@ -89,7 +90,7 @@ function ActionForm({ title, confirm, children, note, ready = true, ...props }: 
 
 interface Props extends Pick<FormProps, 'confirm' | 'children' | 'note' | 'ready'> {
   /** The opening button, and the form's heading. */
-  label: string;
+  label: ReactNode;
   /** Clears any extra fields, so a choice made last time isn't sent by accident. */
   onOpen?: () => void;
   mutation: { isPending: boolean; error: unknown; reset: () => void };
@@ -151,7 +152,8 @@ export function ModAction({ label, mutation, onOpen, onSubmit, ...props }: Props
         }}
       >
         {Icon && <Icon aria-hidden="true" className="size-4 shrink-0" />}
-        {label}
+        {/* One flex item, so a name inside keeps the sentence's own spacing and wrapping. */}
+        <span>{label}</span>
       </button>
       {open && (
         <ActionForm

@@ -81,7 +81,9 @@ function Chip({
       onClick={onClick}
     >
       {Icon && <Icon aria-hidden="true" className="size-4 shrink-0" />}
-      <span className="max-w-56 truncate">{label}</span>
+      <span dir="auto" className="max-w-56 truncate">
+        {label}
+      </span>
     </button>
   );
 }

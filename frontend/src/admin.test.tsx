@@ -15,6 +15,7 @@ import {
   renderApp,
   type RecordedCall,
 } from './test-utils';
+import { isolate } from './components/isolate';
 
 type Schemas = components['schemas'];
 
@@ -203,7 +204,9 @@ describe('the report queue', () => {
     await openAdmin('/admin');
     fireEvent.click(await screen.findByRole('button', { name: 'Load more' }));
 
-    expect(await screen.findByRole('link', { name: /Person: Rowdy/ })).toBeInTheDocument();
+    expect(
+      await screen.findByRole('link', { name: new RegExp(`Person: ${isolate('Rowdy')}`) }),
+    ).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /Cosplay photo walk/ })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
   });
@@ -648,7 +651,7 @@ describe('a report', () => {
     fireEvent.change(until, { target: { value: localDay(7) } });
     fireEvent.click(submit);
 
-    expect(await screen.findByText('Rowdy is suspended.')).toBeInTheDocument();
+    expect(await screen.findByText(`${isolate('Rowdy')} is suspended.`)).toBeInTheDocument();
     expect(writes(calls)).toEqual([
       {
         method: 'POST',
@@ -808,7 +811,7 @@ describe('user search', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Suspend' }));
 
     expect(await screen.findByText(/Suspended until/, { selector: 'dd' })).toBeInTheDocument();
-    expect(screen.getByText('Rowdy is suspended.')).toBeInTheDocument();
+    expect(screen.getByText(`${isolate('Rowdy')} is suspended.`)).toBeInTheDocument();
     expect(writes(calls)).toHaveLength(1);
   });
 
@@ -867,7 +870,7 @@ describe('user search', () => {
       await waitFor(() =>
         expect(screen.queryByRole('button', { name: 'Unsuspend Rowdy' })).toBeNull(),
       );
-      expect(screen.getByText('Rowdy is no longer suspended.')).toHaveFocus();
+      expect(screen.getByText(`${isolate('Rowdy')} is no longer suspended.`)).toHaveFocus();
       expect(screen.queryByText(/Suspended until/)).toBeNull();
       expect(screen.getByRole('button', { name: 'Suspend Rowdy' })).toBeInTheDocument();
       expect(writes(calls)).toEqual([{ method: 'POST', path: UNSUSPEND, body: undefined }]);
@@ -898,7 +901,7 @@ describe('user search', () => {
         });
         fireEvent.change(screen.getByLabelText(/Reason/), { target: { value: 'Threats' } });
         fireEvent.click(screen.getByRole('button', { name: 'Suspend' }));
-        expect(await screen.findByText('Rowdy is suspended.')).toBeInTheDocument();
+        expect(await screen.findByText(`${isolate('Rowdy')} is suspended.`)).toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'Unsuspend Rowdy' })).toBeInTheDocument();
       }
       expect(writes(calls).map((c) => c.path)).toEqual([SUSPEND, SUSPEND]);
@@ -918,14 +921,16 @@ describe('user search', () => {
       fireEvent.change(until, { target: { value: localDay(1) } });
       fireEvent.change(screen.getByLabelText(/Reason/), { target: { value: 'Threats' } });
       fireEvent.click(screen.getByRole('button', { name: 'Suspend' }));
-      expect(await screen.findByText('Rowdy is suspended.')).toBeInTheDocument();
+      expect(await screen.findByText(`${isolate('Rowdy')} is suspended.`)).toBeInTheDocument();
       const unsuspend = screen.getByRole('button', { name: 'Unsuspend Rowdy' });
       unsuspend.focus();
       current = rowdy;
       fireEvent(window, new Event('visibilitychange'));
 
       await waitFor(() => expect(unsuspend).not.toBeInTheDocument());
-      expect(screen.getByText('The suspension of Rowdy is no longer in force.')).toHaveFocus();
+      expect(
+        screen.getByText(`The suspension of ${isolate('Rowdy')} is no longer in force.`),
+      ).toHaveFocus();
     });
 
     it('sends nothing when dismissed, and returns focus to its button', async () => {
@@ -948,7 +953,9 @@ describe('user search', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Never mind' }));
 
       expect(screen.queryByRole('button', { name: 'Unsuspend Rowdy' })).toBeNull();
-      expect(screen.getByText('The suspension of Rowdy is no longer in force.')).toHaveFocus();
+      expect(
+        screen.getByText(`The suspension of ${isolate('Rowdy')} is no longer in force.`),
+      ).toHaveFocus();
     });
 
     it('stays, with the error, when the server fails', async () => {
@@ -1059,7 +1066,7 @@ describe('user search', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Suspend' }));
 
     expect(await screen.findByText(/Suspended until/, { selector: 'td' })).toBeInTheDocument();
-    expect(screen.getByText('Rowdy is suspended.')).toBeInTheDocument();
+    expect(screen.getByText(`${isolate('Rowdy')} is suspended.`)).toBeInTheDocument();
     expect(writes(calls)).toHaveLength(1);
   });
 });
@@ -1171,7 +1178,7 @@ describe('banning', () => {
     fireEvent.click(confirm);
 
     expect(await screen.findByRole('button', { name: 'Unban Rowdy' })).toHaveFocus();
-    expect(screen.getByText('Rowdy is banned.')).toBeInTheDocument();
+    expect(screen.getByText(`${isolate('Rowdy')} is banned.`)).toBeInTheDocument();
     expect(screen.queryByRole('form')).toBeNull();
     expect(writes(calls)).toEqual([
       { method: 'POST', path: '/api/admin/bans', body: { discordId: BAN_ID, reason: 'Threats' } },
@@ -1190,7 +1197,7 @@ describe('banning', () => {
     fireEvent.change(idBox, { target: { value: BAN_ID } });
     fireEvent.click(confirm);
 
-    expect(await screen.findByText('Rowdy is unbanned.')).toBeInTheDocument();
+    expect(await screen.findByText(`${isolate('Rowdy')} is unbanned.`)).toBeInTheDocument();
     expect(writes(calls)).toEqual([
       { method: 'DELETE', path: `/api/admin/bans/${BAN_ID}`, body: undefined },
     ]);
@@ -1231,13 +1238,13 @@ describe('banning', () => {
     fireEvent.change(ban.idBox, { target: { value: BAN_ID } });
     fireEvent.change(ban.form.getByLabelText(/Reason/), { target: { value: 'Known spammer' } });
     fireEvent.click(ban.confirm);
-    expect(await screen.findByText(`${name} is banned.`)).toBeInTheDocument();
+    expect(await screen.findByText(`${isolate(name)} is banned.`)).toBeInTheDocument();
     const unban = openBanForm('Unban', name);
     fireEvent.change(unban.idBox, { target: { value: BAN_ID } });
     fireEvent.click(unban.confirm);
 
-    expect(await screen.findByText(`${name} is unbanned.`)).toBeInTheDocument();
-    expect(screen.queryByText(`${name} is banned.`)).toBeNull();
+    expect(await screen.findByText(`${isolate(name)} is unbanned.`)).toBeInTheDocument();
+    expect(screen.queryByText(`${isolate(name)} is banned.`)).toBeNull();
     expect(writes(calls).map((c) => c.method)).toEqual(['POST', 'DELETE']);
   });
 
@@ -1282,7 +1289,7 @@ describe('roles', () => {
     fireEvent.click(screen.getByRole('checkbox', { name: box }));
     fireEvent.click(save());
 
-    expect(await screen.findByText('Roles for Rowdy saved.')).toBeInTheDocument();
+    expect(await screen.findByText(`Roles for ${isolate('Rowdy')} saved.`)).toBeInTheDocument();
     expect(writes(calls)).toEqual([{ method: 'PUT', path: ROLES, body: { roles: sent } }]);
   });
 
@@ -1540,7 +1547,7 @@ describe('the queue and the selected report on desktop', () => {
       'Waiting',
     ]);
     expect(cells(table.getAllByRole('row')[1]!)).toEqual([
-      'Event: Cosplay photo walkReport 12',
+      `Event: ${isolate('Cosplay photo walk')}Report 12`,
       'Unsafe or dangerous',
       '2 hr',
     ]);
@@ -1669,7 +1676,7 @@ describe('the queue and a report on a phone', () => {
     const card = list.getByRole('link');
     expect(card).toHaveTextContent('Unsafe or dangerous');
     expect(card).toHaveTextContent('Waiting 14 min');
-    expect(card).toHaveTextContent('Event: Cosplay photo walk');
+    expect(card).toHaveTextContent(`Event: ${isolate('Cosplay photo walk')}`);
     expect(screen.queryByRole('table')).toBeNull();
     expect(screen.queryByText('Choose a report to see it here.')).toBeNull();
     fireEvent.click(card);

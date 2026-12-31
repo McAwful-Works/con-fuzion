@@ -13,7 +13,9 @@ import {
   renderApp,
   type RecordedCall,
   typeStart,
+  wholeText,
 } from './test-utils';
+import { isolate } from './components/isolate';
 
 type Schemas = components['schemas'];
 
@@ -208,7 +210,7 @@ describe('the event page', () => {
     expect(screen.getByText(/Bring <b>props<\/b>\./)).toBeInTheDocument();
     expect(document.body.querySelector('b')).toBeNull();
     expect(screen.getByText('Hall B fountain')).toBeInTheDocument();
-    expect(screen.getByText('Hosted by Ada')).toBeInTheDocument();
+    expect(screen.getByText(wholeText('Hosted by Ada'))).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Edit event' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Cancel event' })).toBeNull();
     // Only the host sees the audience.
@@ -381,12 +383,12 @@ describe('creating an event', () => {
     fireEvent.click(screen.getByLabelText('Cosplay Corner'));
     fireEvent.click(await screen.findByLabelText('Cosplay crew'));
     fireEvent.change(screen.getByLabelText('Search by name'), { target: { value: 'bo' } });
-    fireEvent.click(await screen.findByRole('button', { name: 'Add Bo' }));
+    fireEvent.click(await screen.findByRole('button', { name: `Add ${isolate('Bo')}` }));
     expect(screen.getByText('Added')).toBeInTheDocument();
 
     expect(
       screen.getByText(
-        /visible to your friends, members of Cosplay Corner who’ve chosen to be discoverable there, people in your circle Cosplay crew and Bo\./,
+        /visible to your friends, members of \u2068Cosplay Corner\u2069 who’ve chosen to be discoverable there, people in your circle \u2068Cosplay crew\u2069 and \u2068Bo\u2069\./,
       ),
     ).toBeInTheDocument();
     expect(screen.getByText(/4 of 50 entries/)).toBeInTheDocument();
@@ -587,7 +589,9 @@ describe('editing an event', () => {
     const extras = await screen.findByRole('region', { name: 'Also included' });
     expect(within(extras).getByText('A server you’re not discoverable in')).toBeInTheDocument();
     const people = screen.getByRole('list', { name: 'Added people' });
-    expect(within(people).getByRole('button', { name: 'Remove Bo' })).toBeInTheDocument();
+    expect(
+      within(people).getByRole('button', { name: `Remove ${isolate('Bo')}` }),
+    ).toBeInTheDocument();
 
     fill('Title', 'My renamed panel');
     fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));

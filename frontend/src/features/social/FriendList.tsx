@@ -9,6 +9,8 @@ import { ReportSheet } from '../reports/ReportSheet';
 import { BlockConfirm, RemoveFriendConfirm } from './PersonActions';
 import { PersonMenu } from './PersonMenu';
 import { PersonRow } from './PersonRow';
+import { Bdi } from '../../components/Bdi';
+import { isolate } from '../../components/isolate';
 
 function FriendRow({ person }: { person: Person }) {
   const [asking, setAsking] = useState<'remove' | 'block' | 'report' | null>(null);
@@ -17,6 +19,7 @@ function FriendRow({ person }: { person: Person }) {
   const [leaving, setLeaving] = useState(false);
   const leave = () => setLeaving(true);
   const name = person.displayName;
+  const spoken = isolate(name);
   return (
     <PersonRow
       ref={focusAfter(leaving, 'people-heading')}
@@ -31,7 +34,7 @@ function FriendRow({ person }: { person: Person }) {
             <ReportSheet
               targetType="USER"
               targetId={person.id}
-              label={name}
+              label={<Bdi>{name}</Bdi>}
               blockable={person}
               onBlocked={leave}
               onDone={done}
@@ -45,14 +48,19 @@ function FriendRow({ person }: { person: Person }) {
         actions={[
           {
             text: 'Unfriend',
-            label: `Unfriend ${name}`,
+            label: `Unfriend ${spoken}`,
             icon: UserMinus,
             onSelect: () => setAsking('remove'),
           },
-          { text: 'Block', label: `Block ${name}`, icon: Ban, onSelect: () => setAsking('block') },
+          {
+            text: 'Block',
+            label: `Block ${spoken}`,
+            icon: Ban,
+            onSelect: () => setAsking('block'),
+          },
           {
             text: 'Report',
-            label: `Report ${name}`,
+            label: `Report ${spoken}`,
             icon: Flag,
             onSelect: () => setAsking('report'),
           },

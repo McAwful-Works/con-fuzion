@@ -11,6 +11,7 @@ import { ErrorState } from '../../components/ErrorState';
 import { whileSaving } from '../../components/focus';
 import { Skeleton } from '../../components/Skeleton';
 import { ServerIcon } from './ServerIcon';
+import { Bdi } from '../../components/Bdi';
 
 /**
  * The "Make me discoverable here" list, shared by the first-run setup and You → Servers. Everything is
@@ -99,7 +100,7 @@ function GuildRow({ guild, locked }: { guild: Guild; locked: boolean }) {
           initialClassName="bg-surface-sunken text-sm font-bold"
         />
         <span className="min-w-0 flex-1">
-          <span id={nameId} className="block font-bold break-words">
+          <span id={nameId} dir="auto" className="block text-left font-bold break-words">
             {guild.name}
           </span>
           {/* For the eye: the switch already says whether it's on. */}
@@ -121,7 +122,7 @@ function GuildRow({ guild, locked }: { guild: Guild; locked: boolean }) {
       </label>
       {save.isError && (
         <p role="alert" className="pb-2.5 text-sm">
-          Couldn’t save that change for {guild.name}. Try again.
+          Couldn’t save that change for <Bdi>{guild.name}</Bdi>. Try again.
         </p>
       )}
     </li>

@@ -1,8 +1,10 @@
-import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { REPORT_NOTE_MAX, useSendReport, type ReportReason } from '../../api/reports';
 import { useInvalidateSocial } from '../../api/social';
 import { ErrorState } from '../../components/ErrorState';
 import { focusIsFree, whileSaving } from '../../components/focus';
+import { Bdi } from '../../components/Bdi';
+import { isolate } from '../../components/isolate';
 
 export const REASONS: { value: ReportReason; label: string }[] = [
   { value: 'HARASSMENT', label: 'Harassment or bullying' },
@@ -16,7 +18,7 @@ interface Props {
   targetType: 'EVENT' | 'USER';
   targetId: string;
   /** What is being reported, for the heading: an event's title or a person's name. Plain text. */
-  label: string;
+  label: ReactNode;
   /** Offers "also block" for this person: the reported user, or an event's host. */
   blockable?: { id: string; displayName: string };
   /** They're blocked too, which may be about to take away what opened this. */
@@ -86,11 +88,11 @@ export function ReportSheet({ targetType, targetId, label, blockable, onBlocked,
         {heading}
         <p role="status" className="text-sm">
           Thanks. The moderators will look at it.
-          {blocked && blockable && ` You’ve also blocked ${blockable.displayName}.`}
+          {blocked && blockable && ` You’ve also blocked ${isolate(blockable.displayName)}.`}
         </p>
         {alsoBlock && send.data.blockFailed && blockable && (
           <p role="alert" className="text-sm">
-            Your report was sent, but we couldn’t block {blockable.displayName}.
+            Your report was sent, but we couldn’t block <Bdi>{blockable.displayName}</Bdi>.
           </p>
         )}
         <button type="button" className="btn btn-primary" onClick={close}>
@@ -133,6 +135,7 @@ export function ReportSheet({ targetType, targetId, label, blockable, onBlocked,
         </label>
         <textarea
           id={ids.note}
+          dir="auto"
           value={note}
           rows={4}
           maxLength={REPORT_NOTE_MAX}
@@ -153,8 +156,8 @@ export function ReportSheet({ targetType, targetId, label, blockable, onBlocked,
             className="accent-accent mt-2.5 size-5 shrink-0"
           />
           <span className="py-2">
-            Also block {blockable.displayName}. You won’t see each other’s events, and they aren’t
-            told.
+            Also block <Bdi>{blockable.displayName}</Bdi>. You won’t see each other’s events, and
+            they aren’t told.
           </span>
         </label>
       )}

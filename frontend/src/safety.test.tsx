@@ -12,7 +12,9 @@ import {
   mockApi,
   renderApp,
   type RecordedCall,
+  wholeText,
 } from './test-utils';
+import { isolate } from './components/isolate';
 
 type Schemas = components['schemas'];
 
@@ -72,8 +74,10 @@ describe('reporting a person', () => {
   const friends = () => envelope('PERSON_LIST', { people: [ada] });
   /** Report, from the friend's "…" menu. */
   const openReport = async () => {
-    fireEvent.click(await screen.findByRole('button', { name: 'More actions for Ada' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Report Ada' }));
+    fireEvent.click(
+      await screen.findByRole('button', { name: `More actions for ${isolate('Ada')}` }),
+    );
+    fireEvent.click(screen.getByRole('button', { name: `Report ${isolate('Ada')}` }));
   };
 
   it('sends the reason and note, then the block, and thanks the reporter', async () => {
@@ -97,7 +101,7 @@ describe('reporting a person', () => {
     expect(
       await screen.findByText(/Thanks\. The moderators will look at it\./),
     ).toBeInTheDocument();
-    expect(screen.getByText(/You’ve also blocked Ada/)).toBeInTheDocument();
+    expect(screen.getByText(/You’ve also blocked \u2068Ada\u2069/)).toBeInTheDocument();
     // Focus follows the form into the thanks, so a keyboard user isn't dropped at the top of the page.
     expect(screen.getByRole('heading', { name: 'Report Ada' })).toHaveFocus();
     const written = calls.filter((c) => c.method !== 'GET');
@@ -236,7 +240,7 @@ describe('a hidden event', () => {
     );
     renderApp(`/events/${walk.id}`);
     expect(await screen.findByText('The moderators hid this event.')).toBeInTheDocument();
-    expect(screen.getByText(/Reason: <b>Not public<\/b>/)).toBeInTheDocument();
+    expect(screen.getByText(wholeText(/Reason: <b>Not public<\/b>/))).toBeInTheDocument();
     expect(document.body.querySelector('b')).toBeNull();
   });
 
@@ -354,7 +358,7 @@ describe('notifications for reports and hidden events', () => {
   it('describes each from its payload alone', () => {
     const text = (n: Schemas['NotificationResponse']) => describeNotification(n, now, false);
     expect(text(note({ payload: { eventTitle: 'Walk', reason: 'Not a public space.' } }))).toBe(
-      '“Walk” was hidden by the moderators. Only you and the moderators can see it now. Reason: Not a public space.',
+      `“${isolate('Walk')}” was hidden by the moderators. Only you and the moderators can see it now. Reason: ${isolate('Not a public space.')}`,
     );
     expect(text(note({ type: 'REPORT_REVIEWED', eventId: null }))).toMatch(/reviewed a report/);
     expect(text(note({ type: 'REPORT_RECEIVED', eventId: null, payload: { reportId: 1 } }))).toBe(
@@ -362,9 +366,9 @@ describe('notifications for reports and hidden events', () => {
     );
     expect(
       text(note({ type: 'EVENT_CANCELLED', payload: { eventTitle: 'Walk', reason: 'Unsafe' } })),
-    ).toBe('“Walk” was cancelled by the moderators. Reason: Unsafe');
+    ).toBe(`“${isolate('Walk')}” was cancelled by the moderators. Reason: ${isolate('Unsafe')}`);
     expect(text(note({ type: 'EVENT_CANCELLED', payload: { eventTitle: 'Walk' } }))).toBe(
-      '“Walk” was cancelled.',
+      `“${isolate('Walk')}” was cancelled.`,
     );
   });
 

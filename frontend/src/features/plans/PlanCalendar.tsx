@@ -9,6 +9,7 @@ import { HIDDEN_LOCATION_TEXT, Pill, viewerStatus } from '../events/EventCard';
 import { findOverlaps } from '../events/schedule';
 import { dayHeading, dayKey, eventTimes, shownZone } from '../events/time';
 import { useViewerZone } from '../events/useViewerZone';
+import { Bdi } from '../../components/Bdi';
 
 /** How a plan is marked: by a dot where cells are narrow, by its title's chip where they're wide. */
 export const KINDS = {
@@ -102,9 +103,13 @@ function DayMarks({ events }: { events: Event[] }) {
           <span
             key={event.id}
             data-chip={kindOf(event)}
-            className={`rounded-tag truncate px-1.5 py-0.5 ${KINDS[kindOf(event)].chip}`}
+            // The title is cut off on its own, at its end, whichever way it reads.
+            className={`rounded-tag flex overflow-hidden px-1.5 py-0.5 ${KINDS[kindOf(event)].chip}`}
           >
-            {shortTime(event, viewerZone)} {event.title}
+            <span className="shrink-0 whitespace-pre">{shortTime(event, viewerZone)} </span>
+            <span dir="auto" className="truncate">
+              {event.title}
+            </span>
           </span>
         ))}
         {events.length > 2 && (
@@ -180,11 +185,13 @@ function DayPlan({ event, day }: { event: Event; day: string }) {
         {/* The pill goes under the text when there isn't room beside it. */}
         <span className="flex min-w-0 flex-1 basis-40 flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
           <span className="min-w-[min(9rem,100%)] flex-1">
-            <span className="block font-bold break-words">{event.title}</span>
+            <span dir="auto" className="block font-bold break-words">
+              {event.title}
+            </span>
             <span className="text-ink-muted flex items-start gap-1.5 text-[0.8125rem]">
               <Place aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
               <span className="min-w-0 break-words">
-                {event.locationHidden ? HIDDEN_LOCATION_TEXT : event.location}
+                {event.locationHidden ? HIDDEN_LOCATION_TEXT : <Bdi>{event.location ?? ''}</Bdi>}
               </span>
             </span>
             {times.viewer && (
@@ -209,12 +216,18 @@ function DayPlan({ event, day }: { event: Event; day: string }) {
 }
 
 /** Each pair of overlapping meetups with at least one of them on this day, once. */
-function clashes(events: Event[], overlaps: Map<string, Event[]>): [string, string][] {
-  const pairs = new Map<string, string>();
+function clashes(events: Event[], overlaps: Map<string, Event[]>): [string, ReactNode][] {
+  const pairs = new Map<string, ReactNode>();
   for (const event of events) {
     for (const other of overlaps.get(event.id) ?? []) {
       const key = [event.id, other.id].sort().join(' ');
-      if (!pairs.has(key)) pairs.set(key, `“${event.title}” and “${other.title}” overlap`);
+      if (pairs.has(key)) continue;
+      pairs.set(
+        key,
+        <>
+          “<Bdi>{event.title}</Bdi>” and “<Bdi>{other.title}</Bdi>” overlap
+        </>,
+      );
     }
   }
   return [...pairs];

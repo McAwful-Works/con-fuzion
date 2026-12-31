@@ -14,6 +14,7 @@ import {
   renderApp,
   type RecordedCall,
 } from './test-utils';
+import { isolate } from './components/isolate';
 
 type Schemas = components['schemas'];
 type EventBody = Schemas['EventResponse'];
@@ -400,10 +401,9 @@ describe('the My plans side column', () => {
     renderApp('/plans');
 
     const needs = within(await screen.findByRole('region', { name: 'Needs your answer' }));
-    expect(needs.getByRole('link', { name: 'Review offer: Board games' })).toHaveAttribute(
-      'href',
-      `/events/${offered.id}`,
-    );
+    expect(
+      needs.getByRole('link', { name: `Review offer: ${isolate('Board games')}` }),
+    ).toHaveAttribute('href', `/events/${offered.id}`);
   });
 
   it('turns notifications on from a tap, and says so', async () => {

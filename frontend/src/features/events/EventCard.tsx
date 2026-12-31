@@ -11,20 +11,21 @@ import {
   Users,
   type LucideIcon,
 } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
+import { Fragment, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import type { Event } from '../../api/events';
 import { startClock } from './cardTime';
 import { EventCover } from './EventCover';
 import { eventTimes, shownZone } from './time';
 import { useViewerZone } from './useViewerZone';
+import { Bdi } from '../../components/Bdi';
 
 export const HIDDEN_LOCATION_TEXT = 'Location shared with confirmed attendees';
 
 /** Why the viewer can see this event (D-017). The host gets none: it's their own. */
-function reasons(event: Event): string[] {
-  return (event.visibleBecause ?? []).flatMap((reason) => {
-    if (reason.type === 'GUILD') return reason.guildName ? [reason.guildName] : [];
+function reasons(event: Event): ReactNode[] {
+  return (event.visibleBecause ?? []).flatMap((reason): ReactNode[] => {
+    if (reason.type === 'GUILD') return reason.guildName ? [<Bdi>{reason.guildName}</Bdi>] : [];
     return [reason.type === 'FRIEND' ? 'Friend of the host' : 'Invited'];
   });
 }
@@ -111,7 +112,13 @@ export function EventCard({ event, overlaps = [] }: { event: Event; overlaps?: E
   const [now] = useState(() => Date.now());
   const cancelled = event.status === 'CANCELLED';
   const mine = viewerStatus(event, now);
-  const host = event.isHost ? 'You’re hosting' : `Hosted by ${event.host.displayName}`;
+  const host = event.isHost ? (
+    'You’re hosting'
+  ) : (
+    <>
+      Hosted by <Bdi>{event.host.displayName}</Bdi>
+    </>
+  );
 
   return (
     <li>
@@ -141,11 +148,17 @@ export function EventCard({ event, overlaps = [] }: { event: Event; overlaps?: E
           </div>
           <div className="flex min-w-0 flex-1 flex-col">
             {/* The title comes first for screen readers; the tag only looks like it does. */}
-            <h3 className="mb-0.5 text-[1.0625rem] leading-snug font-extrabold break-words lg:text-[1.1875rem]">
+            <h3
+              dir="auto"
+              className="mb-0.5 text-[1.0625rem] leading-snug font-extrabold break-words lg:text-[1.1875rem]"
+            >
               {event.title}
             </h3>
             {event.tag && (
-              <span className="tag-chip order-first mb-1 max-w-full self-start break-all">
+              <span
+                dir="auto"
+                className="tag-chip order-first mb-1 max-w-full self-start break-all"
+              >
                 {event.tag}
               </span>
             )}
@@ -155,7 +168,7 @@ export function EventCard({ event, overlaps = [] }: { event: Event; overlaps?: E
               {times.note && <span className="block">{times.note}</span>}
             </Line>
             <Line icon={event.locationHidden ? Lock : MapPin}>
-              {event.locationHidden ? HIDDEN_LOCATION_TEXT : event.location}
+              {event.locationHidden ? HIDDEN_LOCATION_TEXT : <Bdi>{event.location ?? ''}</Bdi>}
             </Line>
             <p className="text-ink-muted mt-1.5 flex items-start gap-1.5 text-sm">
               <img
@@ -165,14 +178,22 @@ export function EventCard({ event, overlaps = [] }: { event: Event; overlaps?: E
                 className="size-6 shrink-0 rounded-full"
               />
               <span className="min-w-0 pt-0.5 break-words">
-                {[host, ...reasons(event)].join(' · ')}
+                {host}
+                {reasons(event).map((reason, i) => (
+                  <Fragment key={i}> · {reason}</Fragment>
+                ))}
               </span>
             </p>
             {overlaps.length > 0 && (
               <p className="bg-waiting text-waiting-ink rounded-tag mt-2 flex max-w-full items-start self-start gap-1.5 px-2 py-1 text-[0.78125rem] font-semibold">
                 <Info aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
                 <span className="min-w-0 break-words">
-                  Overlaps with {overlaps.map((o) => `“${o.title}”`).join(', ')}
+                  Overlaps with{' '}
+                  {overlaps.map((o, i) => (
+                    <Fragment key={o.id}>
+                      {i > 0 && ', '}“<Bdi>{o.title}</Bdi>”
+                    </Fragment>
+                  ))}
                 </span>
               </p>
             )}

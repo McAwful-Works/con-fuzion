@@ -13,6 +13,7 @@ import { CardList } from '../../components/CardList';
 import { ErrorState } from '../../components/ErrorState';
 import { focusAfter, whileSaving } from '../../components/focus';
 import { PersonRow } from './PersonRow';
+import { isolate } from '../../components/isolate';
 
 /** Waits for a pause in typing so each keystroke isn't a request. */
 function useDebounced(value: string, ms: number) {
@@ -56,7 +57,7 @@ export function PeopleSearch({
   // For screen readers: who was added, or how many were found once the typing pauses.
   let news = '';
   if (picked) {
-    if (chosenIds.has(picked.id)) news = `Added ${picked.name}.`;
+    if (chosenIds.has(picked.id)) news = `Added ${isolate(picked.name)}.`;
   } else if (!tooShort && text.trim() === query && results.data?.length) {
     const found = results.data.length;
     news = found === 1 ? '1 person found.' : `${found} people found.`;
@@ -114,7 +115,7 @@ export function PeopleSearch({
                   <button
                     type="button"
                     className="btn btn-secondary btn-sm"
-                    aria-label={`Add ${person.displayName}`}
+                    aria-label={`Add ${isolate(person.displayName)}`}
                     id={`${id}-${person.id}`}
                     // To the search field, where pressing Enter again adds nobody. But after a tap, that would
                     // open a phone's keyboard, so to the next Add if there is one.

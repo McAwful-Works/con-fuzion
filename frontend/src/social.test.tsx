@@ -10,7 +10,9 @@ import {
   mockApi,
   renderApp,
   type RecordedCall,
+  wholeText,
 } from './test-utils';
+import { isolate } from './components/isolate';
 
 type Schemas = components['schemas'];
 
@@ -49,7 +51,9 @@ const noContent = () => new Response(null, { status: 204 });
 
 /** Picks `action` from a person's "…" menu. */
 async function choose(person: string, action: string) {
-  fireEvent.click(await screen.findByRole('button', { name: `More actions for ${person}` }));
+  fireEvent.click(
+    await screen.findByRole('button', { name: `More actions for ${isolate(person)}` }),
+  );
   fireEvent.click(screen.getByRole('button', { name: action }));
 }
 
@@ -123,19 +127,23 @@ describe('the People tabs', () => {
     expect(screen.queryByRole('button', { name: 'Add a friend' })).toBeNull();
 
     fireEvent.click(tabs.getByRole('link', { name: /^Blocked/ }));
-    expect(await screen.findByRole('button', { name: 'Unblock Cy' })).toBeInTheDocument();
+    expect(
+      await screen.findByRole('button', { name: `Unblock ${isolate('Cy')}` }),
+    ).toBeInTheDocument();
   });
 
   it('closes a friend’s menu on Escape and on a press elsewhere', async () => {
     signedIn(peopleLists);
     renderApp('/people');
 
-    const more = await screen.findByRole('button', { name: 'More actions for Ada' });
-    expect(screen.queryByRole('button', { name: 'Unfriend Ada' })).toBeNull();
+    const more = await screen.findByRole('button', { name: `More actions for ${isolate('Ada')}` });
+    expect(screen.queryByRole('button', { name: `Unfriend ${isolate('Ada')}` })).toBeNull();
     fireEvent.click(more);
     expect(more).toHaveAttribute('aria-expanded', 'true');
-    fireEvent.keyDown(screen.getByRole('button', { name: 'Unfriend Ada' }), { key: 'Escape' });
-    expect(screen.queryByRole('button', { name: 'Unfriend Ada' })).toBeNull();
+    fireEvent.keyDown(screen.getByRole('button', { name: `Unfriend ${isolate('Ada')}` }), {
+      key: 'Escape',
+    });
+    expect(screen.queryByRole('button', { name: `Unfriend ${isolate('Ada')}` })).toBeNull();
     expect(more).toHaveFocus();
 
     fireEvent.click(more);
@@ -147,13 +155,15 @@ describe('the People tabs', () => {
     signedIn(peopleLists);
     renderApp('/people');
 
-    await choose('Ada', 'Block Ada');
+    await choose('Ada', `Block ${isolate('Ada')}`);
     fireEvent.click(
       within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Cancel' }),
     );
 
     await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'More actions for Ada' })).toHaveFocus(),
+      expect(
+        screen.getByRole('button', { name: `More actions for ${isolate('Ada')}` }),
+      ).toHaveFocus(),
     );
   });
 });
@@ -284,7 +294,7 @@ describe('accepting an invite', () => {
     });
 
     const router = renderApp(`/invite/${TOKEN}`);
-    expect(await screen.findByText(/Ada invited you to be friends/)).toBeInTheDocument();
+    expect(await screen.findByText(wholeText(/Ada invited you to be friends/))).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Not now' })).toHaveAttribute('href', '/');
 
     fireEvent.click(screen.getByRole('button', { name: 'Accept' }));
@@ -347,7 +357,7 @@ describe('accepting an invite', () => {
     );
     const second = renderApp('/');
 
-    await screen.findByText(/Ada invited you to be friends/);
+    await screen.findByText(wholeText(/Ada invited you to be friends/));
     expect(second.state.location.pathname).toBe(`/invite/${TOKEN}`);
     expect(sessionStorage.getItem('pendingInviteToken')).toBeNull();
   });
@@ -368,7 +378,7 @@ describe('accepting an invite', () => {
     expect(router.state.location.pathname).toBe('/onboarding');
 
     fireEvent.click(screen.getByRole('link', { name: 'Continue' }));
-    await screen.findByText(/Ada invited you to be friends/);
+    await screen.findByText(wholeText(/Ada invited you to be friends/));
     expect(router.state.location.pathname).toBe(`/invite/${TOKEN}`);
   });
 });
@@ -390,7 +400,7 @@ describe('friends, removing and blocking', () => {
     );
 
     renderApp('/friends');
-    await choose('Ada', 'Unfriend Ada');
+    await choose('Ada', `Unfriend ${isolate('Ada')}`);
 
     const dialog = screen.getByRole('alertdialog');
     expect(dialog).toHaveTextContent(/out of the other’s circles/);
@@ -410,7 +420,7 @@ describe('friends, removing and blocking', () => {
     );
 
     renderApp('/friends');
-    await choose('Bo', 'Block Bo');
+    await choose('Bo', `Block ${isolate('Bo')}`);
 
     const dialog = screen.getByRole('alertdialog');
     expect(dialog).toHaveTextContent('both ways');
@@ -423,7 +433,7 @@ describe('friends, removing and blocking', () => {
     expect(screen.queryByRole('alertdialog')).toBeNull();
     expect(calls.some((c) => c.method === 'PUT')).toBe(false);
 
-    await choose('Bo', 'Block Bo');
+    await choose('Bo', `Block ${isolate('Bo')}`);
     fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Block' }));
     await waitFor(() =>
       expect(calls.filter((c) => c.method === 'PUT').map((c) => c.path)).toEqual([
@@ -444,7 +454,7 @@ describe('friends, removing and blocking', () => {
 
     renderApp('/people?tab=blocked');
     expect(await screen.findByText(/doesn’t bring back a friendship/)).toBeInTheDocument();
-    fireEvent.click(await screen.findByRole('button', { name: 'Unblock Cy' }));
+    fireEvent.click(await screen.findByRole('button', { name: `Unblock ${isolate('Cy')}` }));
 
     await waitFor(() =>
       expect(calls.filter((c) => c.method === 'DELETE').map((c) => c.path)).toEqual([
@@ -512,7 +522,7 @@ describe('circles', () => {
     // Ada is already in the circle, so only Bo can be added.
     const results = await screen.findByRole('list', { name: 'Search results' });
     expect(within(results).getByText('In this circle')).toBeInTheDocument();
-    fireEvent.click(within(results).getByRole('button', { name: 'Add Bo' }));
+    fireEvent.click(within(results).getByRole('button', { name: `Add ${isolate('Bo')}` }));
 
     await waitFor(() =>
       expect(calls.filter((c) => c.method === 'PUT').map((c) => c.path)).toEqual([
@@ -539,7 +549,7 @@ describe('circles', () => {
     );
 
     renderApp(`/circles/${crew.id}`);
-    await choose('Ada', 'Remove Ada from Cosplay crew');
+    await choose('Ada', `Remove ${isolate('Ada')} from ${isolate('Cosplay crew')}`);
 
     await waitFor(() =>
       expect(calls.filter((c) => c.method === 'DELETE').map((c) => c.path)).toEqual([

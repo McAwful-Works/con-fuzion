@@ -62,6 +62,19 @@ export function typeStart(value: string) {
   fireEvent.change(screen.getByLabelText('Starts'), { target: { value } });
 }
 
+/**
+ * For `getByText`: the innermost element whose whole text this is. A sentence with a person's words
+ * in a `<bdi>` is in more than one text node, which a plain string doesn't match.
+ */
+export function wholeText(expected: string | RegExp) {
+  const matches = (el: Element) =>
+    typeof expected === 'string'
+      ? el.textContent === expected
+      : expected.test(el.textContent ?? '');
+  return (_: string, element: Element | null) =>
+    element !== null && matches(element) && ![...element.children].some(matches);
+}
+
 /** A success response in the D-010 envelope. */
 export function envelope(responseType: string, body: unknown) {
   return jsonResponse({ responseType, body });

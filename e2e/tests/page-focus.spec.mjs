@@ -1,6 +1,7 @@
 import { expect, test } from "./hooks.mjs";
 import { crowd } from "./rsvp.mjs";
 import { createEvent, openFeed } from "./social.mjs";
+import { isolated } from './support.mjs';
 
 // Page titles and where the focus goes after a page change (#266), which unit tests can't see in full: jsdom has no
 // idea whether a focus ring shows, or what the browser has scrolled into view.
@@ -40,7 +41,7 @@ test("73. each page has its own title, and a link moves the focus to its heading
   // A meetup takes its name once it has loaded.
   await page.locator(`main a[href="/events/${id}"]`).first().click();
   await expect(heading(page, title)).toBeFocused();
-  await expect(page).toHaveTitle(`${title} · Con-Fuzion`);
+  await expect(page).toHaveTitle(`${isolated(title)} · Con-Fuzion`);
 
   // Back, and Forward.
   await page.goBack();

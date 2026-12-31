@@ -19,6 +19,7 @@ import {
   userId,
   waitlistTab,
 } from './rsvp.mjs';
+import { isolated } from './support.mjs';
 
 // Each test signs in several users and makes a handful of joins, so the default 30 seconds is tight on a slow runner.
 test.describe.configure({ timeout: 90_000 });
@@ -109,7 +110,7 @@ test.describe('joining and the waitlist', () => {
     await openEvent(host, id);
     await expect(goingHeading(host, 3)).toBeVisible();
     // The host has no Remove button for themself.
-    await expect(host.page.getByRole('button', { name: `Remove ${host.name}` })).toHaveCount(0);
+    await expect(host.page.getByRole('button', { name: `Remove ${isolated(host.name)}` })).toHaveCount(0);
     await removeAttendee(host, a);
 
     // c was first in line, is offered the spot and takes it.
