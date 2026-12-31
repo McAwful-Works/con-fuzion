@@ -28,7 +28,7 @@ export default defineConfig({
     react(),
     tailwindcss(),
     VitePWA({
-      // The user decides when to reload onto a new version; the prompt UI comes with M4.
+      // The user decides when to reload onto a new version (D-020, src/components/UpdateNote.tsx).
       registerType: 'prompt',
       manifest,
       workbox: {

@@ -12,6 +12,7 @@ import type { ShellPage } from './shell/page';
 import { Sidebar } from './shell/Sidebar';
 import { TabBar } from './shell/TabBar';
 import { TopBar } from './shell/TopBar';
+import { UpdateNote } from './UpdateNote';
 
 /**
  * How wide the page's column is from 1024px up, signed in: wider for pages with a side column. Set
@@ -68,6 +69,7 @@ export function AppShell() {
             people need a connection.
           </p>
         )}
+        <UpdateNote />
         {user?.mfaRequired && !mfaDismissed && !unavailable && (
           <div
             role="note"

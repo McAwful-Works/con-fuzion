@@ -85,7 +85,7 @@ function pushBrowser(
       return subscription;
     }),
   };
-  const registration = { pushManager };
+  const registration = Object.assign(new EventTarget(), { pushManager });
   Object.defineProperty(navigator, 'serviceWorker', {
     configurable: true,
     value: Object.assign(new EventTarget(), {

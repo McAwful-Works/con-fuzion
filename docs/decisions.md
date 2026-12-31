@@ -953,3 +953,25 @@ Context · Decision · Consequences · Trigger to revisit
   the repo and that `ASSETS.md` names it.
 - **Revisit:** if a contributor other than Claude wants to add hand-drawn art, that is the artist's or the owner's call
   as before; this decision only defines what Claude and scripts may produce.
+
+## D-020 A new version of the app asks before it loads (2026-12-30) — Accepted
+- **Context:** the service worker keeps the whole app on the device, so a release reaches someone only when their
+  browser switches to the new worker. The new version was downloaded and then waited until every tab was closed, which
+  an installed app on a phone may not do for days. Nothing said so, and reloading didn't help.
+- **Decision** *(owner, 2026-12-30)*: ask with a note, don't reload automatically. A reload can lose what someone is
+  typing.
+  - **The note** is in the shell, under the top bar: "A new version of Con-Fuzion is ready.", with **Refresh** and **Not
+    now**. Not now lasts until the next load or the next version.
+  - **Only the tab where Refresh is tapped reloads.** `vite-plugin-pwa` reloads every tab by default, so its reload
+    hook is switched off. The other tabs keep running the old code, under the new worker, until they refresh.
+  - **An unsaved meetup form asks first,** in the app's own dialog. The browser's `beforeunload` question isn't enough:
+    Safari on iPhone and iPad doesn't have it.
+  - **An app that stays open looks for a new version** when it comes back into view, at most once an hour and not while
+    offline.
+- **Consequences:** someone who ignores the note stays on the old version until they close the app. So **the API has to
+  keep working with the previous version of the app for a while** after a release: add before you remove, and don't
+  change what an existing field or endpoint means in the same release as the app that needs it. The moderation chunk
+  isn't precached, so a tab on the old version can't open Moderation once a release has replaced that file, until it's
+  refreshed.
+- **Revisit:** if a release ever has to reach everyone at once, such as a security fix in the app itself. That needs a
+  minimum version, which isn't built.
