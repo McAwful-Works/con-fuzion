@@ -1,8 +1,15 @@
 import { ConfirmPanel } from '../../components/ConfirmPanel';
 import { useBlock, useRemoveFriend, type Person } from '../../api/social';
 
+interface Props {
+  person: Person;
+  /** It's confirmed, which is about to take their row away. */
+  onSend: () => void;
+  onDone: () => void;
+}
+
 /** Confirmations for the two ways to end things with someone. Each row renders the one it opened. */
-export function BlockConfirm({ person, onDone }: { person: Person; onDone: () => void }) {
+export function BlockConfirm({ person, onSend, onDone }: Props) {
   const block = useBlock();
   return (
     <ConfirmPanel
@@ -11,7 +18,10 @@ export function BlockConfirm({ person, onDone }: { person: Person; onDone: () =>
       pending={block.isPending}
       error={block.error}
       onCancel={onDone}
-      onConfirm={() => block.mutate(person.id, { onSuccess: onDone })}
+      onConfirm={() => {
+        onSend();
+        block.mutate(person.id, { onSuccess: onDone });
+      }}
     >
       <p>Blocking cuts you off from each other, both ways:</p>
       <ul className="list-disc space-y-1 pl-5">
@@ -28,7 +38,7 @@ export function BlockConfirm({ person, onDone }: { person: Person; onDone: () =>
   );
 }
 
-export function RemoveFriendConfirm({ person, onDone }: { person: Person; onDone: () => void }) {
+export function RemoveFriendConfirm({ person, onSend, onDone }: Props) {
   const remove = useRemoveFriend();
   return (
     <ConfirmPanel
@@ -37,7 +47,10 @@ export function RemoveFriendConfirm({ person, onDone }: { person: Person; onDone
       pending={remove.isPending}
       error={remove.error}
       onCancel={onDone}
-      onConfirm={() => remove.mutate(person.id, { onSuccess: onDone })}
+      onConfirm={() => {
+        onSend();
+        remove.mutate(person.id, { onSuccess: onDone });
+      }}
     >
       <p>
         This ends the friendship for both of you. It also takes each of you out of the other’s

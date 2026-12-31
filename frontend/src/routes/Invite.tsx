@@ -3,7 +3,7 @@ import { Link, Navigate, useNavigate, useParams } from 'react-router';
 import { ApiError } from '../api/client';
 import { useAcceptInvite, useInvitePreview } from '../api/social';
 import { ErrorState } from '../components/ErrorState';
-import { whileSaving } from '../components/focus';
+import { focusAfter, whileSaving } from '../components/focus';
 import { Skeleton } from '../components/Skeleton';
 import { pendingInvite } from '../features/social/pendingInvite';
 import { usePageTitle } from '../components/shell/usePageTitle';
@@ -12,7 +12,9 @@ import { usePageTitle } from '../components/shell/usePageTitle';
 function InvalidInvite() {
   return (
     <div className="space-y-4">
-      <h1 className="text-2xl font-semibold">This invite link isn’t valid anymore</h1>
+      <h1 id="invalid-invite" className="text-2xl font-semibold">
+        This invite link isn’t valid anymore
+      </h1>
       <p className="text-ink-muted">
         It may have expired or been used already. Ask your friend for a new one.
       </p>
@@ -86,6 +88,7 @@ export function Invite() {
         <button
           type="button"
           className="btn btn-primary"
+          ref={focusAfter(!accept.isIdle, 'invalid-invite')}
           {...whileSaving(accept.isPending, () =>
             accept.mutate(undefined, { onSuccess: () => void navigate('/people') }),
           )}

@@ -1,4 +1,4 @@
-import { crowd, openEvent, panel } from './rsvp.mjs';
+import { crowd, goingHeading, openEvent, panel } from './rsvp.mjs';
 import { createEvent } from './social.mjs';
 import { mixedGuilds, newUser, signIn } from './support.mjs';
 import { expect, test } from './hooks.mjs';
@@ -75,4 +75,42 @@ test('76. a server switch keeps the focus while it saves and after, and a second
   await page.keyboard.up('Enter');
   await expect(toggle).not.toBeChecked();
   expect(saving.count()).toBe(2);
+});
+
+test('77. closing Leave with Escape goes back to Leave, and leaving or a removed row passes the focus on', async ({
+  join,
+}) => {
+  const { con, host, guests } = await crowd(join, 1);
+  const [guest] = guests;
+  const id = await createEvent(host, {
+    title: 'Focus club',
+    audience: { guilds: [con.name] },
+  });
+  await openEvent(guest, id);
+  const button = (name) => panel(guest).getByRole('button', { name, exact: true });
+  await expect(button('Join')).toBeEnabled();
+  await button('Join').press('Enter');
+  await expect(panel(guest).getByText('Joined', { exact: true })).toBeFocused();
+
+  const dialog = guest.page.getByRole('alertdialog');
+  await button('Leave').press('Enter');
+  await expect(dialog.getByRole('button', { name: 'Stay' })).toBeFocused();
+  await guest.page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(button('Leave')).toBeFocused();
+
+  await button('Leave').press('Enter');
+  await dialog.getByRole('button', { name: 'Leave', exact: true }).press('Enter');
+  await expect(button('Join')).toBeFocused();
+  await button('Join').press('Enter');
+  await expect(panel(guest).getByText('Joined', { exact: true })).toBeVisible();
+
+  // The guest is the last row on the host's list.
+  await openEvent(host, id);
+  await host.page.getByRole('button', { name: `Remove ${guest.name}` }).press('Enter');
+  await host.page
+    .getByRole('alertdialog')
+    .getByRole('button', { name: 'Remove', exact: true })
+    .press('Enter');
+  await expect(goingHeading(host, 1)).toBeFocused();
 });

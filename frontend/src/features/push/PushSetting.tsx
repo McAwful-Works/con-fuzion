@@ -1,7 +1,8 @@
+import { useEffect, useRef } from 'react';
 import { useMe } from '../../api/me';
 import { useHasSubscription, usePushKey } from '../../api/push';
 import { ErrorState } from '../../components/ErrorState';
-import { whileSaving } from '../../components/focus';
+import { focusIsFree, whileSaving } from '../../components/focus';
 import { AddToHomeScreenSteps } from './AddToHomeScreenSteps';
 import { pushSupport, subscribeFromTap } from './browserPush';
 import { useSyncingPush, useTurnPushOff, useTurnPushOn } from './usePush';
@@ -66,6 +67,12 @@ function PushSwitch({ publicKey, pushEnabled }: { publicKey: string; pushEnabled
   // Read each render: it changes when the user re-enables notifications in the browser's settings.
   const blocked = Notification.permission === 'denied' || turnOn.data === 'denied';
   const on = pushEnabled && subscribed.data === true;
+  const button = useRef<HTMLButtonElement>(null);
+  const help = useRef<HTMLParagraphElement>(null);
+  // Refused, the button pressed is disabled: the help below it takes the focus.
+  useEffect(() => {
+    if (turnOn.data === 'denied' && focusIsFree(button.current)) help.current?.focus();
+  }, [turnOn.data]);
 
   return (
     <div className="space-y-3">
@@ -86,6 +93,7 @@ function PushSwitch({ publicKey, pushEnabled }: { publicKey: string; pushEnabled
         <button
           type="button"
           className="btn btn-primary"
+          ref={button}
           disabled={blocked || subscribed.isPending}
           // The permission prompt and the subscription start from this tap, never from loading the page.
           {...whileSaving(busy, () => {
@@ -98,7 +106,7 @@ function PushSwitch({ publicKey, pushEnabled }: { publicKey: string; pushEnabled
         </button>
       )}
       {blocked && (
-        <p role="status" className="text-sm">
+        <p ref={help} tabIndex={-1} role="status" className="text-sm">
           Notifications are blocked for Con-Fuzion in this browser. To turn them on, allow them for
           this site in the browser’s site settings (the lock or settings icon next to the address
           bar), then come back and tap “Turn on push”.

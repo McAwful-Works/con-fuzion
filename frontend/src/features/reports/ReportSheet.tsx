@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { REPORT_NOTE_MAX, useSendReport, type ReportReason } from '../../api/reports';
 import { useInvalidateSocial } from '../../api/social';
 import { ErrorState } from '../../components/ErrorState';
-import { whileSaving } from '../../components/focus';
+import { focusIsFree, whileSaving } from '../../components/focus';
 
 export const REASONS: { value: ReportReason; label: string }[] = [
   { value: 'HARASSMENT', label: 'Harassment or bullying' },
@@ -19,6 +19,8 @@ interface Props {
   label: string;
   /** Offers "also block" for this person: the reported user, or an event's host. */
   blockable?: { id: string; displayName: string };
+  /** They're blocked too, which may be about to take away what opened this. */
+  onBlocked?: () => void;
   onDone: () => void;
 }
 
@@ -27,7 +29,7 @@ interface Props {
  * It answers the same way whether the report is new or a repeat (D-015 rule 6), and never says
  * anything about what the moderators do with it.
  */
-export function ReportSheet({ targetType, targetId, label, blockable, onDone }: Props) {
+export function ReportSheet({ targetType, targetId, label, blockable, onBlocked, onDone }: Props) {
   const send = useSendReport();
   const invalidateSocial = useInvalidateSocial();
   const [reason, setReason] = useState<ReportReason | null>(null);
@@ -48,12 +50,15 @@ export function ReportSheet({ targetType, targetId, label, blockable, onDone }: 
 
   // The form is replaced by the thanks, which unmounts the button that had focus: move focus to the heading.
   useEffect(() => {
-    if (send.isSuccess) titleRef.current?.focus();
+    if (send.isSuccess && focusIsFree()) titleRef.current?.focus();
   }, [send.isSuccess]);
 
   const close = () => {
     // The block changes who you can see, so lists refresh now and not while the thanks was showing.
-    if (blocked) void invalidateSocial();
+    if (blocked) {
+      onBlocked?.();
+      void invalidateSocial();
+    }
     onDone();
   };
 

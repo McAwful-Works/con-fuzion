@@ -1,6 +1,6 @@
-import { useEffect, useId, useRef, type ReactNode } from 'react';
+import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { ErrorState } from './ErrorState';
-import { whileSaving } from './focus';
+import { passFocusOn, whileSaving } from './focus';
 
 interface Props {
   title: string;
@@ -16,7 +16,8 @@ interface Props {
 
 /**
  * An inline confirmation for a consequential action. Focus lands on the safe button, Escape
- * cancels, and the text says what will happen before anything does.
+ * cancels, and the text says what will happen before anything does. Hide the button that opens it rather
+ * than remove it: it gets the focus back when the panel closes.
  */
 export function ConfirmPanel({
   title,
@@ -30,17 +31,19 @@ export function ConfirmPanel({
 }: Props) {
   const titleId = useId();
   const cancelRef = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
+  const panelRef = useRef<HTMLDivElement>(null);
+  // Read before the page changes: hiding the opener takes the focus off it, though not in jsdom.
+  const [opener] = useState(() => document.activeElement);
+  useLayoutEffect(() => {
     // Focus the safe button, and give focus back to whatever opened the panel when it closes.
-    const opener = document.activeElement;
+    const panel = panelRef.current!;
     cancelRef.current?.focus();
-    return () => {
-      if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
-    };
-  }, []);
+    return () => passFocusOn(panel, () => opener);
+  }, [opener]);
 
   return (
     <div
+      ref={panelRef}
       role="alertdialog"
       aria-labelledby={titleId}
       onKeyDown={(e) => e.key === 'Escape' && !pending && onCancel()}

@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
+import { flushSync } from 'react-dom';
 import {
   PEOPLE_QUERY_MAX,
   PEOPLE_QUERY_MIN,
@@ -10,7 +11,7 @@ import {
 import { ApiError } from '../../api/client';
 import { CardList } from '../../components/CardList';
 import { ErrorState } from '../../components/ErrorState';
-import { whileSaving } from '../../components/focus';
+import { focusAfter, whileSaving } from '../../components/focus';
 import { PersonRow } from './PersonRow';
 
 /** Waits for a pause in typing so each keystroke isn't a request. */
@@ -43,6 +44,9 @@ export function PeopleSearch({
   pickError,
 }: Props) {
   const [text, setText] = useState('');
+  const id = useId();
+  // The last person added, and whether by keyboard. Their Add button is about to go.
+  const [picked, setPicked] = useState<{ id: string; byKeyboard: boolean } | null>(null);
   const query = useDebounced(text, 250).trim();
   const results = usePeopleSearch(query);
   const tooShort = text.trim().length < PEOPLE_QUERY_MIN;
@@ -52,6 +56,7 @@ export function PeopleSearch({
       <label className="field">
         <span className="field-label">Search by name</span>
         <input
+          id={id}
           type="search"
           value={text}
           maxLength={PEOPLE_QUERY_MAX}
@@ -82,22 +87,36 @@ export function PeopleSearch({
       )}
       {!tooShort && results.data && results.data.length > 0 && (
         <CardList aria-label="Search results">
-          {results.data.map((person) => (
-            <PersonRow key={person.id} person={person}>
-              {chosenIds.has(person.id) ? (
-                <span className="text-ink-muted px-2 text-sm">{chosenLabel}</span>
-              ) : (
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-sm"
-                  aria-label={`Add ${person.displayName}`}
-                  {...whileSaving(pending, () => onPick(person))}
-                >
-                  Add
-                </button>
-              )}
-            </PersonRow>
-          ))}
+          {results.data.map((person, index) => {
+            const next = results.data.slice(index + 1).find((p) => !chosenIds.has(p.id));
+            return (
+              <PersonRow key={person.id} person={person}>
+                {chosenIds.has(person.id) ? (
+                  <span className="text-ink-muted px-2 text-sm">{chosenLabel}</span>
+                ) : (
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    aria-label={`Add ${person.displayName}`}
+                    id={`${id}-${person.id}`}
+                    // To the search field, where pressing Enter again adds nobody. But after a tap, that would
+                    // open a phone's keyboard, so to the next Add if there is one.
+                    ref={focusAfter(
+                      picked?.id === person.id,
+                      next && !picked?.byKeyboard ? `${id}-${next.id}` : id,
+                    )}
+                    {...whileSaving(pending, (e) => {
+                      // First, because the meetup form takes the button away at once.
+                      flushSync(() => setPicked({ id: person.id, byKeyboard: e.detail === 0 }));
+                      onPick(person);
+                    })}
+                  >
+                    Add
+                  </button>
+                )}
+              </PersonRow>
+            );
+          })}
         </CardList>
       )}
     </div>

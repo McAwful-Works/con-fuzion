@@ -47,7 +47,10 @@ export function People() {
         <div className="flex items-end justify-between gap-3">
           <div>
             <p className="text-ink-muted text-xs font-bold tracking-wider uppercase">Your people</p>
-            <h1 className="text-[1.75rem] leading-tight font-extrabold lg:text-[2.125rem]">
+            <h1
+              id="people-heading"
+              className="text-[1.75rem] leading-tight font-extrabold lg:text-[2.125rem]"
+            >
               People
             </h1>
           </div>

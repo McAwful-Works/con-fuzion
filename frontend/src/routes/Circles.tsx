@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useCreateCircle } from '../api/social';
+import { focusAfter } from '../components/focus';
 import { CircleForm } from '../features/social/CircleForm';
 import { CircleList } from '../features/social/CircleList';
 
@@ -22,14 +23,15 @@ export function Circles() {
         <h2 id="new-circle-heading" className="text-lg font-extrabold">
           New circle
         </h2>
-        <CircleForm
-          key={formKey}
-          label="Circle name"
-          submitLabel="Create circle"
-          pending={create.isPending}
-          error={create.error}
-          onSubmit={(name) => create.mutate(name, { onSuccess: () => setFormKey((k) => k + 1) })}
-        />
+        <div key={formKey} ref={focusAfter(true, 'circle-name')}>
+          <CircleForm
+            label="Circle name"
+            submitLabel="Create circle"
+            pending={create.isPending}
+            error={create.error}
+            onSubmit={(name) => create.mutate(name, { onSuccess: () => setFormKey((k) => k + 1) })}
+          />
+        </div>
       </section>
     </div>
   );

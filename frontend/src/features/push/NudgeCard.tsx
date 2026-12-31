@@ -3,7 +3,7 @@ import { useEffect, useRef } from 'react';
 import { useMe } from '../../api/me';
 import { useHasSubscription } from '../../api/push';
 import { ErrorState } from '../../components/ErrorState';
-import { whileSaving } from '../../components/focus';
+import { focusIsFree, whileSaving } from '../../components/focus';
 import { SideCard } from '../discover/SideCards';
 import { subscribeFromTap } from './browserPush';
 import { usePushAvailability } from './PushSetting';
@@ -27,9 +27,12 @@ export function NudgeCard() {
   const turnOn = useTurnPushOn();
   const syncing = useSyncingPush();
   const answer = useRef<HTMLParagraphElement>(null);
-  // The button pressed is gone or disabled by now; don't drop the keyboard to the top of the page.
+  const button = useRef<HTMLButtonElement>(null);
+  // Turned on, the button pressed is gone, and refused, it's disabled: don't drop the keyboard to the top of
+  // the page.
   useEffect(() => {
-    if (turnOn.data) answer.current?.focus();
+    if (!turnOn.data || turnOn.data === 'dismissed') return;
+    if (focusIsFree(button.current)) answer.current?.focus();
   }, [turnOn.data]);
 
   const publicKey = key.data;
@@ -53,6 +56,7 @@ export function NudgeCard() {
             <button
               type="button"
               className="btn btn-secondary btn-sm w-full"
+              ref={button}
               disabled={blocked}
               // The permission prompt and the subscription start from this tap, never from loading the page.
               {...whileSaving(turnOn.isPending, () => {

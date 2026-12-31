@@ -97,9 +97,8 @@ export function SuspendAction({ userId, name, suspended = false }: Props) {
           onSubmit={(_, close) =>
             unsuspend.mutate(undefined, {
               onSuccess: () => {
-                close();
                 // The button goes once the search shows the new state.
-                doneRef.current?.focus();
+                if (close()) doneRef.current?.focus();
                 setDone(`${name} is no longer suspended.`);
               },
             })
