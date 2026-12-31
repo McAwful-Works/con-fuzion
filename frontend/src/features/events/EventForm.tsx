@@ -253,7 +253,7 @@ export function EventForm({
       {/* The padding and matching margin leave room for the shadows and focus rings when it scrolls. */}
       <div
         hidden={!desktop && !review}
-        className="space-y-4 lg:sticky lg:top-6 lg:-m-2 lg:max-h-[calc(100dvh-3rem)] lg:overflow-y-auto lg:p-2"
+        className="space-y-4 lg:sticky lg:short:static lg:top-6 lg:-m-2 lg:max-h-[calc(100dvh-3rem)] lg:short:max-h-none lg:overflow-y-auto lg:short:overflow-visible lg:p-2"
       >
         <EventPreview values={values} original={event} />
         <section aria-labelledby="visible-heading" className="card space-y-1 p-4">

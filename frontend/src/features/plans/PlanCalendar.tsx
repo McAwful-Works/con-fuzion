@@ -142,7 +142,11 @@ export function PlanMonth({ plans, calendar }: { plans: Event[]; calendar: Calen
           .filter(([kind]) => kind !== 'cancelled' || cancelled)
           .map(([kind, { label, dot }]) => (
             <li key={kind} className="flex items-center gap-1.5">
-              <span aria-hidden="true" className={`size-2.25 rounded-full ${dot}`} />
+              <span
+                aria-hidden="true"
+                data-dot={kind}
+                className={`size-2.25 rounded-full ${dot}`}
+              />
               {label}
             </li>
           ))}
@@ -166,15 +170,16 @@ function DayPlan({ event, day }: { event: Event; day: string }) {
     <li>
       <Link
         to={`/events/${event.id}`}
-        className="card focus-visible:outline-offset-3 grid grid-cols-[4.5rem_minmax(0,1fr)] items-center gap-x-3 gap-y-1 p-3.5 lg:grid-cols-1"
+        // Wraps, rather than overflow, when the text is large: the time on top of the rest.
+        className="card focus-visible:outline-offset-3 flex flex-wrap items-center gap-x-3 gap-y-1 p-3.5 lg:grid lg:grid-cols-1"
       >
-        <span className="font-head text-[0.9375rem] font-extrabold lg:text-sm">
+        <span className="font-head w-18 shrink-0 text-[0.9375rem] font-extrabold lg:w-auto lg:text-sm">
           {ownDay !== day && `${dayHeading(ownDay)} · `}
           {times.event}
         </span>
         {/* The pill goes under the text when there isn't room beside it. */}
-        <span className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
-          <span className="min-w-36 flex-1">
+        <span className="flex min-w-0 flex-1 basis-40 flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
+          <span className="min-w-[min(9rem,100%)] flex-1">
             <span className="block font-bold break-words">{event.title}</span>
             <span className="text-ink-muted flex items-start gap-1.5 text-[0.8125rem]">
               <Place aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
@@ -191,7 +196,12 @@ function DayPlan({ event, day }: { event: Event; day: string }) {
               <span className="text-ink-muted block text-[0.8125rem]">{times.note}</span>
             )}
           </span>
-          {status && <Pill {...status} />}
+          {status && (
+            // The pill's words wrap when the column is narrower than they are.
+            <span className="max-w-full min-w-0 [&>.pill]:max-w-full [&>.pill]:whitespace-normal">
+              <Pill {...status} />
+            </span>
+          )}
         </span>
       </Link>
     </li>

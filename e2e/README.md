@@ -51,6 +51,11 @@ terms forbid scripting it. Nothing here touches the real Discord, and no credent
 - `tests/scroll.spec.mjs` checks where a page opens and sits: a new page at its top, Back where you were, no jump
   when only the query changes, the `#audience` link, a changed form's leave prompt, and the centred column on
   desktop.
+- `tests/short-window.spec.mjs` (#269) checks what jsdom can't: the bars scrolling with the page in a short window (320 × 256, 844 × 390)
+  and staying put on a phone held upright, the focus never behind a bar, the safe areas (Chromium's
+  `Emulation.setSafeAreaInsetsOverride`), high contrast (`forcedColors: 'active'`, through computed styles), the focus ring on
+  the sidebar's current Host button, and My plans at 320px with three-digit counts and text at 200%. Plans the app would take long
+  to make are faked by wrapping `fetch` in the page: the service worker answers before `page.route` could.
 - `tests/maintenance.spec.mjs` (M5) starts a second jar with `con-fuzion.maintenance=true` (the flag is read at
   startup), checks it and stops it. Its log is `e2e/.run/maintenance/backend.log`, attached to the report on failure.
 - `tests/inbox-offline.spec.mjs` checks what the app says: a meetup opened offline (the signal dropping, and a

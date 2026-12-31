@@ -94,7 +94,7 @@ function Setup() {
       {/* Pinned to the bottom of the screen on phones, under the content on desktop. */}
       <div
         data-actionbar
-        className="border-outline bg-bar sticky bottom-0 z-10 border-t-2 px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] backdrop-blur lg:static lg:mx-auto lg:w-full lg:max-w-2xl lg:border-0 lg:bg-transparent lg:pt-0 lg:pb-10 lg:backdrop-blur-none"
+        className="border-outline bg-bar bar-edge sticky short:static bottom-0 z-10 border-t-2 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] backdrop-blur lg:static lg:mx-auto lg:w-full lg:max-w-2xl lg:border-0 lg:bg-transparent lg:pt-0 lg:pb-10 lg:backdrop-blur-none"
       >
         {next ? (
           <button type="button" className={MAIN_BUTTON} onClick={advance}>

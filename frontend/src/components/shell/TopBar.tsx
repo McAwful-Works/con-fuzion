@@ -32,7 +32,7 @@ export function TopBar({
   return (
     <header
       data-topbar
-      className={`bg-bar border-outline sticky top-0 z-10 flex items-center gap-2 border-b-2 px-4 pt-[max(0.5rem,env(safe-area-inset-top))] pb-2 backdrop-blur ${user ? 'lg:hidden' : ''} ${signIn ? 'lg:px-12' : ''}`}
+      className={`bg-bar border-outline bar-edge sticky top-0 short:static z-10 flex flex-wrap items-center gap-2 border-b-2 pt-[max(0.5rem,env(safe-area-inset-top))] pb-2 backdrop-blur ${user ? 'lg:hidden' : ''} ${signIn ? 'lg:px-12' : ''}`}
     >
       {back ? (
         <>

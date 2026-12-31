@@ -116,7 +116,7 @@ export function MonthGrid({
         <h2 id={headingId} aria-live="polite" className="text-lg font-extrabold">
           {format(`${month}-01`, { month: 'long', year: 'numeric' })}
         </h2>
-        <div className="ml-auto flex gap-1.5">
+        <div className="ml-auto flex flex-wrap justify-end gap-1.5">
           <button
             type="button"
             className="btn btn-secondary btn-sm"

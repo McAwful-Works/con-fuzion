@@ -34,7 +34,7 @@ export function TabBar({ unread }: { unread: number }) {
     <nav
       aria-label="Main"
       data-tabbar
-      className="bg-bar border-outline fixed inset-x-0 bottom-0 z-10 grid grid-cols-5 border-t-2 px-1.5 pt-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))] backdrop-blur lg:hidden"
+      className="bg-bar border-outline fixed short:static inset-x-0 bottom-0 z-10 grid grid-cols-5 border-t-2 pr-[max(0.375rem,env(safe-area-inset-right))] pl-[max(0.375rem,env(safe-area-inset-left))] pt-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))] backdrop-blur lg:hidden"
     >
       <Tab place={DISCOVER} />
       <Tab place={PLANS} />
