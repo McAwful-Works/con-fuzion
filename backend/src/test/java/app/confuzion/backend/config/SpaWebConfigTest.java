@@ -19,12 +19,22 @@
 package app.confuzion.backend.config;
 
 import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.matchesPattern;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.forwardedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.time.ZonedDateTime;
+import java.time.format.DateTimeFormatter;
+import java.util.HexFormat;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -33,8 +43,10 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
+import org.springframework.http.HttpHeaders;
 import org.springframework.test.context.junit.jupiter.web.SpringJUnitWebConfig;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
 import org.springframework.web.servlet.config.annotation.EnableWebMvc;
@@ -109,12 +121,14 @@ class SpaWebConfigTest {
 	}
 
 	/**
-	 * Tests that hashed assets are cached for a year and marked immutable.
+	 * Tests that hashed assets are cached for a year and marked immutable, and are
+	 * still dated.
 	 */
 	@Test
 	void hashedAssetsAreImmutable() throws Exception {
 		mockMvc.perform(get("/assets/app-abc123.js")).andExpect(status().isOk())
-				.andExpect(header().string("Cache-Control", "max-age=31536000, public, immutable"));
+				.andExpect(header().string("Cache-Control", "max-age=31536000, public, immutable"))
+				.andExpect(header().exists(HttpHeaders.LAST_MODIFIED));
 	}
 
 	/**
@@ -147,5 +161,86 @@ class SpaWebConfigTest {
 	@Test
 	void postToRouteIsRejected() throws Exception {
 		mockMvc.perform(post("/onboarding")).andExpect(status().isMethodNotAllowed());
+	}
+
+	/**
+	 * Reads the {@code ETag} header of a response.
+	 *
+	 * @param path the request path
+	 * @return the header value
+	 */
+	private String etagOf(String path) throws Exception {
+		MvcResult result = mockMvc.perform(get(path)).andExpect(status().isOk()).andReturn();
+		return result.getResponse().getHeader(HttpHeaders.ETAG);
+	}
+
+	/**
+	 * Tests that every file outside {@code /assets/} has a content {@code ETag} (a
+	 * SHA-256 of its bytes) and no {@code Last-Modified}.
+	 *
+	 * @param path the request path
+	 */
+	@ParameterizedTest
+	@ValueSource(strings = { "/index.html", "/sw.js", "/push-sw.js", "/manifest.webmanifest", "/plans",
+			"/events/123/edit" })
+	void filesAreCheckedByContent(String path) throws Exception {
+		mockMvc.perform(get(path)).andExpect(status().isOk())
+				.andExpect(header().string(HttpHeaders.ETAG, matchesPattern("\"[0-9a-f]{64}\"")))
+				.andExpect(header().doesNotExist(HttpHeaders.LAST_MODIFIED))
+				.andExpect(header().string("Cache-Control", "no-cache"));
+	}
+
+	/**
+	 * Tests that the ETag is the SHA-256 of the file's bytes, so the same bytes
+	 * give the same ETag in any build, and that a client route gets the ETag of
+	 * {@code index.html}.
+	 */
+	@Test
+	void etagIsTheHashOfTheBytes() throws Exception {
+		var bytes = Files.readAllBytes(Path.of("src/test/resources/static/index.html"));
+		var expected = "\"" + HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes)) + "\"";
+		assertEquals(expected, etagOf("/index.html"));
+		assertEquals(expected, etagOf("/plans"));
+		assertNotEquals(expected, etagOf("/sw.js"));
+	}
+
+	/**
+	 * Tests that a matching {@code If-None-Match} gets a 304, also in the weak form
+	 * a compressing proxy sends back, and a list that contains it.
+	 *
+	 * @param path the request path
+	 */
+	@ParameterizedTest
+	@ValueSource(strings = { "/index.html", "/sw.js", "/push-sw.js", "/manifest.webmanifest", "/plans" })
+	void matchingEtagGets304(String path) throws Exception {
+		var etag = etagOf(path);
+		mockMvc.perform(get(path).header(HttpHeaders.IF_NONE_MATCH, etag)).andExpect(status().isNotModified());
+		mockMvc.perform(get(path).header(HttpHeaders.IF_NONE_MATCH, "W/" + etag)).andExpect(status().isNotModified());
+		mockMvc.perform(get(path).header(HttpHeaders.IF_NONE_MATCH, "\"other\", W/" + etag))
+				.andExpect(status().isNotModified());
+	}
+
+	/**
+	 * Tests that a different {@code If-None-Match} gets the file.
+	 */
+	@Test
+	void otherEtagGetsTheFile() throws Exception {
+		mockMvc.perform(get("/index.html").header(HttpHeaders.IF_NONE_MATCH, "\"0000\"")).andExpect(status().isOk())
+				.andExpect(content().string(containsString("test-spa-shell")));
+	}
+
+	/**
+	 * Tests that an {@code If-Modified-Since} alone, even one far in the future (a
+	 * browser that saw a newer release), gets the file and not a 304. This is the
+	 * rollback case: it fails when the files are checked by date.
+	 *
+	 * @param path the request path
+	 */
+	@ParameterizedTest
+	@ValueSource(strings = { "/index.html", "/sw.js", "/push-sw.js", "/manifest.webmanifest", "/plans" })
+	void ifModifiedSinceAloneGets200(String path) throws Exception {
+		var future = DateTimeFormatter.RFC_1123_DATE_TIME.format(ZonedDateTime.now().plusYears(10));
+		mockMvc.perform(get(path).header(HttpHeaders.IF_MODIFIED_SINCE, future)).andExpect(status().isOk())
+				.andExpect(header().exists(HttpHeaders.ETAG));
 	}
 }
