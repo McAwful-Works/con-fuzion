@@ -414,6 +414,38 @@ class EventControllerIntegrationTest {
 	}
 
 	/**
+	 * Tests that a create and an edit save the title, description and location
+	 * without direction overrides and embeddings, before their lengths and blanks
+	 * are checked, and keep isolates and marks.
+	 */
+	@Test
+	void createAndEditRemoveDirectionOverrides() throws Exception {
+		var event = create(host, Map.of("title", "Board\u202Eemag night", "description", "\u202BBring\u202C dice",
+				"location", "\u2067Hall B\u2069\u200F \u202A"));
+		assertThat(read(get(path(event)), host, "$.body.title")).isEqualTo("Boardemag night");
+		assertThat(read(get(path(event)), host, "$.body.description")).isEqualTo("Bring dice");
+		assertThat(read(get(path(event)), host, "$.body.location")).isEqualTo("\u2067Hall B\u2069\u200F");
+
+		// The longest title there is, once the override has gone.
+		var longest = "a".repeat(100);
+		var edited = content(
+				edit(path(event), host,
+						Map.of("title", longest + "\u202E", "description", "\u202E\u202D", "location", "Hall\u202D C")),
+				200);
+		assertThat(JsonPath.<String>read(edited, "$.body.title")).isEqualTo(longest);
+		assertThat(JsonPath.<Object>read(edited, "$.body.description")).isNull();
+		assertThat(JsonPath.<String>read(edited, "$.body.location")).isEqualTo("Hall C");
+
+		for (var field : List.of("title", "location")) {
+			var blank = Map.<String, Object>of(field, "\u202E\u202C");
+			assertThat(status(json(post("/api/events"), body(blank)).with(login(host)).with(csrf()))).isEqualTo(400);
+			assertThat(status(edit(path(event), host, blank))).isEqualTo(400);
+		}
+		assertThat(read(get(path(event)), host, "$.body.title")).isEqualTo(longest);
+		assertThat(hostedCount(host)).isEqualTo(1);
+	}
+
+	/**
 	 * Tests the offer window (D-014): 30 minutes when a create leaves it out, kept
 	 * when an edit leaves it out (so a client that doesn't send it can't reset it),
 	 * changed when an edit sends it, and 10 to 1,440 minutes.
