@@ -2,7 +2,7 @@ import type { LucideIcon } from 'lucide-react';
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { ErrorState } from '../../components/ErrorState';
-import { whileSaving } from '../../components/focus';
+import { focusIsFree, whileSaving } from '../../components/focus';
 
 interface Note {
   label: string;
@@ -93,8 +93,11 @@ interface Props extends Pick<FormProps, 'confirm' | 'children' | 'note' | 'ready
   /** Clears any extra fields, so a choice made last time isn't sent by accident. */
   onOpen?: () => void;
   mutation: { isPending: boolean; error: unknown; reset: () => void };
-  /** Run the mutation, and call `done` when it succeeds. */
-  onSubmit: (note: string, done: () => void) => void;
+  /**
+   * Run the mutation, and call `done` when it succeeds. It answers whether the focus was in the form, or on
+   * nothing: someone who moved on while it saved stays where they are.
+   */
+  onSubmit: (note: string, done: () => boolean) => void;
   /** Whether it applies now. A form that's already open stays, with whatever was typed in it. */
   offered?: boolean;
   /** Moves focus, when the button that has it, or would get it back, has gone. Goes with `offered`. */
@@ -109,13 +112,16 @@ interface Props extends Pick<FormProps, 'confirm' | 'children' | 'note' | 'ready
 export function ModAction({ label, mutation, onOpen, onSubmit, ...props }: Props) {
   const { offered = true, onGone, primary, icon: Icon, className = '', ...form } = props;
   const [open, setOpen] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
   const openerRef = useRef<HTMLButtonElement>(null);
   // The button stays while its form is open, so focus has somewhere to return to. It's named here
   // because Safari doesn't focus a button that's clicked, so `document.activeElement` wouldn't find it.
   const close = () => {
-    if (offered) openerRef.current?.focus();
-    else onGone?.();
+    const free = focusIsFree(rootRef.current);
+    if (free && offered) openerRef.current?.focus();
+    else if (free) onGone?.();
     setOpen(false);
+    return free;
   };
   const focused = useRef(false);
   const shown = offered || open;
@@ -127,7 +133,7 @@ export function ModAction({ label, mutation, onOpen, onSubmit, ...props }: Props
   if (!shown) return null;
   return (
     // In a grid, an open form takes the whole row.
-    <div className={`space-y-3 has-[form]:col-span-full ${className}`}>
+    <div ref={rootRef} className={`space-y-3 has-[form]:col-span-full ${className}`}>
       <button
         type="button"
         ref={openerRef}

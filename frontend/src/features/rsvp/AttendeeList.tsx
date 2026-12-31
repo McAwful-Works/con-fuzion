@@ -1,11 +1,12 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { Lock } from 'lucide-react';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode, type Ref } from 'react';
 import type { Event } from '../../api/events';
 import { useAttendees, useRemoveAttendee, useSpots, type Attendees } from '../../api/rsvp';
 import type { Person } from '../../api/social';
 import { ConfirmPanel } from '../../components/ConfirmPanel';
 import { ErrorState } from '../../components/ErrorState';
+import { focusAfter } from '../../components/focus';
 import { Skeleton } from '../../components/Skeleton';
 import { useOnline } from './useOnline';
 
@@ -14,15 +15,17 @@ function GuestRow({
   note,
   action,
   below,
+  ref,
 }: {
   person: Person;
   note?: string;
   action?: ReactNode;
   /** Shown under the row, such as an open confirmation. */
   below?: ReactNode;
+  ref?: Ref<HTMLLIElement>;
 }) {
   return (
-    <li className="space-y-3 px-3.5 py-2.5">
+    <li ref={ref} className="space-y-3 px-3.5 py-2.5">
       <div className="flex min-h-11 items-center gap-3">
         <img src={person.avatarUrl} alt="" className="size-9 shrink-0 rounded-full" />
         <div className="min-w-0 flex-1">
@@ -47,6 +50,7 @@ function ConfirmedRow({ event, person }: { event: Event; person: Person }) {
 
   return (
     <GuestRow
+      ref={focusAfter(!remove.isIdle, 'going-heading')}
       person={person}
       note={isEventHost ? (event.isHost ? 'Host · that’s you' : 'Host') : undefined}
       action={

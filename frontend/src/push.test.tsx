@@ -253,8 +253,10 @@ describe('push on a capable browser', () => {
     renderApp('/settings');
     await tapTurnOn();
 
-    await screen.findByText(/blocked for Con-Fuzion in this browser/);
-    expect(screen.getByText(/browser’s site settings/)).toBeInTheDocument();
+    const help = await screen.findByText(/blocked for Con-Fuzion in this browser/);
+    // The button that was pressed is disabled now, which drops the focus in a browser.
+    await waitFor(() => expect(help).toHaveFocus());
+    expect(help).toHaveTextContent(/browser’s site settings/);
     expect(browser.pushManager.subscribe).not.toHaveBeenCalled();
     expect(calls.some((c) => c.method !== 'GET')).toBe(false);
   });

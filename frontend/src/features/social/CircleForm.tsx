@@ -33,6 +33,7 @@ export function CircleForm({
       <label className="field">
         <span className="field-label">{label}</span>
         <input
+          id="circle-name"
           type="text"
           value={name}
           maxLength={CIRCLE_NAME_MAX}

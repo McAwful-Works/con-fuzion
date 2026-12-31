@@ -5,6 +5,7 @@ import { ApiError } from '../api/client';
 import { useCancelEvent, useEvent, type Event } from '../api/events';
 import { ConfirmPanel } from '../components/ConfirmPanel';
 import { ErrorState } from '../components/ErrorState';
+import { focusAfter, focusIsFree } from '../components/focus';
 import { Skeleton } from '../components/Skeleton';
 import { AddToCalendar, useCanAddToCalendar } from '../features/events/AddToCalendar';
 import { EventFacts } from '../features/events/EventFacts';
@@ -44,11 +45,14 @@ function HostActions({ event, load }: { event: Event; load: Reload }) {
   // itself, and has no tools. `load` is from the page's own query: a second reader would fetch again.
   const outcome = useCancelOutcome(load, cancel.isSuccess ? cancel.submittedAt : null);
   const said = outcome === CANCELLED_NOTE ? null : outcome;
-  const [asking, setAsking] = useState(false);
+  const [asked, setAsked] = useState(false);
+  // As in `LeaveEvent`: a callback would close it before the page shows that the event is cancelled.
+  const asking = asked && !cancel.isSuccess;
   const noteRef = useRef<HTMLParagraphElement>(null);
-  // The confirmation, which had focus, has gone.
+  const toolsRef = useRef<HTMLElement>(null);
+  // The confirmation has gone, and any focus it had is on the button that opened it, or on nothing.
   useEffect(() => {
-    if (said) noteRef.current?.focus();
+    if (said && focusIsFree(toolsRef.current)) noteRef.current?.focus();
   }, [said]);
   const edit = `/events/${event.id}/edit`;
   const note = said && (
@@ -60,62 +64,66 @@ function HostActions({ event, load }: { event: Event; load: Reload }) {
   // An open confirmation stays when the end passes, so that what happens if it's sent is said.
   if (ended && !asking) return note || null;
   return (
-    <section aria-label="Host actions">
-      {asking ? (
-        <ConfirmPanel
-          title={`Cancel “${event.title}”?`}
-          confirmLabel="Cancel event"
-          cancelLabel="Keep event"
-          pending={cancel.isPending}
-          error={cancel.error}
-          onCancel={() => setAsking(false)}
-          onConfirm={() => cancel.mutate(undefined, { onSuccess: () => setAsking(false) })}
-        >
-          <p>
-            The event is cancelled and drops out of everyone’s feed. Only you and the people who are
-            going or waiting can still open it, and a cancelled event can’t be edited or brought
-            back.
-          </p>
-        </ConfirmPanel>
-      ) : (
-        <>
-          <h2 className="mb-3 text-base font-extrabold max-lg:hidden">Your meetup</h2>
-          {/* Phones show shorter labels; the full ones stay for screen readers. */}
-          <div className="flex flex-wrap gap-2 lg:flex-col lg:gap-2.5">
-            {calendar && (
-              <AddToCalendar
-                event={event}
-                className="basis-full lg:basis-auto"
-                buttonClassName="btn-secondary btn-sm lg:min-h-12"
-              />
-            )}
-            <Link to={edit} className="btn btn-primary btn-sm flex-1 lg:min-h-12">
-              <Pencil aria-hidden="true" className="size-4" />
-              <span>
-                Edit <span className="max-lg:sr-only">event</span>
-              </span>
-            </Link>
-            <Link to={`${edit}#audience`} className="btn btn-secondary btn-sm flex-1 lg:min-h-12">
-              <Users aria-hidden="true" className="size-4 max-lg:hidden" />
-              <span className="whitespace-nowrap">
-                <span className="max-lg:sr-only">Change</span>{' '}
-                <span className="inline-block max-lg:first-letter:uppercase">who can see it</span>
-              </span>
-            </Link>
-            <button
-              type="button"
-              className="btn btn-ghost btn-danger btn-sm lg:min-h-12"
-              onClick={() => setAsking(true)}
-            >
-              <X aria-hidden="true" className="size-4 max-lg:hidden" />
-              <span>
-                Cancel <span className="max-lg:sr-only">event</span>
-              </span>
-            </button>
-          </div>
-          {note}
-        </>
+    <section ref={toolsRef} aria-label="Host actions">
+      {asking && (
+        <div ref={focusAfter(cancel.isPending || cancel.isSuccess, 'event-cancelled')}>
+          <ConfirmPanel
+            title={`Cancel “${event.title}”?`}
+            confirmLabel="Cancel event"
+            cancelLabel="Keep event"
+            pending={cancel.isPending}
+            error={cancel.error}
+            onCancel={() => setAsked(false)}
+            onConfirm={() => cancel.mutate()}
+          >
+            <p>
+              The event is cancelled and drops out of everyone’s feed. Only you and the people who
+              are going or waiting can still open it, and a cancelled event can’t be edited or
+              brought back.
+            </p>
+          </ConfirmPanel>
+        </div>
       )}
+      <div hidden={asking}>
+        <h2 className="mb-3 text-base font-extrabold max-lg:hidden">Your meetup</h2>
+        {/* Phones show shorter labels; the full ones stay for screen readers. */}
+        <div className="flex flex-wrap gap-2 lg:flex-col lg:gap-2.5">
+          {calendar && (
+            <AddToCalendar
+              event={event}
+              className="basis-full lg:basis-auto"
+              buttonClassName="btn-secondary btn-sm lg:min-h-12"
+            />
+          )}
+          <Link to={edit} className="btn btn-primary btn-sm flex-1 lg:min-h-12">
+            <Pencil aria-hidden="true" className="size-4" />
+            <span>
+              Edit <span className="max-lg:sr-only">event</span>
+            </span>
+          </Link>
+          <Link to={`${edit}#audience`} className="btn btn-secondary btn-sm flex-1 lg:min-h-12">
+            <Users aria-hidden="true" className="size-4 max-lg:hidden" />
+            <span className="whitespace-nowrap">
+              <span className="max-lg:sr-only">Change</span>{' '}
+              <span className="inline-block max-lg:first-letter:uppercase">who can see it</span>
+            </span>
+          </Link>
+          <button
+            type="button"
+            className="btn btn-ghost btn-danger btn-sm lg:min-h-12"
+            onClick={() => {
+              cancel.reset();
+              setAsked(true);
+            }}
+          >
+            <X aria-hidden="true" className="size-4 max-lg:hidden" />
+            <span>
+              Cancel <span className="max-lg:sr-only">event</span>
+            </span>
+          </button>
+        </div>
+        {note}
+      </div>
     </section>
   );
 }
@@ -161,7 +169,7 @@ function EventPage({ event, load }: { event: Event; load: Reload }) {
       <div className="min-w-0 space-y-5">
         <EventHero event={event} />
         {cancelled && (
-          <div role="status" className="card p-4">
+          <div id="event-cancelled" role="status" className="card p-4">
             <p className="font-semibold">This event was cancelled.</p>
           </div>
         )}

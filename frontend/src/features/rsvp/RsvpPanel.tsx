@@ -6,10 +6,13 @@ import type { Event } from '../../api/events';
 import { useAccept, useJoin, useLeave, useSpots } from '../../api/rsvp';
 import { ConfirmPanel } from '../../components/ConfirmPanel';
 import { ErrorState } from '../../components/ErrorState';
-import { whileSaving } from '../../components/focus';
+import { focusAfter, whileSaving } from '../../components/focus';
 import { AddToCalendar, useCanAddToCalendar } from '../events/AddToCalendar';
 import { formatCountdown, formatDeadline, useNow, useSignupUnlocked } from './signup';
 import { useOnline } from './useOnline';
+
+/** The ID of what shows where the viewer stands. It gets the focus when their press changes that. */
+const STATE = 'rsvp-state';
 
 function LeaveEvent({
   event,
@@ -23,54 +26,63 @@ function LeaveEvent({
 }) {
   const leave = useLeave(event.id);
   const online = useOnline();
-  const [asking, setAsking] = useState(false);
+  const [asked, setAsked] = useState(false);
+  // Not closed by `onSuccess`: that runs just before the page shows the new RSVP, so the focus would go to
+  // the old one and be lost with it.
+  const asking = asked && !leave.isSuccess;
 
-  if (!asking) {
-    return (
+  const declining = kind === 'offered';
+  return (
+    <>
       <button
         type="button"
         className={`btn ${look}`}
+        hidden={asking}
         disabled={!online}
-        onClick={() => setAsking(true)}
+        onClick={() => {
+          leave.reset();
+          setAsked(true);
+        }}
       >
-        {kind === 'offered' ? 'Decline' : 'Leave'}
+        {declining ? 'Decline' : 'Leave'}
       </button>
-    );
-  }
-  const declining = kind === 'offered';
-  return (
-    <div className="w-full">
-      <ConfirmPanel
-        title={declining ? `Decline the spot in “${event.title}”?` : `Leave “${event.title}”?`}
-        confirmLabel={declining ? 'Decline' : 'Leave'}
-        cancelLabel={declining ? 'Keep the offer' : 'Stay'}
-        pending={leave.isPending}
-        error={leave.error}
-        onCancel={() => setAsking(false)}
-        onConfirm={() => leave.mutate(undefined, { onSuccess: () => setAsking(false) })}
-      >
-        {declining ? (
-          <p>
-            You’ll give up the spot, and the next person in line is offered it. You can join again
-            later, at the back of the line.
-          </p>
-        ) : kind === 'waitlisted' ? (
-          <p>You’ll lose your place in line. You can join again later, at the back of the line.</p>
-        ) : (
-          <p>
-            You’ll give up your spot, and the next person in line gets it. You can join again later
-            if there’s room, otherwise at the back of the waitlist.
-          </p>
-        )}
-      </ConfirmPanel>
-    </div>
+      {asking && (
+        <div ref={focusAfter(leave.isPending || leave.isSuccess, STATE)} className="w-full">
+          <ConfirmPanel
+            title={declining ? `Decline the spot in “${event.title}”?` : `Leave “${event.title}”?`}
+            confirmLabel={declining ? 'Decline' : 'Leave'}
+            cancelLabel={declining ? 'Keep the offer' : 'Stay'}
+            pending={leave.isPending}
+            error={leave.error}
+            onCancel={() => setAsked(false)}
+            onConfirm={() => leave.mutate()}
+          >
+            {declining ? (
+              <p>
+                You’ll give up the spot, and the next person in line is offered it. You can join
+                again later, at the back of the line.
+              </p>
+            ) : kind === 'waitlisted' ? (
+              <p>
+                You’ll lose your place in line. You can join again later, at the back of the line.
+              </p>
+            ) : (
+              <p>
+                You’ll give up your spot, and the next person in line gets it. You can join again
+                later if there’s room, otherwise at the back of the waitlist.
+              </p>
+            )}
+          </ConfirmPanel>
+        </div>
+      )}
+    </>
   );
 }
 
 /** A state with nothing to press: removed, cancelled or started. */
 function Notice({ icon: Icon, children }: { icon: LucideIcon; children: ReactNode }) {
   return (
-    <p role="status" className="flex items-start gap-2 text-sm font-semibold">
+    <p id={STATE} role="status" className="flex items-start gap-2 text-sm font-semibold">
       <Icon aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
       <span>{children}</span>
     </p>
@@ -139,6 +151,7 @@ function OfferedSpot({
         <button
           type="button"
           className="btn btn-primary flex-1"
+          ref={focusAfter(!accept.isIdle, STATE)}
           disabled={!online}
           {...whileSaving(accept.isPending, () =>
             accept.mutate(undefined, {
@@ -168,7 +181,7 @@ function JoinButton({ event, full }: { event: Event; full: boolean }) {
   return (
     <div className="space-y-2">
       {!unlocked && (
-        <p role="timer" className="text-center text-sm font-semibold">
+        <p id={STATE} role="timer" className="text-center text-sm font-semibold">
           {remaining > 0 ? `Signup opens in ${formatCountdown(remaining)}` : 'Signup is opening…'}
         </p>
       )}
@@ -180,6 +193,8 @@ function JoinButton({ event, full }: { event: Event; full: boolean }) {
       <button
         type="button"
         className="btn btn-primary w-full"
+        id={unlocked ? STATE : undefined}
+        ref={focusAfter(!join.isIdle, STATE)}
         disabled={!unlocked || !online}
         {...whileSaving(join.isPending, () => join.mutate())}
       >
@@ -224,7 +239,7 @@ export function RsvpPanel({ event }: { event: Event }) {
   let action: ReactNode;
   if (status === 'CONFIRMED') {
     const joined = (
-      <p role="status" className="pill pill-going lg:self-start">
+      <p id={STATE} role="status" className="pill pill-going lg:self-start">
         <CircleCheck aria-hidden="true" />
         Joined
       </p>
@@ -245,7 +260,7 @@ export function RsvpPanel({ event }: { event: Event }) {
   } else if (status === 'WAITLISTED') {
     action = (
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <p role="status" className="pill pill-waitlisted">
+        <p id={STATE} role="status" className="pill pill-waitlisted">
           <Hourglass aria-hidden="true" />
           {position === null ? 'Waitlisted' : `Waitlisted #${position}`}
         </p>

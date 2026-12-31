@@ -13,6 +13,7 @@ import {
 import { useEvent } from '../../api/events';
 import { useCancelOutcome, useHasEnded } from '../events/useHasEnded';
 import { ErrorState } from '../../components/ErrorState';
+import { focusIsFree } from '../../components/focus';
 import { Skeleton } from '../../components/Skeleton';
 import { useDesktop } from '../../components/shell/useDesktop';
 import { Fact, When } from './Fact';
@@ -62,13 +63,12 @@ function EventActions({ eventId }: { eventId: string }) {
     setDone((now) => (now === ours ? now : 'That action doesn’t apply to this event now.'));
     doneRef.current?.focus();
   };
-  const finish = (close: () => void, message: string) => ({
+  const finish = (close: () => boolean, message: string) => ({
     onSuccess: () => {
       // Its own invalidation has already started the load that will say how it went.
       if (message === CANCEL_SENT) setCancelAnswered(Date.now());
-      close();
       // The button may be gone, now that the action is done.
-      doneRef.current?.focus();
+      if (close()) doneRef.current?.focus();
       setDone(message);
     },
   });
@@ -139,7 +139,7 @@ function Resolve({ report }: { report: Report }) {
   const doneRef = useRef<HTMLParagraphElement>(null);
   // The button that had focus goes away with the open report.
   useEffect(() => {
-    if (resolve.isSuccess) doneRef.current?.focus();
+    if (resolve.isSuccess && focusIsFree()) doneRef.current?.focus();
   }, [resolve.isSuccess]);
 
   if (resolve.isSuccess) {

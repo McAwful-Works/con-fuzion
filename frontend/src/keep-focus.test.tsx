@@ -418,3 +418,457 @@ describe('a control that can’t be used for another reason stays `disabled`', (
     act(() => setConnection(true));
   });
 });
+
+/** Serves the pages below from `reads`, but for what `extra` answers. */
+function serve(
+  extra: (call: RecordedCall) => Response | Promise<Response> | undefined,
+  status: () => Schemas['EventResponse']['myStatus'] = () => 'NONE',
+) {
+  return mockApi((call) => (extra(call) ?? reads(call, status())) as Response | undefined);
+}
+
+const done = () => new Response(null, { status: 204 });
+/** Presses something the way a keyboard does: it has the focus first. */
+function pressKey(control: HTMLElement) {
+  control.focus();
+  fireEvent.click(control);
+}
+const settle = () => act(() => new Promise<void>((resolve) => setTimeout(resolve, 30)));
+
+/** Opens a "…" menu and picks from it, by keyboard. */
+async function choose(name: string, action: string) {
+  pressKey(await button(`More actions for ${name}`));
+  pressKey(await button(action));
+}
+
+describe('cancelling a confirmation', () => {
+  const event = `/events/${walk.id}`;
+  it.each<[string, string, Schemas['EventResponse']['myStatus'], string, string?]>([
+    ['Leave', event, 'CONFIRMED', 'Leave'],
+    ['Decline', event, 'OFFERED', 'Decline'],
+    ['Cancel event', `/events/${mine.id}`, 'CONFIRMED', 'Cancel event'],
+    ['Delete circle', '/circles/crew', 'NONE', 'Delete circle'],
+    ['Remove a guest', `/events/${mine.id}`, 'CONFIRMED', 'Remove Ada'],
+    ['Block', '/people', 'NONE', 'More actions for Ada', 'Block Ada'],
+    ['Remove friend', '/people', 'NONE', 'More actions for Ada', 'Unfriend Ada'],
+  ])(
+    '%s: the focus goes back to the button that opened it',
+    async (_, at, status, opener, item) => {
+      serve(
+        () => undefined,
+        () => status,
+      );
+      renderApp(at);
+      for (const way of ['button', 'Escape'] as const) {
+        pressKey(await button(opener));
+        if (item) pressKey(await button(item));
+        const panel = within(screen.getByRole('alertdialog'));
+        const safe = panel.getAllByRole('button')[0]!;
+        expect(safe).toHaveFocus();
+        if (way === 'button') fireEvent.click(safe);
+        else fireEvent.keyDown(safe, { key: 'Escape' });
+        await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+        await waitFor(() => expect(screen.getByRole('button', { name: opener })).toHaveFocus());
+      }
+    },
+  );
+});
+
+describe('when a press takes away what had the focus', () => {
+  /** The event page, where the viewer's status becomes `to` once the write is answered. */
+  function rsvp(
+    from: Schemas['EventResponse']['myStatus'],
+    to: Schemas['EventResponse']['myStatus'],
+  ) {
+    let status = from;
+    let answer = () => {};
+    serve(
+      ({ method }) =>
+        method === 'GET'
+          ? undefined
+          : new Promise<Response>((resolve) => {
+              answer = () => {
+                status = to;
+                resolve(to === 'NONE' ? done() : envelope('RSVP', { status: to, position: null }));
+              };
+            }),
+      () => status,
+    );
+    renderApp(`/events/${walk.id}`);
+    return {
+      answer: () => act(async () => answer()),
+      /** The server's own change, seen by the next poll. */
+      change: async () => {
+        status = to;
+        await act(async () => window.dispatchEvent(new Event('visibilitychange')));
+      },
+    };
+  }
+
+  it.each<
+    [string, Schemas['EventResponse']['myStatus'], Schemas['EventResponse']['myStatus'], string]
+  >([
+    ['Join', 'NONE', 'CONFIRMED', 'Joined'],
+    ['Join', 'NONE', 'WAITLISTED', 'Waitlisted'],
+    ['Accept spot', 'OFFERED', 'CONFIRMED', 'Joined'],
+  ])('%s from %s: the focus goes to the new state, %s', async (name, from, to, state) => {
+    const { answer } = rsvp(from, to);
+    pressKey(await button(name));
+    await settle();
+    await answer();
+    await waitFor(() => expect(screen.getByText(state)).toHaveFocus());
+  });
+
+  it.each<[string, Schemas['EventResponse']['myStatus']]>([
+    ['Leave', 'CONFIRMED'],
+    ['Leave', 'WAITLISTED'],
+    ['Decline', 'OFFERED'],
+  ])('%s from %s: the focus goes to Join', async (name, from) => {
+    const { answer } = rsvp(from, 'NONE');
+    pressKey(await button(name));
+    pressKey(inDialog(name));
+    await settle();
+    await answer();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Join' })).toHaveFocus());
+  });
+
+  it('a Leave that fails, then Stay: back to Leave', async () => {
+    serve(
+      ({ method }) => (method === 'DELETE' ? jsonResponse(errorEnvelope, 500) : undefined),
+      () => 'CONFIRMED',
+    );
+    renderApp(`/events/${walk.id}`);
+    pressKey(await button('Leave'));
+    pressKey(inDialog('Leave'));
+    await within(screen.getByRole('alertdialog')).findByRole('alert');
+    pressKey(inDialog('Stay'));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Leave' })).toHaveFocus());
+  });
+
+  it('leaves someone who moved on while Join was saving where they are', async () => {
+    const { answer } = rsvp('NONE', 'CONFIRMED');
+    pressKey(await button('Join'));
+    await settle();
+    const elsewhere = await button('Report event');
+    elsewhere.focus();
+    await answer();
+    await screen.findByText('Joined');
+    await settle();
+    expect(elsewhere).toHaveFocus();
+  });
+
+  it('moves nobody when the change is the server’s', async () => {
+    const { change } = rsvp('WAITLISTED', 'CONFIRMED');
+    (await button('Leave')).focus();
+    await change();
+    await screen.findByText('Joined');
+    await settle();
+    expect(screen.getByText('Joined')).not.toHaveFocus();
+  });
+
+  /** One of the lists of people, whose `leaves` go once a write is answered. */
+  interface Rows {
+    at: string;
+    list: string | RegExp;
+    heading: string | RegExp;
+    act: (name: string) => Promise<void>;
+  }
+  const confirm = (name: string) => pressKey(inDialog(name));
+  const ROWS: Record<string, Rows> = {
+    'removing a friend': {
+      at: '/people',
+      list: 'Your friends',
+      heading: 'People',
+      act: async (name) => {
+        await choose(name, `Unfriend ${name}`);
+        confirm('Remove friend');
+      },
+    },
+    'blocking a friend': {
+      at: '/people',
+      list: 'Your friends',
+      heading: 'People',
+      act: async (name) => {
+        await choose(name, `Block ${name}`);
+        confirm('Block');
+      },
+    },
+    'reporting and blocking a friend': {
+      at: '/people',
+      list: 'Your friends',
+      heading: 'People',
+      act: async (name) => {
+        await choose(name, `Report ${name}`);
+        fireEvent.click(screen.getByRole('radio', { name: 'Inappropriate' }));
+        fireEvent.click(screen.getByRole('checkbox', { name: /Also block/ }));
+        pressKey(await button('Send report'));
+        pressKey(await button('Close'));
+      },
+    },
+    unblocking: {
+      at: '/people?tab=blocked',
+      list: 'Blocked people',
+      heading: 'People',
+      act: async (name) => pressKey(await button(`Unblock ${name}`)),
+    },
+    'removing from a circle': {
+      at: '/circles/crew',
+      list: 'Members',
+      heading: 'Members',
+      act: (name) => choose(name, `Remove ${name} from Cosplay crew`),
+    },
+    'blocking a circle member': {
+      at: '/circles/crew',
+      list: 'Members',
+      heading: 'Members',
+      act: async (name) => {
+        await choose(name, `Block ${name}`);
+        confirm('Block');
+      },
+    },
+    'removing a guest': {
+      at: `/events/${mine.id}`,
+      list: /^Going/,
+      heading: /^Going/,
+      act: async (name) => {
+        pressKey(await button(`Remove ${name}`));
+        confirm('Remove');
+      },
+    },
+  };
+
+  /** Serves `people` as every list, and drops `gone` from them at the next write. */
+  function people(gone: Schemas['PersonResponse'], list = [ada, bo]) {
+    let left = list;
+    let answer = () => {};
+    let held = false;
+    serve(({ method, path }) => {
+      if (method !== 'GET') {
+        const answered = path === '/api/reports' ? envelope('REPORT_RECEIVED', {}) : done();
+        if (!held) {
+          left = list.filter((p) => p !== gone);
+          return answered;
+        }
+        return new Promise<Response>((resolve) => {
+          answer = () => {
+            left = list.filter((p) => p !== gone);
+            resolve(answered);
+          };
+        });
+      }
+      if (path === '/api/friends' || path === '/api/blocks') {
+        return envelope('PERSON_LIST', { people: left });
+      }
+      if (path === '/api/circles/crew') return envelope('CIRCLE', { ...crew, members: left });
+      if (path.endsWith('/attendees')) {
+        return envelope('ATTENDEES', {
+          confirmed: [mine.host, ...left],
+          offered: [],
+          waitlist: [],
+        });
+      }
+      return undefined;
+    });
+    return {
+      hold: () => (held = true),
+      answer: () => act(async () => answer()),
+      drop: () => (left = list.filter((p) => p !== gone)),
+    };
+  }
+  const row = (list: string | RegExp, name: string) =>
+    within(screen.getByRole('list', { name: list }))
+      .getByText(name)
+      .closest('li');
+
+  it.each(Object.entries(ROWS))('%s: the focus goes to the next row', async (_, rows) => {
+    people(ada);
+    renderApp(rows.at);
+    await rows.act('Ada');
+    await waitFor(() => expect(row(rows.list, 'Bo')).toHaveFocus());
+    expect(within(screen.getByRole('list', { name: rows.list })).queryByText('Ada')).toBeNull();
+  });
+
+  it.each(Object.entries(ROWS))('%s, the last: to the list’s heading', async (_, rows) => {
+    people(bo);
+    renderApp(rows.at);
+    await rows.act('Bo');
+    await waitFor(() => expect(screen.getByRole('heading', { name: rows.heading })).toHaveFocus());
+  });
+
+  it('to the heading as well when nobody is left', async () => {
+    people(cy, [cy]);
+    renderApp('/people?tab=blocked');
+    pressKey(await button('Unblock Cy'));
+    await screen.findByText('You haven’t blocked anyone.');
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'People' })).toHaveFocus());
+  });
+
+  it.each(Object.entries(ROWS).filter(([name]) => !name.startsWith('reporting')))(
+    '%s: someone who moved on meanwhile stays where they are',
+    async (_, rows) => {
+      const { hold, answer } = people(ada);
+      hold();
+      renderApp(rows.at);
+      await rows.act('Ada');
+      await settle();
+      const other = within(row(rows.list, 'Bo')!).getAllByRole('button')[0]!;
+      other.focus();
+      await answer();
+      await waitFor(() =>
+        expect(within(screen.getByRole('list', { name: rows.list })).queryByText('Ada')).toBeNull(),
+      );
+      await settle();
+      expect(other).toHaveFocus();
+    },
+  );
+
+  it('moves nobody when it’s the server that takes the row away', async () => {
+    const { drop } = people(ada);
+    renderApp('/people');
+    (await button('More actions for Ada')).focus();
+    drop();
+    await act(async () => window.dispatchEvent(new Event('visibilitychange')));
+    await waitFor(() => expect(screen.queryByText('Ada')).toBeNull());
+    await settle();
+    expect(document.body).toHaveFocus();
+  });
+
+  describe('Add, in people search', () => {
+    /** A circle that gains whoever is added. */
+    async function search() {
+      const members = [ada];
+      serve(({ method, path }) => {
+        if (method === 'PUT') {
+          members.push(path.endsWith(bo.id) ? bo : cy);
+          return done();
+        }
+        return path === '/api/circles/crew' ? envelope('CIRCLE', { ...crew, members }) : undefined;
+      });
+      renderApp('/circles/crew');
+      const field = await screen.findByLabelText('Search by name');
+      fireEvent.change(field, { target: { value: 'any' } });
+      return field;
+    }
+
+    it('by keyboard: to the search field, where Enter again adds nobody', async () => {
+      const field = await search();
+      pressKey(await button('Add Bo'));
+      await waitFor(() => expect(field).toHaveFocus());
+      expect(screen.getByRole('button', { name: 'Add Cy' })).toBeInTheDocument();
+    });
+
+    it('by a tap: to the next Add, or the field after the last', async () => {
+      const field = await search();
+      const tap = async (name: string) => {
+        const add = await button(name);
+        add.focus();
+        fireEvent.click(add, { detail: 1 });
+      };
+      await tap('Add Bo');
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Add Cy' })).toHaveFocus());
+      await tap('Add Cy');
+      await waitFor(() => expect(field).toHaveFocus());
+    });
+
+    it('in the meetup form, where the button goes at once: the same', async () => {
+      onDesktop();
+      serve(() => undefined);
+      renderApp('/events/new');
+      const field = await screen.findByLabelText('Search by name');
+      fireEvent.change(field, { target: { value: 'any' } });
+      const add = await button('Add Bo');
+      add.focus();
+      fireEvent.click(add, { detail: 1 });
+      const next = screen.getByRole('button', { name: 'Add Cy' });
+      await waitFor(() => expect(next).toHaveFocus());
+      pressKey(next);
+      await waitFor(() => expect(field).toHaveFocus());
+    });
+  });
+
+  it('cancelling a meetup: to the note that it was cancelled', async () => {
+    let status: Schemas['EventResponse']['status'] = 'PUBLISHED';
+    let answer = () => {};
+    serve(({ method, path }) => {
+      if (method === 'DELETE') {
+        return new Promise<Response>((resolve) => {
+          answer = () => {
+            status = 'CANCELLED';
+            resolve(done());
+          };
+        });
+      }
+      return path === `/api/events/${mine.id}` ? envelope('EVENT', { ...mine, status }) : undefined;
+    });
+    renderApp(`/events/${mine.id}`);
+    pressKey(await button('Cancel event'));
+    pressKey(inDialog('Cancel event'));
+    await settle();
+    await act(async () => answer());
+    const text = await screen.findByText('This event was cancelled.');
+    await waitFor(() => expect(text.closest('[role=status]')).toHaveFocus());
+  });
+
+  it('making a circle: to the field, for another', async () => {
+    serve(({ method }) => (method === 'POST' ? envelope('CIRCLE', crew) : undefined));
+    renderApp('/people?tab=circles');
+    fireEvent.change(await screen.findByLabelText('Circle name'), { target: { value: 'Crew' } });
+    pressKey(await button('Create circle'));
+    await waitFor(() => expect(screen.getByLabelText('Circle name')).toHaveValue(''));
+    await waitFor(() => expect(screen.getByLabelText('Circle name')).toHaveFocus());
+  });
+
+  it.each(['Save name', 'Cancel'])(
+    'renaming a circle: to the name, and by %s back to Rename',
+    async (name) => {
+      serve(({ method }) => (method === 'PATCH' ? envelope('CIRCLE', crew) : undefined));
+      renderApp('/circles/crew');
+      pressKey(await button('Rename'));
+      await waitFor(() => expect(screen.getByLabelText('Circle name')).toHaveFocus());
+      pressKey(await button(name));
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Rename' })).toHaveFocus());
+    },
+  );
+
+  it('an invite that turns out used: to what the page says then', async () => {
+    let answer = () => {};
+    serve(({ method }) =>
+      method === 'POST'
+        ? new Promise<Response>((resolve) => {
+            answer = () => resolve(jsonResponse(errorEnvelope, 404));
+          })
+        : undefined,
+    );
+    renderApp('/invite/AbCdEfGhIjKlMnOpQrStUv');
+    pressKey(await button('Accept'));
+    await settle();
+    await act(async () => answer());
+    const heading = await screen.findByRole('heading', { name: /isn’t valid anymore/ });
+    await waitFor(() => expect(heading).toHaveFocus());
+  });
+
+  it('a moderation form or a report that saves after someone moved on leaves them there', async () => {
+    let answer = () => {};
+    serve(({ method }) =>
+      method === 'GET'
+        ? undefined
+        : new Promise<Response>((resolve) => {
+            answer = () => resolve(done());
+          }),
+    );
+    await import('./features/admin/AdminArea');
+    renderApp('/admin/reports/13');
+    pressKey(await button('Suspend Bo'));
+    fireEvent.change(screen.getByLabelText('Suspended until'), {
+      target: { value: new Date(Date.now() + 72 * HOUR).toISOString().slice(0, 10) },
+    });
+    type(/^Reason/, 'Shouting');
+    pressKey(await button('Suspend'));
+    await settle();
+    const elsewhere = await button('Resolve report');
+    elsewhere.focus();
+    await act(async () => answer());
+    await screen.findByText('Bo is suspended.');
+    expect(elsewhere).toHaveFocus();
+  });
+});

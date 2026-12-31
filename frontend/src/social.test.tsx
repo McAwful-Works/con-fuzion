@@ -152,7 +152,9 @@ describe('the People tabs', () => {
       within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Cancel' }),
     );
 
-    expect(screen.getByRole('button', { name: 'More actions for Ada' })).toHaveFocus();
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'More actions for Ada' })).toHaveFocus(),
+    );
   });
 });
 

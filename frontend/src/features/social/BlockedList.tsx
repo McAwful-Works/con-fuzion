@@ -1,7 +1,8 @@
-import { useBlocks, useUnblock } from '../../api/social';
+import { useState } from 'react';
+import { useBlocks, useUnblock, type Person } from '../../api/social';
 import { CardList } from '../../components/CardList';
 import { ErrorState } from '../../components/ErrorState';
-import { whileSaving } from '../../components/focus';
+import { focusAfter, whileSaving } from '../../components/focus';
 import { Skeleton } from '../../components/Skeleton';
 import { PersonRow } from './PersonRow';
 
@@ -11,6 +12,31 @@ export function BlockedNote() {
       Blocking cuts you off from each other both ways. Unblocking lifts the block but doesn’t bring
       back a friendship or a circle membership.
     </p>
+  );
+}
+
+function BlockedRow({
+  person,
+  unblock,
+}: {
+  person: Person;
+  unblock: ReturnType<typeof useUnblock>;
+}) {
+  const [leaving, setLeaving] = useState(false);
+  return (
+    <PersonRow ref={focusAfter(leaving, 'people-heading')} person={person}>
+      <button
+        type="button"
+        className="btn btn-secondary btn-sm"
+        aria-label={`Unblock ${person.displayName}`}
+        {...whileSaving(unblock.isPending, () => {
+          setLeaving(true);
+          unblock.mutate(person.id);
+        })}
+      >
+        Unblock
+      </button>
+    </PersonRow>
   );
 }
 
@@ -36,16 +62,7 @@ export function BlockedList() {
     <div className="space-y-3">
       <CardList aria-label="Blocked people">
         {blocks.data.map((person) => (
-          <PersonRow key={person.id} person={person}>
-            <button
-              type="button"
-              className="btn btn-secondary btn-sm"
-              aria-label={`Unblock ${person.displayName}`}
-              {...whileSaving(unblock.isPending, () => unblock.mutate(person.id))}
-            >
-              Unblock
-            </button>
-          </PersonRow>
+          <BlockedRow key={person.id} person={person} unblock={unblock} />
         ))}
       </CardList>
       {unblock.isError && <ErrorState error={unblock.error} />}

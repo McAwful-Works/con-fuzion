@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { useFriends, type Person } from '../../api/social';
 import { CardList } from '../../components/CardList';
 import { ErrorState } from '../../components/ErrorState';
+import { focusAfter } from '../../components/focus';
 import { Skeleton } from '../../components/Skeleton';
 import { ReportSheet } from '../reports/ReportSheet';
 import { BlockConfirm, RemoveFriendConfirm } from './PersonActions';
@@ -12,20 +13,27 @@ import { PersonRow } from './PersonRow';
 function FriendRow({ person }: { person: Person }) {
   const [asking, setAsking] = useState<'remove' | 'block' | 'report' | null>(null);
   const done = () => setAsking(null);
+  // What this person pressed is about to take the row away.
+  const [leaving, setLeaving] = useState(false);
+  const leave = () => setLeaving(true);
   const name = person.displayName;
   return (
     <PersonRow
+      ref={focusAfter(leaving, 'people-heading')}
       person={person}
       below={
         <>
-          {asking === 'remove' && <RemoveFriendConfirm person={person} onDone={done} />}
-          {asking === 'block' && <BlockConfirm person={person} onDone={done} />}
+          {asking === 'remove' && (
+            <RemoveFriendConfirm person={person} onSend={leave} onDone={done} />
+          )}
+          {asking === 'block' && <BlockConfirm person={person} onSend={leave} onDone={done} />}
           {asking === 'report' && (
             <ReportSheet
               targetType="USER"
               targetId={person.id}
               label={name}
               blockable={person}
+              onBlocked={leave}
               onDone={done}
             />
           )}

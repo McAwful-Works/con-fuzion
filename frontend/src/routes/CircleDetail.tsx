@@ -13,6 +13,7 @@ import {
 import { CardList } from '../components/CardList';
 import { ConfirmPanel } from '../components/ConfirmPanel';
 import { ErrorState } from '../components/ErrorState';
+import { focusAfter } from '../components/focus';
 import { Skeleton } from '../components/Skeleton';
 import { CircleForm } from '../features/social/CircleForm';
 import { CirclePeopleSearch } from '../features/social/PeopleSearch';
@@ -25,19 +26,24 @@ function MemberRow({ circle, person }: { circle: Circle; person: Person }) {
   const remove = useRemoveCircleMember(circle.id);
   const [asking, setAsking] = useState<'block' | 'report' | null>(null);
   const done = () => setAsking(null);
+  // What this person pressed is about to take the row away.
+  const [leaving, setLeaving] = useState(false);
+  const leave = () => setLeaving(true);
   const name = person.displayName;
   return (
     <PersonRow
+      ref={focusAfter(leaving, 'members-heading')}
       person={person}
       below={
         <>
-          {asking === 'block' && <BlockConfirm person={person} onDone={done} />}
+          {asking === 'block' && <BlockConfirm person={person} onSend={leave} onDone={done} />}
           {asking === 'report' && (
             <ReportSheet
               targetType="USER"
               targetId={person.id}
               label={name}
               blockable={person}
+              onBlocked={leave}
               onDone={done}
             />
           )}
@@ -52,7 +58,10 @@ function MemberRow({ circle, person }: { circle: Circle; person: Person }) {
             label: `Remove ${name} from ${circle.name}`,
             icon: UserMinus,
             saving: remove.isPending,
-            onSelect: () => remove.mutate(person.id),
+            onSelect: () => {
+              leave();
+              remove.mutate(person.id);
+            },
           },
           { text: 'Block', label: `Block ${name}`, icon: Ban, onSelect: () => setAsking('block') },
           {
@@ -72,29 +81,34 @@ function DeleteCircle({ circle }: { circle: Circle }) {
   const remove = useDeleteCircle(circle.id);
   const [asking, setAsking] = useState(false);
 
-  if (!asking) {
-    return (
-      <button type="button" className="btn btn-danger btn-sm" onClick={() => setAsking(true)}>
+  return (
+    <>
+      <button
+        type="button"
+        className="btn btn-danger btn-sm"
+        hidden={asking}
+        onClick={() => setAsking(true)}
+      >
         Delete circle
       </button>
-    );
-  }
-  return (
-    <ConfirmPanel
-      title={`Delete “${circle.name}”?`}
-      confirmLabel="Delete circle"
-      pending={remove.isPending}
-      error={remove.error}
-      onCancel={() => setAsking(false)}
-      onConfirm={() =>
-        remove.mutate(undefined, { onSuccess: () => void navigate('/people?tab=circles') })
-      }
-    >
-      <p>
-        The circle is deleted. The people in it aren’t affected, and they aren’t told. This can’t be
-        undone.
-      </p>
-    </ConfirmPanel>
+      {asking && (
+        <ConfirmPanel
+          title={`Delete “${circle.name}”?`}
+          confirmLabel="Delete circle"
+          pending={remove.isPending}
+          error={remove.error}
+          onCancel={() => setAsking(false)}
+          onConfirm={() =>
+            remove.mutate(undefined, { onSuccess: () => void navigate('/people?tab=circles') })
+          }
+        >
+          <p>
+            The circle is deleted. The people in it aren’t affected, and they aren’t told. This
+            can’t be undone.
+          </p>
+        </ConfirmPanel>
+      )}
+    </>
   );
 }
 
@@ -147,7 +161,7 @@ export function CircleDetail() {
           </h1>
         </div>
         {renaming ? (
-          <div className="card space-y-3 p-4">
+          <div ref={focusAfter(true, 'rename-circle')} className="card space-y-3 p-4">
             <CircleForm
               label="Circle name"
               submitLabel="Save name"
@@ -167,6 +181,8 @@ export function CircleDetail() {
         ) : (
           <button
             type="button"
+            id="rename-circle"
+            ref={focusAfter(true, 'circle-name')}
             className="btn btn-secondary btn-sm"
             onClick={() => setRenaming(true)}
           >
