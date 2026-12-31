@@ -5,6 +5,7 @@ import { utcToZonedLocal } from './features/events/time';
 import {
   envelope,
   errorEnvelope,
+  fakeUpdates,
   guilds,
   jsonResponse,
   me,
@@ -89,6 +90,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
   localStorage.clear();
+  delete (navigator as { serviceWorker?: unknown }).serviceWorker;
 });
 
 describe('the tag chips', () => {
@@ -462,7 +464,7 @@ describe('leaving the form', () => {
 
   it('asks before a notification tapped while the app is open takes the page away', async () => {
     // The service worker hands the tapped notification's address to the open window (public/push-sw.js).
-    const worker = new EventTarget();
+    const worker = Object.assign(new EventTarget(), { ready: new Promise(() => {}) });
     Object.defineProperty(navigator, 'serviceWorker', { configurable: true, value: worker });
     try {
       const router = await open('/events/new');
@@ -482,6 +484,53 @@ describe('leaving the form', () => {
     } finally {
       delete (navigator as { serviceWorker?: unknown }).serviceWorker;
     }
+  });
+
+  it('asks before the update note’s Refresh reloads, and a save after Stay works', async () => {
+    const updates = fakeUpdates();
+    const reload = vi.fn();
+    const router = await open(`/events/${mine.id}/edit`);
+    vi.stubGlobal('location', { ...window.location, reload });
+    fill('Title', 'Panel');
+    const worker = updates.arrives();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Refresh' }));
+    worker.becomes('activated');
+    expect(asks()).toBeInTheDocument();
+    click('Stay');
+
+    expect(asks()).toBeNull();
+    expect(reload).not.toHaveBeenCalled();
+    expect(field('Title')).toHaveValue('Panel');
+    expect(screen.getByText('A new version of Con-Fuzion is ready.')).toBeInTheDocument();
+    // The browser still guards its own reload.
+    expect(reloadAsks()).toBe(true);
+    // The version has already been switched, and Refresh still works.
+    click('Refresh');
+    expect(asks()).toBeInTheDocument();
+    click('Stay');
+    click('Save changes');
+    await waitFor(() => expect(router.state.location.pathname).toBe(`/events/${mine.id}`));
+    expect(reload).not.toHaveBeenCalled();
+    // Nothing to lose any more.
+    click('Refresh');
+    expect(reload).toHaveBeenCalledOnce();
+  });
+
+  it('reloads once Leave is the answer to Refresh, and the browser doesn’t ask again', async () => {
+    const updates = fakeUpdates();
+    await open('/events/new');
+    const browserAsked: boolean[] = [];
+    const reload = vi.fn(() => browserAsked.push(reloadAsks()));
+    vi.stubGlobal('location', { ...window.location, reload });
+    fill('Title', 'Panel');
+    const worker = updates.arrives();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Refresh' }));
+    worker.becomes('activated');
+    click('Leave');
+
+    expect(browserAsked).toEqual([false]);
   });
 
   it('stays when the dialog is closed with Escape', async () => {

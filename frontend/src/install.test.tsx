@@ -17,7 +17,9 @@ const IPHONE =
 
 /** A browser that can do push, so onboarding has a notifications step before the install step. */
 function pushBrowser() {
-  const registration = { pushManager: { getSubscription: async () => null } };
+  const registration = Object.assign(new EventTarget(), {
+    pushManager: { getSubscription: async () => null },
+  });
   Object.defineProperty(navigator, 'serviceWorker', {
     configurable: true,
     value: Object.assign(new EventTarget(), {

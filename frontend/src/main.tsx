@@ -11,8 +11,9 @@ import './index.css';
 const queryClient = createQueryClient();
 const router = createBrowserRouter(routes);
 
-// registerType is 'prompt': the new version waits until the user accepts it (UI arrives in M4).
-registerSW();
+// A new version waits until someone taps Refresh (`UpdateNote`), which reloads its own tab. Without this
+// hook, the plugin would also reload every other open tab, and lose what is being typed there.
+registerSW({ onNeedReload: () => {} });
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

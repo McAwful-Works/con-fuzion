@@ -1,5 +1,5 @@
 import { QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { createMemoryRouter } from 'react-router';
 import { RouterProvider } from 'react-router/dom';
 import { vi } from 'vitest';
@@ -115,6 +115,59 @@ export function mockApi(
 export function setConnection(online: boolean) {
   vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(online);
   window.dispatchEvent(new Event(online ? 'online' : 'offline'));
+}
+
+class FakeWorker extends EventTarget {
+  state = 'installing';
+  onstatechange: (() => void) | null = null;
+  postMessage = vi.fn();
+
+  constructor(private readonly registration: FakeRegistration) {
+    super();
+  }
+
+  /** The browser moves it on, and every tab hears of it. */
+  becomes(state: 'installed' | 'activated') {
+    this.state = state;
+    if (state === 'installed') this.registration.installing = null;
+    this.registration.waiting = state === 'installed' ? this : null;
+    act(() => {
+      this.onstatechange?.();
+      this.dispatchEvent(new Event('statechange'));
+    });
+  }
+}
+
+class FakeRegistration extends EventTarget {
+  installing: FakeWorker | null = null;
+  waiting: FakeWorker | null = null;
+  update = vi.fn(async () => {});
+}
+
+/**
+ * A browser with a service worker that already runs one version of the app. Call it before rendering, and
+ * delete `navigator.serviceWorker` afterwards.
+ */
+export function fakeUpdates() {
+  const registration = new FakeRegistration();
+  Object.defineProperty(navigator, 'serviceWorker', {
+    configurable: true,
+    value: Object.assign(new EventTarget(), { ready: Promise.resolve(registration) }),
+  });
+  /** A new version starts to download. */
+  const starts = () => {
+    const worker = new FakeWorker(registration);
+    registration.installing = worker;
+    registration.dispatchEvent(new Event('updatefound'));
+    return worker;
+  };
+  /** A new version is downloaded, and waits. */
+  const arrives = () => {
+    const worker = starts();
+    worker.becomes('installed');
+    return worker;
+  };
+  return { registration, starts, arrives };
 }
 
 export function renderApp(path: string, queryClient = createQueryClient()) {

@@ -56,6 +56,8 @@ terms forbid scripting it. Nothing here touches the real Discord, and no credent
 - `tests/inbox-offline.spec.mjs` checks what the app says: a meetup opened offline (the signal dropping, and a
   reload), a Leave confirmed offline (it fails at once and isn't sent later), the Inbox's offer link once the offer
   is accepted, a new friend's name there, the locked guest list's count and My plans' "upcoming" count.
+- `tests/update.spec.mjs` covers the new version note (D-020). It serves the jar's frontend again on a free port of
+  its own and changes `sw.js` there, which the browser takes for a release.
 
 ## Run it locally
 

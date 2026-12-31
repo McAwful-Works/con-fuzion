@@ -357,12 +357,12 @@ describe('the My plans side column', () => {
       return answer;
     });
     const Notice = Object.assign(function () {}, { permission, requestPermission });
-    const registration = {
+    const registration = Object.assign(new EventTarget(), {
       pushManager: {
         getSubscription,
         subscribe: async () => (current = subscription),
       },
-    };
+    });
     Object.defineProperty(navigator, 'serviceWorker', {
       configurable: true,
       value: Object.assign(new EventTarget(), {
