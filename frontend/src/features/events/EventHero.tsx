@@ -50,7 +50,9 @@ export function EventHero({ event }: { event: Event }) {
         {(event.tag || event.isHost) && (
           <div className="flex flex-wrap items-center gap-2">
             {event.tag && (
-              <span className="tag-chip bg-hero-tag text-hero-ink break-all">{event.tag}</span>
+              <span dir="auto" className="tag-chip bg-hero-tag text-hero-ink break-all">
+                {event.tag}
+              </span>
             )}
             {event.isHost && (
               <span className="pill pill-hosting">
@@ -80,6 +82,7 @@ export function EventHero({ event }: { event: Event }) {
                   {event.audience.map((entry) => (
                     <li
                       key={entryKey(entry)}
+                      dir="auto"
                       className="bg-hero-tag rounded-control min-w-0 px-2.5 py-1 font-semibold break-words"
                     >
                       {entryLabel(entry)}

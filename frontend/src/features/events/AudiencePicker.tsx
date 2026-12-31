@@ -45,7 +45,7 @@ function OptionCard({
     <label className="card has-checked:border-accent has-checked:shadow-picked flex cursor-pointer items-center gap-3 p-3.5 has-disabled:cursor-default has-disabled:opacity-50">
       {icon}
       <span className="min-w-0 flex-1">
-        <span id={`${id}-title`} className="block font-bold break-words">
+        <span id={`${id}-title`} dir="auto" className="block text-left font-bold break-words">
           {title}
         </span>
         <span id={`${id}-sub`} className="hint block">
@@ -104,7 +104,9 @@ function Chips({
             aria-label={`Remove ${isolatedLabel(e)}`}
             onClick={() => onRemove(entryKey(e))}
           >
-            <span className="min-w-0 break-words">{entryLabel(e)}</span>
+            <span dir="auto" className="min-w-0 break-words">
+              {entryLabel(e)}
+            </span>
             <X aria-hidden="true" className="size-4 shrink-0" />
           </button>
         </li>

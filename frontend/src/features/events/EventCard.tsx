@@ -155,7 +155,10 @@ export function EventCard({ event, overlaps = [] }: { event: Event; overlaps?: E
               {event.title}
             </h3>
             {event.tag && (
-              <span className="tag-chip order-first mb-1 max-w-full self-start break-all">
+              <span
+                dir="auto"
+                className="tag-chip order-first mb-1 max-w-full self-start break-all"
+              >
                 {event.tag}
               </span>
             )}

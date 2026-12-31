@@ -56,6 +56,7 @@ function ActionForm({ title, confirm, children, note, ready = true, ...props }: 
           </label>
           <textarea
             id={ids.note}
+            dir="auto"
             value={text}
             rows={3}
             maxLength={note.max}
@@ -151,7 +152,8 @@ export function ModAction({ label, mutation, onOpen, onSubmit, ...props }: Props
         }}
       >
         {Icon && <Icon aria-hidden="true" className="size-4 shrink-0" />}
-        {label}
+        {/* One flex item, so a name inside keeps the sentence's own spacing and wrapping. */}
+        <span>{label}</span>
       </button>
       {open && (
         <ActionForm
