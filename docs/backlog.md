@@ -14,7 +14,7 @@ owner's OK, and if it adds infrastructure, an entry in `docs/decisions.md`.
 | Privacy-respecting analytics | |
 | Convention directory / convention entity | Rejected for the MVP (events are standalone) |
 | Native apps, i18n | |
-| 30-day absolute session timeout | `docs/security.md` lists it; #11 ships the 14-day idle timeout only. Needs a session-creation timestamp check |
+| 30-day absolute session timeout | #11 ships the 14-day idle timeout only. Needs a session-creation timestamp check. Until then the 30 days are only the `SESSION` cookie's `Max-Age` (#259, see `docs/security.md`): the server doesn't enforce them. The browser drops the cookie after 30 days, but a session that is still used stays valid on the server for whoever holds its ID |
 | Shorter lifetime for abandoned sign-in sessions (M5) | An unfinished sign-in (cancelled or never completed) leaves an anonymous session holding only the OAuth authorization request for the full 14-day timeout. Harmless, but wasteful, and a cheap way to fill Valkey; give those sessions a short TTL |
 | `logout-everywhere` access log shows `-> 200 (user anonymous)` | The response is a 204, which the tests check, but `LoggerAspect` reads the status and user after the logout handler has cleared them. Capture the user ID before `proceed()`, and return a `ResponseEntity` so the status is logged correctly |
 | Separate local database for e2e runs | Local `e2e` runs add `e2e-…` users to the dev `confuzion` database. Point the suite at `confuzion_e2e` (create it in docker-compose's init) |

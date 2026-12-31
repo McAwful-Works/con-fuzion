@@ -17,7 +17,7 @@ Summary of the plan's section B11 (security) and B12 (admin). Reviewers (the `re
 ## Threats → controls
 | Threat | Control |
 |---|---|
-| Session theft or fixation | `HttpOnly; Secure; SameSite=Lax` cookie. Session ID rotated on login. Sessions in Valkey with a 14-day idle and 30-day absolute timeout. "Log out everywhere" |
+| Session theft or fixation | `HttpOnly; Secure; SameSite=Lax` cookie. Session ID rotated on login. Sessions in Valkey with a 14-day idle timeout (the 30-day absolute timeout isn't built yet: `docs/backlog.md`). "Log out everywhere". See [the session cookie](#the-session-cookie) |
 | OAuth CSRF / code interception | Spring `state` + PKCE. Exact redirect URI |
 | CSRF | `CookieCsrfTokenRepository` on all mutations |
 | XSS | React escaping only. User text is plain text: no HTML or Markdown rendering, no `dangerouslySetInnerHTML`. Strict CSP |
@@ -40,6 +40,21 @@ X-Content-Type-Options: nosniff
 Referrer-Policy: strict-origin-when-cross-origin
 Permissions-Policy: camera=(self), geolocation=(), microphone=()
 ```
+
+## The session cookie
+The `SESSION` cookie has a `Max-Age` of 30 days (`server.servlet.session.cookie.max-age`, owner, 2026-12-30), so it
+**outlives the browser window**. Without one, a browser may drop it when it closes and someone has to sign in with
+Discord again the same evening. The cost, which the owner accepted: closing the browser on a shared computer no longer
+signs the person out, so they must use sign-out there.
+
+- **The 30 days are the cookie's, not the server's.** The server's limits are unchanged: 14 days without use, sign-out,
+  "Log out everywhere", suspensions and bans end a session whatever the browser still holds. A cookie that outlives its
+  session gets a 401. The server's own 30-day absolute limit isn't built yet (`docs/backlog.md`).
+- **The cookie is written only when the session ID is new**: a new session, or the change at sign-in. It isn't written
+  on ordinary requests, so it doesn't renew with use, and `SecurityConfigIntegrationTest` checks that. Every sign-in
+  gets the full 30 days. Sign-out clears the cookie with the same `Path`, `HttpOnly`, `Secure` and `SameSite=Lax`.
+- **Not built:** renewing the cookie on use and a "remember me" choice.
+- The `XSRF-TOKEN` cookie is a session cookie and is out of this rule.
 
 ## VAPID keys (Web Push)
 The server signs every push with a VAPID key pair (RFC 8292, D-014). The public key is served at `/api/push/key` and
