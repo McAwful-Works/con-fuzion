@@ -3,6 +3,7 @@ import { Fragment, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { useEventFeed, type Event, type FeedFilters } from '../../api/events';
 import { ErrorState } from '../../components/ErrorState';
+import { whileSaving } from '../../components/focus';
 import { Skeleton } from '../../components/Skeleton';
 import { dayParts } from './cardTime';
 import { EventCard } from './EventCard';
@@ -164,8 +165,7 @@ function Results({
         <button
           type="button"
           className="btn btn-secondary w-full sm:w-auto"
-          disabled={feed.isFetchingNextPage}
-          onClick={() => void feed.fetchNextPage()}
+          {...whileSaving(feed.isFetchingNextPage, () => void feed.fetchNextPage())}
         >
           {feed.isFetchingNextPage ? 'Loading…' : 'Load more'}
         </button>

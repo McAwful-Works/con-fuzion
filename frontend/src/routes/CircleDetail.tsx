@@ -51,7 +51,7 @@ function MemberRow({ circle, person }: { circle: Circle; person: Person }) {
             text: 'Remove',
             label: `Remove ${name} from ${circle.name}`,
             icon: UserMinus,
-            disabled: remove.isPending,
+            saving: remove.isPending,
             onSelect: () => remove.mutate(person.id),
           },
           { text: 'Block', label: `Block ${name}`, icon: Ban, onSelect: () => setAsking('block') },

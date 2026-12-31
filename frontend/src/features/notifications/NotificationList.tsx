@@ -7,6 +7,7 @@ import { useMarkRead, useNotifications, type Notification } from '../../api/noti
 import { useFriends } from '../../api/social';
 import { CardList } from '../../components/CardList';
 import { ErrorState } from '../../components/ErrorState';
+import { whileSaving } from '../../components/focus';
 import { Skeleton } from '../../components/Skeleton';
 import { zoneNote } from '../events/time';
 import { useViewerZone } from '../events/useViewerZone';
@@ -253,8 +254,7 @@ export function NotificationList() {
           <button
             type="button"
             className="btn btn-secondary w-full sm:w-auto"
-            disabled={inbox.isFetchingNextPage}
-            onClick={() => void inbox.fetchNextPage()}
+            {...whileSaving(inbox.isFetchingNextPage, () => void inbox.fetchNextPage())}
           >
             {inbox.isFetchingNextPage ? 'Loading…' : 'Load more'}
           </button>

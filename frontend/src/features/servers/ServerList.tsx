@@ -8,6 +8,7 @@ import {
   type Guild,
 } from '../../api/me';
 import { ErrorState } from '../../components/ErrorState';
+import { whileSaving } from '../../components/focus';
 import { Skeleton } from '../../components/Skeleton';
 import { ServerIcon } from './ServerIcon';
 
@@ -64,8 +65,9 @@ export function ServerList() {
             aria-checked={allChecked}
             aria-labelledby={allId}
             className="switch"
-            disabled={bulk.isPending || savingOne}
-            onClick={() => bulk.mutate({ guilds: list, discoverable: !allOn })}
+            {...whileSaving(bulk.isPending || savingOne, () =>
+              bulk.mutate({ guilds: list, discoverable: !allOn }),
+            )}
           />
         </label>
       </div>
@@ -113,8 +115,7 @@ function GuildRow({ guild, locked }: { guild: Guild; locked: boolean }) {
           role="switch"
           aria-checked={checked}
           aria-labelledby={`${nameId} ${purposeId}`}
-          disabled={locked || save.isPending}
-          onClick={() => save.mutate(!checked)}
+          {...whileSaving(locked || save.isPending, () => save.mutate(!checked))}
           className="switch"
         />
       </label>

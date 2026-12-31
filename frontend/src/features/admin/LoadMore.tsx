@@ -1,4 +1,5 @@
 import { ErrorState } from '../../components/ErrorState';
+import { whileSaving } from '../../components/focus';
 
 interface Props {
   query: {
@@ -20,8 +21,7 @@ export function LoadMore({ query }: Props) {
         <button
           type="button"
           className="btn btn-secondary w-full sm:w-auto"
-          disabled={query.isFetchingNextPage}
-          onClick={more}
+          {...whileSaving(query.isFetchingNextPage, more)}
         >
           {query.isFetchingNextPage ? 'Loading…' : 'Load more'}
         </button>

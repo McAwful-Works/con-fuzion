@@ -3,6 +3,7 @@ import { Link, Navigate, useNavigate, useParams } from 'react-router';
 import { ApiError } from '../api/client';
 import { useAcceptInvite, useInvitePreview } from '../api/social';
 import { ErrorState } from '../components/ErrorState';
+import { whileSaving } from '../components/focus';
 import { Skeleton } from '../components/Skeleton';
 import { pendingInvite } from '../features/social/pendingInvite';
 
@@ -73,8 +74,9 @@ export function Invite() {
         <button
           type="button"
           className="btn btn-primary"
-          disabled={accept.isPending}
-          onClick={() => accept.mutate(undefined, { onSuccess: () => void navigate('/people') })}
+          {...whileSaving(accept.isPending, () =>
+            accept.mutate(undefined, { onSuccess: () => void navigate('/people') }),
+          )}
         >
           Accept
         </button>

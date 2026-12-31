@@ -2,6 +2,7 @@ import type { LucideIcon } from 'lucide-react';
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { ErrorState } from '../../components/ErrorState';
+import { whileSaving } from '../../components/focus';
 
 interface Note {
   label: string;
@@ -70,10 +71,15 @@ function ActionForm({ title, confirm, children, note, ready = true, ...props }: 
       )}
       {error !== null && <ErrorState error={error} />}
       <div className="flex flex-wrap gap-3">
-        <button type="button" className="btn btn-sm grow" disabled={pending} onClick={onClose}>
+        <button type="button" className="btn btn-sm grow" {...whileSaving(pending, onClose)}>
           Never mind
         </button>
-        <button type="submit" className="btn btn-primary btn-sm grow" disabled={!valid || pending}>
+        <button
+          type="submit"
+          className="btn btn-primary btn-sm grow"
+          disabled={!valid}
+          aria-disabled={pending || undefined}
+        >
           {pending ? 'Working…' : confirm}
         </button>
       </div>

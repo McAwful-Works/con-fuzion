@@ -199,6 +199,37 @@ describe('push on a capable browser', () => {
     expect(writes[1]!.body).toEqual({ pushEnabled: true });
   });
 
+  it.each([
+    ['Turn on push', false, 'POST'],
+    ['Turn off push', true, 'DELETE'],
+  ])('“%s” keeps the focus while it saves, and sends once', async (name, on, method) => {
+    pushBrowser(on ? { permission: 'granted', subscribed: true } : {});
+    const calls = pushApi(
+      (call) =>
+        call.method === method && call.path === '/api/push/subscriptions'
+          ? (new Promise<Response>(() => {}) as unknown as Response)
+          : undefined,
+      undefined,
+      on,
+    );
+    renderApp('/settings');
+    const button = await screen.findByRole('button', { name });
+    await waitFor(() => expect(button).toBeEnabled());
+    // The load's own sync may have saved the subscription again.
+    const sent = () => calls.filter((c) => c.method === method).length;
+    const before = sent();
+
+    button.focus();
+    fireEvent.click(button);
+    await waitFor(() => expect(sent()).toBe(before + 1));
+    expect(button).toHaveAttribute('aria-disabled', 'true');
+    expect(button).not.toHaveAttribute('disabled');
+    expect(button).toHaveFocus();
+    fireEvent.click(button);
+    await act(() => new Promise<void>((resolve) => setTimeout(resolve, 20)));
+    expect(sent()).toBe(before + 1);
+  });
+
   it('drops the new subscription again when the server refuses it', async () => {
     const browser = pushBrowser();
     pushApi(({ method, path }) =>

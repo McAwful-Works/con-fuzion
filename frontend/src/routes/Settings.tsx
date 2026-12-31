@@ -101,14 +101,14 @@ function Account() {
         <ButtonRow
           icon={LogOut}
           title="Sign out"
-          disabled={busy}
+          saving={busy}
           onClick={() => signOut.mutate(undefined, leave)}
         />
         <ButtonRow
           icon={MonitorSmartphone}
           title="Sign out everywhere"
           sub="Ends your sessions on every device, including this one."
-          disabled={busy}
+          saving={busy}
           onClick={() => everywhere.mutate(undefined, leave)}
         />
       </Group>

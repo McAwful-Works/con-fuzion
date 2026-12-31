@@ -1,6 +1,7 @@
 import { useMe } from '../../api/me';
 import { useHasSubscription, usePushKey } from '../../api/push';
 import { ErrorState } from '../../components/ErrorState';
+import { whileSaving } from '../../components/focus';
 import { AddToHomeScreenSteps } from './AddToHomeScreenSteps';
 import { pushSupport, subscribeFromTap } from './browserPush';
 import { useSyncingPush, useTurnPushOff, useTurnPushOn } from './usePush';
@@ -77,8 +78,7 @@ function PushSwitch({ publicKey, pushEnabled }: { publicKey: string; pushEnabled
         <button
           type="button"
           className="btn btn-secondary"
-          disabled={busy}
-          onClick={() => turnOff.mutate()}
+          {...whileSaving(busy, () => turnOff.mutate())}
         >
           Turn off push
         </button>
@@ -86,13 +86,13 @@ function PushSwitch({ publicKey, pushEnabled }: { publicKey: string; pushEnabled
         <button
           type="button"
           className="btn btn-primary"
-          disabled={busy || blocked || subscribed.isPending}
+          disabled={blocked || subscribed.isPending}
           // The permission prompt and the subscription start from this tap, never from loading the page.
-          onClick={() => {
+          {...whileSaving(busy, () => {
             const attempt = subscribeFromTap(publicKey);
             attempt.catch(() => undefined); // mutate() reports the failure
             turnOn.mutate(attempt);
-          }}
+          })}
         >
           Turn on push
         </button>
