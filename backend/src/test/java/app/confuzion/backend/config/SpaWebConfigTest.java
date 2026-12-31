@@ -19,9 +19,9 @@
 package app.confuzion.backend.config;
 
 import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.matchesPattern;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
-import static org.hamcrest.Matchers.matchesPattern;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
@@ -121,12 +121,14 @@ class SpaWebConfigTest {
 	}
 
 	/**
-	 * Tests that hashed assets are cached for a year and marked immutable.
+	 * Tests that hashed assets are cached for a year and marked immutable, and are
+	 * still dated.
 	 */
 	@Test
 	void hashedAssetsAreImmutable() throws Exception {
 		mockMvc.perform(get("/assets/app-abc123.js")).andExpect(status().isOk())
-				.andExpect(header().string("Cache-Control", "max-age=31536000, public, immutable"));
+				.andExpect(header().string("Cache-Control", "max-age=31536000, public, immutable"))
+				.andExpect(header().exists(HttpHeaders.LAST_MODIFIED));
 	}
 
 	/**
@@ -203,18 +205,6 @@ class SpaWebConfigTest {
 	}
 
 	/**
-	 * Tests that the root, which forwards to the shell, ends up with the shell's
-	 * ETag and no date.
-	 */
-	@Test
-	void rootGetsTheShellEtag() throws Exception {
-		var shell = etagOf("/index.html");
-		mockMvc.perform(get("/")).andExpect(forwardedUrl("/index.html"));
-		mockMvc.perform(get("/index.html")).andExpect(header().string(HttpHeaders.ETAG, shell))
-				.andExpect(header().doesNotExist(HttpHeaders.LAST_MODIFIED));
-	}
-
-	/**
 	 * Tests that a matching {@code If-None-Match} gets a 304, also in the weak form
 	 * a compressing proxy sends back, and a list that contains it.
 	 *
@@ -252,16 +242,5 @@ class SpaWebConfigTest {
 		var future = DateTimeFormatter.RFC_1123_DATE_TIME.format(ZonedDateTime.now().plusYears(10));
 		mockMvc.perform(get(path).header(HttpHeaders.IF_MODIFIED_SINCE, future)).andExpect(status().isOk())
 				.andExpect(header().exists(HttpHeaders.ETAG));
-	}
-
-	/**
-	 * Tests that a hashed asset is still revalidated by date, not by content, and
-	 * keeps its year-long cache.
-	 */
-	@Test
-	void assetsKeepTheirCacheHeaders() throws Exception {
-		mockMvc.perform(get("/assets/app-abc123.js")).andExpect(status().isOk())
-				.andExpect(header().string("Cache-Control", "max-age=31536000, public, immutable"))
-				.andExpect(header().exists(HttpHeaders.LAST_MODIFIED));
 	}
 }

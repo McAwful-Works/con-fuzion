@@ -304,6 +304,28 @@ class SecurityConfigIntegrationTest {
 	}
 
 	/**
+	 * Tests that a real {@code GET /} (which forwards to the shell) is checked by
+	 * content like the shell itself: a content {@code ETag}, no
+	 * {@code Last-Modified}, a 304 for the {@code ETag} (also weak), and a 200 for
+	 * an {@code If-Modified-Since} alone, even a future one.
+	 */
+	@Test
+	void rootIsCheckedByContent() throws Exception {
+		var root = send("GET", "/", null, null);
+		var etag = root.headers().firstValue("ETag").orElseThrow();
+		assertThat(root.statusCode()).isEqualTo(200);
+		assertThat(etag).matches("\"[0-9a-f]{64}\"");
+		assertThat(root.headers().firstValue("Last-Modified")).isEmpty();
+		assertThat(root.headers().firstValue("Cache-Control")).hasValue("no-cache");
+		assertThat(send("GET", "/index.html", null, null, "If-None-Match", etag).statusCode()).isEqualTo(304);
+		assertThat(send("GET", "/", null, null, "If-None-Match", etag).statusCode()).isEqualTo(304);
+		assertThat(send("GET", "/", null, null, "If-None-Match", "W/" + etag).statusCode()).isEqualTo(304);
+		var future = send("GET", "/", null, null, "If-Modified-Since", "Fri, 01 Jan 2100 00:00:00 GMT");
+		assertThat(future.statusCode()).isEqualTo(200);
+		assertThat(future.body()).contains("test-spa-shell");
+	}
+
+	/**
 	 * Tests the security headers on an API response, the SPA shell, a deep link and
 	 * a hashed asset (which keeps its long-lived cache header), and that the SPA
 	 * answers HEAD.
