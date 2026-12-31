@@ -132,15 +132,19 @@ class TwoInstancesIntegrationTest {
 
 	/**
 	 * Tests that a session created on one instance is used by the other, and that
-	 * the cookie is {@code HttpOnly; Secure; SameSite=Lax}.
+	 * the cookie is {@code HttpOnly; Secure; SameSite=Lax} and lasts 30 days.
 	 */
 	@Test
 	void sessionsAreSharedBetweenInstances() throws Exception {
 		var client = "X-Forwarded-For";
 		var first = get(portA, "/api/test-probe/session", client, "198.51.100.60");
 		var setCookie = first.headers().firstValue("Set-Cookie").orElseThrow();
-		assertThat(setCookie).startsWith("SESSION=").contains("HttpOnly").contains("Secure").contains("SameSite=Lax");
+		assertThat(setCookie.startsWith("SESSION=")).isTrue();
 		var cookie = setCookie.substring(0, setCookie.indexOf(';'));
+		// Only the attributes are asserted on, so a failure never prints the cookie's
+		// value.
+		assertThat(setCookie.substring(cookie.length())).contains("HttpOnly").contains("Secure")
+				.contains("SameSite=Lax").contains("Max-Age=2592000");
 
 		assertThat(first.body()).isEqualTo("1");
 		assertThat(get(portB, "/api/test-probe/session", client, "198.51.100.60", "Cookie", cookie).body())

@@ -695,6 +695,64 @@ class SecurityConfigIntegrationTest {
 	}
 
 	/**
+	 * Tests that the {@code SESSION} cookie set at sign-in outlives the browser
+	 * window: 30 days, with its other attributes unchanged. The sign-in rotates the
+	 * session ID, and the new cookie gets the full 30 days.
+	 */
+	@Test
+	void signInCookieLastsThirtyDays() throws Exception {
+		DISCORD.reset("100000000000000055", "long_lived", false);
+
+		var login = login();
+
+		// Booleans, so a failure never prints a cookie's value.
+		assertThat(login.session() != null && !login.session().equals(login.preLoginSession())).isTrue();
+		assertThat(login.attributes()).contains("Max-Age=2592000", "Path=/", "HttpOnly", "Secure", "SameSite=Lax");
+	}
+
+	/**
+	 * Tests that the app writes the {@code SESSION} cookie only when the session ID
+	 * is new, never on an ordinary request. That is why a cookie of 30 days can't
+	 * be renewed by use, and why the server's 14-day limit on an unused session is
+	 * what ends a session for someone who comes back within the cookie's life.
+	 */
+	@Test
+	void sessionCookieIsNotRewrittenOnOrdinaryRequests() throws Exception {
+		DISCORD.reset("100000000000000056", "steady", false);
+		var session = login().session();
+
+		for (var path : List.of("/api/me", "/api/me/guilds", "/api/me")) {
+			var response = send("GET", path, session, null);
+			assertThat(response.statusCode()).isEqualTo(200);
+			assertThat(attributes(response, "SESSION")).isNull();
+		}
+		var csrf = sendWithCsrf("PATCH", "/api/me", session, "{\"pushEnabled\":true}");
+		assertThat(csrf.statusCode()).isEqualTo(200);
+		assertThat(attributes(csrf, "SESSION")).isNull();
+	}
+
+	/**
+	 * Tests that the server, not the cookie, decides how long a session lasts: a
+	 * session unused for longer than its 14 days is a 401 though the browser still
+	 * sends its cookie, and a session unused for less is not.
+	 */
+	@Test
+	void unusedSessionIs401EvenWithItsCookie() throws Exception {
+		DISCORD.reset("100000000000000057", "idle", false);
+		var session = login().session();
+
+		var recent = sessionRepository.findById(sessionId(session));
+		recent.setLastAccessedTime(Instant.now().minus(Duration.ofDays(13)));
+		sessionRepository.save(recent);
+		assertThat(send("GET", "/api/me", session, null).statusCode()).isEqualTo(200);
+
+		var idle = sessionRepository.findById(sessionId(session));
+		idle.setLastAccessedTime(Instant.now().minus(Duration.ofDays(15)));
+		sessionRepository.save(idle);
+		assertError(send("GET", "/api/me", session, null), 401, "UNAUTHORIZED");
+	}
+
+	/**
 	 * Tests that logout ends the session with a bodiless 204 (never a redirect),
 	 * needs the CSRF token, and is also a 204 without a session, as the contract
 	 * documents.
@@ -711,6 +769,11 @@ class SecurityConfigIntegrationTest {
 		assertThat(logout.statusCode()).isEqualTo(204);
 		assertThat(logout.body()).isEmpty();
 		assertThat(logout.headers().firstValue("Location")).isEmpty();
+		// The browser is told to drop the cookie, and the clearing cookie keeps the
+		// attributes of the one it replaces.
+		assertThat(logout.headers().allValues("Set-Cookie").stream().anyMatch(header -> header.startsWith("SESSION=;")))
+				.isTrue();
+		assertThat(attributes(logout, "SESSION")).contains("Max-Age=0", "Path=/", "HttpOnly", "Secure", "SameSite=Lax");
 		assertThat(send("GET", "/api/me", session, null).statusCode()).isEqualTo(401);
 
 		var csrf = cookie(send("GET", "/api/me", null, null), "XSRF-TOKEN");
@@ -1257,7 +1320,7 @@ class SecurityConfigIntegrationTest {
 		assertThat(callback.statusCode()).isEqualTo(302);
 		var session = cookie(callback, "SESSION");
 		return new Login(authorizeUri, params, preLogin, session == null ? preLogin : session,
-				callback.headers().firstValue("Location").orElseThrow());
+				callback.headers().firstValue("Location").orElseThrow(), attributes(callback, "SESSION"));
 	}
 
 	/**
@@ -1428,6 +1491,21 @@ class SecurityConfigIntegrationTest {
 	}
 
 	/**
+	 * Returns the attributes of a cookie the response sets, without its value, so
+	 * an assertion's failure message never prints the cookie.
+	 *
+	 * @param response the response
+	 * @param name     the cookie name
+	 * @return everything after the value (for example
+	 *         {@code "; Path=/; Max-Age=60"}), or {@code null} when the response
+	 *         sets no such cookie
+	 */
+	private static String attributes(HttpResponse<String> response, String name) {
+		return response.headers().allValues("Set-Cookie").stream().filter(c -> c.startsWith(name + "="))
+				.map(c -> c.indexOf(';') < 0 ? "" : c.substring(c.indexOf(';'))).findFirst().orElse(null);
+	}
+
+	/**
 	 * Parses a query string.
 	 *
 	 * @param query the raw query
@@ -1494,9 +1572,12 @@ class SecurityConfigIntegrationTest {
 	 * @param preLoginSession the session cookie before the callback
 	 * @param session         the session cookie after the callback
 	 * @param location        where the callback redirected
+	 * @param attributes      the attributes (never the value) of the
+	 *                        {@code SESSION} cookie the callback set, or
+	 *                        {@code null} when it set none
 	 * @author mcawful
 	 */
 	private record Login(String authorizeUri, Map<String, String> authorizeParams, String preLoginSession,
-			String session, String location) {
+			String session, String location, String attributes) {
 	}
 }
