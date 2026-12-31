@@ -85,7 +85,8 @@ this file is a one-glance summary. Issues for M2–M7 are written as each milest
 | | From the codebase review: a stalled push service can't stop the jobs, and pushes expire when their moment passes (`security`) | done | #235 → #241 |
 | | From the codebase review: the reminder job skips busy meetups, promotions write in one statement, and Inbox reads can't deadlock | done | #236 → #239 |
 | | From the codebase review: push on this device means the server pushes here, and only to the person signed in (`security`) | done | #237 → #238 |
-| | From the reviews of #238 and #240: a host's event page loads once, the edit form can't hang, and push isn't shown on when unconfirmed | todo | #242 |
+| | From the reviews of #238 and #240: a host's event page loads once, the edit form can't hang, and push isn't shown on when unconfirmed | done | #242 → #244 |
+| | The container's base images refreshed, Ubuntu's updates installed on every image build (owner, 2026-12-30), and Dependabot watching the `Dockerfile` (`security`) | done | #252 → #253 |
 | | Network, Aurora, Valkey and the secret containers (waits on the owner applying `infra/bootstrap`) | todo | #104 |
 | | ECS, the ALB, CloudFront, WAF, certificates and alarms | todo | #105 |
 | | Client IP behind CloudFront, Valkey TLS and logging for AWS | todo | #106 |
