@@ -394,4 +394,48 @@ test.describe('My plans', () => {
     await me.page.reload();
     await expect(card('Later')).toBeVisible();
   });
+
+  test('72. says so when a slow server gets the saved copy of My plans', async ({ join }) => {
+    const { con, host, guests } = await crowd(join, 1);
+    const [me] = guests;
+    const tag = me.user.id.slice(-6);
+    const audience = { guilds: [con.name] };
+    const saved = await createEvent(host, { title: `Saved ${tag}`, audience });
+    const later = await createEvent(host, { title: `Later ${tag}`, audience });
+    await joinEvent(me, saved, 'Joined');
+    const card = (title) => me.page.getByRole('link', { name: new RegExp(`^${title} ${tag}`) });
+    const note = me.page.getByText('These are the plans saved on');
+
+    await me.page.goto('/plans');
+    await me.page.evaluate(() => navigator.serviceWorker.ready.then(() => true));
+    // From this load on the worker serves the page, and keeps what the page fetches.
+    await me.page.reload();
+    await expect(card('Saved')).toBeVisible();
+    await expect(note).toHaveCount(0);
+
+    // Joined after the copy was saved. The copy has to be older than a few seconds to be told from a
+    // fresh answer, since `Date` has whole seconds and the servers' clocks may differ a little.
+    expect((await apiWrite(me, 'POST', `/events/${later}/rsvp`)).status()).toBe(200);
+    await me.page.waitForTimeout(14_000);
+
+    // The server is online but takes longer than the worker's 5 seconds to answer My plans.
+    let slow = true;
+    await me.context.route('**/api/events?scope=attending*', async (route) => {
+      if (slow) await new Promise((resolve) => setTimeout(resolve, 8_000));
+      await route.continue().catch(() => {});
+    });
+    await me.page.reload();
+
+    await expect(me.page.getByRole('heading', { level: 1, name: 'My plans' })).toBeVisible();
+    await expect(card('Saved')).toBeVisible({ timeout: 15_000 });
+    await expect(card('Later')).toHaveCount(0);
+    await expect(note).toBeVisible();
+    await expect(me.page.getByText('You’re offline.', { exact: false })).toHaveCount(0);
+
+    // Try again, now that the server answers at once.
+    slow = false;
+    await me.page.getByRole('button', { name: 'Try again' }).click();
+    await expect(card('Later')).toBeVisible();
+    await expect(note).toHaveCount(0);
+  });
 });

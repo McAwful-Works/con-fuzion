@@ -1,7 +1,9 @@
-import { onlineManager } from '@tanstack/react-query';
+import { focusManager, onlineManager } from '@tanstack/react-query';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createQueryClient } from './api/queryClient';
 import type { components } from './api/schema';
+import { forgetServerClock, noteServerDate, serverAhead } from './api/serverClock';
 import {
   envelope,
   errorEnvelope,
@@ -121,6 +123,7 @@ const card = (title: string) => screen.getByRole('link', { name: new RegExp(`^${
 const loaded = () => screen.findByRole('link', { name: /^My table/ });
 
 afterEach(() => {
+  forgetServerClock();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
   onlineManager.setOnline(true);
@@ -483,5 +486,279 @@ describe('the My plans side column', () => {
     await waitFor(() => expect(calls.some((c) => c.path === '/api/push/key')).toBe(true));
     await act(() => new Promise<void>((resolve) => setTimeout(resolve, 50)));
     expect(nudge()).toBeNull();
+  });
+});
+
+describe('My plans, when the service worker answers from its saved copy', () => {
+  const DAY = 24 * HOUR;
+  // 3:05 PM in Chicago, the viewer's zone, on Wednesday the 2nd.
+  const savedOn = Date.UTC(2030, 0, 2, 21, 5);
+  const note = () => screen.queryByText(/These are the plans saved on/);
+  const retry = () => screen.queryByRole('button', { name: /^Try(ing| again)/ });
+
+  /**
+   * Every answer says when the server sent it, by the server's clock `serverNow`. My plans says it was
+   * sent at `plansSentAt(n)` for the nth time it's asked: the service worker's copy keeps its old date.
+   * `hold` keeps back every answer to My plans after the first.
+   */
+  function dated(
+    serverNow: () => number,
+    plansSentAt: (load: number) => number,
+    { hold = Promise.resolve(), plans = () => everything } = {},
+  ) {
+    let loads = 0;
+    const calls = signedIn([], ({ path }) =>
+      path.startsWith('/api/events?scope=attending') ? page(plans()) : undefined,
+    );
+    const inner = globalThis.fetch;
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      const mine = String(input).startsWith('/api/events?scope=attending');
+      if (mine && ++loads > 1) await hold;
+      const response = await inner(input, init);
+      const at = mine ? plansSentAt(loads) : serverNow();
+      response.headers.set('Date', new Date(at).toUTCString());
+      return response;
+    });
+    return calls;
+  }
+
+  it('says when they were saved, and offers to try again', async () => {
+    dated(
+      () => savedOn + 3 * DAY,
+      () => savedOn,
+    );
+    renderApp('/plans');
+    await loaded();
+
+    const status = await screen.findByText(
+      'These are the plans saved on Wed, Jan 2 at 3:05 PM CST, and they may have changed.',
+    );
+    expect(status.closest('[role="status"]')).not.toBeNull();
+    expect(retry()).toHaveTextContent('Try again');
+    // Announced politely, so it doesn't take the focus.
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it('says so above the calendar too', async () => {
+    dated(
+      () => savedOn + 3 * DAY,
+      () => savedOn,
+    );
+    renderApp('/plans?view=calendar');
+
+    const saved = await screen.findByText(/These are the plans saved on/);
+    // Before the month, which has its own key to the dots.
+    const month = await screen.findByRole('list', { name: 'Dot colors' });
+    expect(saved.compareDocumentPosition(month) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  // The device's clock an hour fast, right, and an hour slow: only the server's clock tells.
+  it.each([HOUR, 0, -HOUR])(
+    'says nothing of fresh plans, with the device’s clock %i ms fast',
+    async (fast) => {
+      const server = () => Date.now() - fast;
+      dated(server, server);
+      renderApp('/plans');
+      await loaded();
+      await screen.findByText('4 upcoming');
+      // Each answer has come in, and the note would be there by now.
+      await act(() => new Promise<void>((resolve) => setTimeout(resolve, 50)));
+
+      expect(note()).toBeNull();
+      expect(retry()).toBeNull();
+    },
+  );
+
+  it.each([HOUR, -HOUR])(
+    'still says it of old plans, with the device’s clock %i ms fast',
+    async (fast) => {
+      dated(
+        () => Date.now() - fast,
+        () => Date.now() - fast - 3 * DAY,
+      );
+      renderApp('/plans');
+      await loaded();
+
+      expect(await screen.findByText(/These are the plans saved on/)).toBeInTheDocument();
+    },
+  );
+
+  it('says nothing while no answer has said what time the server has', async () => {
+    signedIn();
+    const inner = globalThis.fetch;
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      const response = await inner(input, init);
+      if (String(input).startsWith('/api/events?scope=attending'))
+        response.headers.set('Date', new Date(savedOn).toUTCString());
+      return response;
+    });
+    renderApp('/plans');
+    await loaded();
+    await act(() => new Promise<void>((resolve) => setTimeout(resolve, 50)));
+
+    expect(note()).toBeNull();
+
+    // Until one does.
+    act(() => {
+      const fresh = new Response(null, {
+        headers: { Date: new Date(savedOn + DAY).toUTCString() },
+      });
+      noteServerDate(fresh, '/notifications/unread-count');
+    });
+    expect(await screen.findByText(/These are the plans saved on/)).toBeInTheDocument();
+  });
+
+  it('shows the fresh plans after Try again, keeping the old ones until then, and the note goes', async () => {
+    let release = () => {};
+    const hold = new Promise<void>((resolve) => (release = resolve));
+    let loads = 0;
+    const server = () => Date.now();
+    dated(server, (load) => (load === 1 ? server() - 3 * DAY : server()), {
+      hold,
+      plans: () => (++loads === 1 ? [mine, going] : everything),
+    });
+    renderApp('/plans');
+    await loaded();
+    await screen.findByText(/These are the plans saved on/);
+    expect(titles()).toEqual(['My table', 'Ramen run']);
+
+    fireEvent.click(retry()!);
+
+    // While it asks: the saved plans stay, and the button says so.
+    await waitFor(() => expect(retry()).toHaveTextContent('Trying…'));
+    expect(titles()).toEqual(['My table', 'Ramen run']);
+    expect(note()).not.toBeNull();
+    release();
+
+    await waitFor(() =>
+      expect(titles()).toEqual(['My table', 'Ramen run', 'Crawl', 'Board games']),
+    );
+    expect(note()).toBeNull();
+    expect(retry()).toBeNull();
+  });
+
+  it('says so when trying again gets the same saved copy, because the server is still slow', async () => {
+    dated(
+      () => savedOn + 3 * DAY,
+      () => savedOn,
+    );
+    renderApp('/plans');
+    await screen.findByText(/These are the plans saved on/);
+    expect(screen.queryByText(/Couldn’t get new ones/)).toBeNull();
+
+    fireEvent.click(retry()!);
+
+    expect(await screen.findByText(/Couldn’t get new ones just now/)).toBeInTheDocument();
+    expect(retry()).toHaveTextContent('Try again');
+  });
+
+  it('drops the note when any other refetch brings fresh plans, too', async () => {
+    const queryClient = createQueryClient();
+    const server = () => Date.now();
+    dated(server, (load) => (load === 1 ? server() - 3 * DAY : server()));
+    renderApp('/plans', queryClient);
+    await screen.findByText(/These are the plans saved on/);
+
+    await act(() => queryClient.invalidateQueries({ queryKey: ['events'] }));
+
+    await waitFor(() => expect(note()).toBeNull());
+    expect(retry()).toBeNull();
+  });
+
+  describe('after the device slept, which stopped the tab’s timer', () => {
+    // The server's clock `slept` ahead of the device's, as the tab's timer sees it after the sleep.
+    let slept = 0;
+    afterEach(() => {
+      slept = 0;
+      focusManager.setFocused(undefined);
+    });
+    const server = () => Date.now() + slept;
+    /** Comes back to the app: the unread count answers at once, and My plans is asked again. */
+    async function wake() {
+      slept = HOUR;
+      const before = serverAhead();
+      act(() => focusManager.setFocused(false));
+      act(() => focusManager.setFocused(true));
+      // The unread count's answer has moved what the server's clock is thought to be.
+      await waitFor(() => expect(serverAhead()).toBeGreaterThan(before + HOUR / 2));
+    }
+
+    it('doesn’t call the fresh plans saved while they are being fetched again', async () => {
+      let release = () => {};
+      const hold = new Promise<void>((resolve) => (release = resolve));
+      dated(server, server, { hold });
+      renderApp('/plans');
+      await loaded();
+      await screen.findByText('4 upcoming');
+      await act(() => new Promise<void>((resolve) => setTimeout(resolve, 50)));
+      expect(note()).toBeNull();
+
+      await wake();
+      await act(() => new Promise<void>((resolve) => setTimeout(resolve, 50)));
+      expect(note()).toBeNull();
+      release();
+      await act(() => new Promise<void>((resolve) => setTimeout(resolve, 50)));
+
+      expect(note()).toBeNull();
+      expect(retry()).toBeNull();
+    });
+
+    it('says so when the fetch after it gets the old saved copy', async () => {
+      let release = () => {};
+      const hold = new Promise<void>((resolve) => (release = resolve));
+      dated(server, (load) => (load === 1 ? server() : server() - 3 * DAY), { hold });
+      renderApp('/plans');
+      await loaded();
+      await screen.findByText('4 upcoming');
+      await act(() => new Promise<void>((resolve) => setTimeout(resolve, 50)));
+      expect(note()).toBeNull();
+
+      await wake();
+      expect(note()).toBeNull();
+      release();
+
+      expect(await screen.findByText(/These are the plans saved on/)).toBeInTheDocument();
+    });
+  });
+
+  it('keeps the note, and says so, when trying again gets nowhere', async () => {
+    let loads = 0;
+    signedIn(everything, ({ path }) =>
+      path.startsWith('/api/events?scope=attending') && ++loads > 1
+        ? jsonResponse(errorEnvelope, 500)
+        : undefined,
+    );
+    const inner = globalThis.fetch;
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      const response = await inner(input, init);
+      const old = String(input).startsWith('/api/events?scope=attending');
+      response.headers.set('Date', new Date(old ? savedOn : savedOn + 3 * DAY).toUTCString());
+      return response;
+    });
+    renderApp('/plans');
+    await loaded();
+    await screen.findByText(/These are the plans saved on/);
+
+    fireEvent.click(retry()!);
+
+    expect(await screen.findByText(/Couldn’t get new ones just now/)).toBeInTheDocument();
+    expect(titles()).toHaveLength(4);
+    expect(retry()).toHaveTextContent('Try again');
+  });
+
+  it('leaves it to the shell’s note when offline, with no second one', async () => {
+    onlineManager.setOnline(false);
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    dated(
+      () => savedOn + 3 * DAY,
+      () => savedOn,
+    );
+    renderApp('/plans');
+    await loaded();
+    await act(() => new Promise<void>((resolve) => setTimeout(resolve, 50)));
+
+    expect(screen.getAllByText(/You’re offline/)).toHaveLength(1);
+    expect(note()).toBeNull();
+    expect(retry()).toBeNull();
   });
 });
