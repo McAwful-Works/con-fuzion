@@ -87,8 +87,12 @@ this file is a one-glance summary. Issues for M2–M7 are written as each milest
 | | From the codebase review: push on this device means the server pushes here, and only to the person signed in (`security`) | done | #237 → #238 |
 | | From the reviews of #238 and #240: a host's event page loads once, the edit form can't hang, and push isn't shown on when unconfirmed | done | #242 → #244 |
 | | The container's base images refreshed, Ubuntu's updates installed on every image build (owner, 2026-12-30), and Dependabot watching the `Dockerfile` (`security`) | done | #252 → #253 |
+| | From the codebase review: a note says when a new version of the app is ready, and only a tap reloads it (D-020; owner, 2026-12-30) | done | #257 → #261 |
+| | From the codebase review: My plans says when it shows a saved copy on a slow connection | done | #258 → #263 |
+| | From the codebase review: the sign-in cookie lasts 30 days, not until the browser closes (owner, 2026-12-30; `security`) | done | #259 → #264 |
+| | From the codebase review: a rolled-back release reaches browsers that saw the newer one | done | #260 → #262 |
 | | Network, Aurora, Valkey and the secret containers (waits on the owner applying `infra/bootstrap`) | todo | #104 |
 | | ECS, the ALB, CloudFront, WAF, certificates and alarms | todo | #105 |
 | | Client IP behind CloudFront, Valkey TLS and logging for AWS | todo | #106 |
 | | Build, push and deploy to staging and prod, and the first-deploy runbook | todo | #107 |
-| **M7** Polish + launch gates | accessibility, account deletion, the 90-day purge of ended events and their RSVPs (owner, 2026-12-01), donation links, artist assets (including icons to replace #170's), legal pages, load test, security pass, a manual push check on staging (a real iPhone from the Home Screen, plus Chrome and Firefox, with the production VAPID keys) | todo | — |
+| **M7** Polish + launch gates | accessibility, account deletion, the 90-day purge of ended events and their RSVPs (owner, 2026-12-01), donation links, artist assets (including icons to replace #170's), legal pages, load test, security pass, a manual push check on staging (a real iPhone from the Home Screen, plus Chrome and Firefox, with the production VAPID keys), and the new version note on that iPhone (Refresh with a half-filled meetup asks first) | todo | — |

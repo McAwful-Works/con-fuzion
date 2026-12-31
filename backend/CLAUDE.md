@@ -28,6 +28,9 @@ util/         stateless helpers
   and log the details server-side.
 - Every service method that touches an event, RSVP, circle, report, or user checks authorization explicitly.
   Return 404 (not 403) for resources the caller isn't allowed to know exist.
+- **The API keeps working with the previous version of the app** (D-020), because an open app stays on it until someone
+  taps Refresh. Add fields and endpoints before you remove any, and don't remove or change one in the same release as
+  the app that stops using it.
 - Validate every request DTO with Bean Validation.
 - The client IP comes from `request.getRemoteAddr()`, which `forward-headers-strategy=native` resolves behind
   the ALB. Tomcat's RemoteIpValve reads `X-Forwarded-For` right to left, past trusted proxies only. Don't switch to
