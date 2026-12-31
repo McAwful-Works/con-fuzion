@@ -20,6 +20,7 @@ import { ReportSheet } from '../features/reports/ReportSheet';
 import { BlockConfirm } from '../features/social/PersonActions';
 import { PersonMenu } from '../features/social/PersonMenu';
 import { PersonRow } from '../features/social/PersonRow';
+import { usePageTitle } from '../components/shell/usePageTitle';
 
 function MemberRow({ circle, person }: { circle: Circle; person: Person }) {
   const remove = useRemoveCircleMember(circle.id);
@@ -103,6 +104,14 @@ export function CircleDetail() {
   const circle = useCircle(circleId);
   const rename = useRenameCircle(circleId);
   const [renaming, setRenaming] = useState(false);
+  const missing =
+    circle.error instanceof ApiError &&
+    (circle.error.status === 404 || circle.error.status === 400);
+  usePageTitle(
+    missing
+      ? 'Circle not found'
+      : (circle.data?.name ?? (circle.isPending ? 'Circle' : 'Something went wrong')),
+  );
 
   if (circle.isPending) {
     return (
@@ -112,10 +121,7 @@ export function CircleDetail() {
       </div>
     );
   }
-  if (
-    circle.error instanceof ApiError &&
-    (circle.error.status === 404 || circle.error.status === 400)
-  ) {
+  if (missing) {
     return (
       <div className="space-y-4">
         <h1 className="text-[1.75rem] leading-tight font-extrabold">Circle not found</h1>

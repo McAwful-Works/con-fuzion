@@ -3,6 +3,7 @@ import { Outlet, useParams } from 'react-router';
 import { NotFound } from '../../components/NotFound';
 import { useDesktop } from '../../components/shell/useDesktop';
 import { ReportQueue } from './ReportQueue';
+import { usePageTitle } from '../../components/shell/usePageTitle';
 
 export function NoReportSelected() {
   return <p className="card text-ink-muted p-5">Choose a report to see it here.</p>;
@@ -91,7 +92,10 @@ export function Reports() {
   const { reportId } = useParams();
   const gridRef = usePanelInView(desktop, reportId);
   // Report IDs are positive whole numbers. Anything else isn't worth asking the server about.
-  if (reportId !== undefined && !/^[1-9]\d{0,17}$/.test(reportId)) return <NotFound />;
+  const unknown = reportId !== undefined && !/^[1-9]\d{0,17}$/.test(reportId);
+  // Set here, in each page of the area: the not-found page below says its own.
+  usePageTitle(unknown ? undefined : 'Moderation');
+  if (unknown) return <NotFound />;
   const selected = reportId !== undefined;
 
   return (

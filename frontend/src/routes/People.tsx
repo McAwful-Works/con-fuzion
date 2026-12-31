@@ -8,6 +8,7 @@ import { CircleList } from '../features/social/CircleList';
 import { FriendList } from '../features/social/FriendList';
 import { InvitePanel } from '../features/social/InvitePanel';
 import { Circles } from './Circles';
+import { usePageTitle } from '../components/shell/usePageTitle';
 
 const TABS = [
   { id: 'friends', label: 'Friends', to: '/people' },
@@ -20,6 +21,7 @@ const TABS = [
  * is beside the friends list on desktop and behind the Add button on phones.
  */
 export function People() {
+  usePageTitle('People');
   const [params] = useSearchParams();
   const asked = params.get('tab');
   const tab = asked === 'circles' || asked === 'blocked' ? asked : 'friends';

@@ -39,11 +39,12 @@ export function firstStepWithErrors(errors: FieldErrors): number {
 
 /**
  * Which step a phone shows. A move takes focus, and the view, to the new step's question, and
- * `focusError` takes them to its first field with an error instead.
+ * `focusError` takes them to its first field with an error instead, on desktop too.
  */
 export function useSteps(desktop: boolean, atAudience: boolean) {
   const [step, setStep] = useState(atAudience ? AUDIENCE_STEP : 0);
   const heading = useRef<HTMLHeadingElement>(null);
+  const form = useRef<HTMLFormElement>(null);
   // Not on arrival, unless a link asked for a step.
   const moved = useRef(atAudience);
   useEffect(() => {
@@ -60,7 +61,7 @@ export function useSteps(desktop: boolean, atAudience: boolean) {
   useEffect(() => {
     if (!failed.current) return;
     failed.current = false;
-    const error = heading.current?.closest('form')?.querySelector('[role="alert"][id]');
+    const error = form.current?.querySelector('[role="alert"][id]');
     const field = document.querySelector<HTMLElement>(`[aria-describedby~="${error?.id}"]`);
     const control = field?.matches('input, textarea, select')
       ? field
@@ -76,7 +77,7 @@ export function useSteps(desktop: boolean, atAudience: boolean) {
   const focusError = () => {
     failed.current = true;
   };
-  return { step, go, focusError, heading };
+  return { step, go, focusError, heading, form };
 }
 
 export function StepHeader({ step, ref }: { step: number; ref: Ref<HTMLHeadingElement> }) {

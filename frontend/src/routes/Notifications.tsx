@@ -7,9 +7,11 @@ import {
 } from '../api/notifications';
 import { ErrorState } from '../components/ErrorState';
 import { NotificationList } from '../features/notifications/NotificationList';
+import { usePageTitle } from '../components/shell/usePageTitle';
 
 /** `/inbox`. Opening it already tells the server what's read; "Mark all read" clears the dots. */
 export function Notifications() {
+  usePageTitle('Inbox');
   const inbox = useNotifications();
   const markRead = useMarkRead();
   const clearDots = useClearUnreadDots();

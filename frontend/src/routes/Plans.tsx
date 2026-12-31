@@ -15,6 +15,7 @@ import { NudgeCard } from '../features/push/NudgeCard';
 import { isOpenOffer, useOfferCountdown } from '../features/rsvp/offers';
 import { useOnline } from '../features/rsvp/useOnline';
 import { formatCountdown } from '../features/rsvp/signup';
+import { usePageTitle } from '../components/shell/usePageTitle';
 
 interface Segment {
   /** The `?tab=` value; All has none. */
@@ -73,6 +74,7 @@ const VIEWS = [
  * with clashes marked.
  */
 export function Plans() {
+  usePageTitle('My plans');
   // In the URL so Back from an event returns to the segment and view it was opened from.
   const [params, setParams] = useSearchParams();
   const segment = SEGMENTS.find((s) => s.id === params.get('tab')) ?? ALL;
